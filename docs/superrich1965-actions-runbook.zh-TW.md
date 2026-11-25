@@ -9,7 +9,9 @@ Repository 為 public，GitHub-hosted 標準 runner 分鐘數不計費。
   `EXCHANGE_RATES_1965_SCHEDULE_ENABLED` 精確為 `true`（job 與 CLI 兩層檢查），
   只能執行 `publish-all-python --target production`。2026-10-22／23 實測此 workflow 的
   GitHub cron 約 50 輪只觸發 4 輪、最晚延遲 86 分鐘，**不可當主要觸發**。
-  與主要觸發落在同一 UTC 半小時，前一輪成功時備援輪次全為 cache hit、零來源請求。
+  排定時間與主要觸發同在一個 UTC 半小時內。備援輪次逐店檢查時，若 38 家都有在當前
+  UTC 半小時內取得且仍可用的報價，整輪為 cache hit、零來源請求。延遲跨過半小時邊界時，
+  仍依實際執行時間判斷快取是否可重用。
 - [Netlify scheduler／worker](superrich1965-netlify-runbook.zh-TW.md) 保留為最後備援，平時 collector 保持 disabled。
 
 正常維運入口見[文件索引](README.md)，歷史 rollout 與失敗調查見[封存索引](archive/README.md)。
@@ -17,6 +19,9 @@ Repository 為 public，GitHub-hosted 標準 runner 分鐘數不計費。
 ## 身分與執行邊界
 
 - Workflow：`.github/workflows/exchange-rates-1965.yml`，接受 `workflow_dispatch`（人工或外部排程）與受 variable 控制的備援 `schedule`，固定 repository 與 main。
+- 備援 `schedule` 以 CLI 實際開始執行的時間為準，允許 UTC 01:00 起、16:00 前
+  （泰國 08:00 起、23:00 前）。超出時段時，CLI 在開啟 store 或發出來源請求前回傳
+  exit 3（`outside_schedule`），workflow 摘要會記錄略過原因。`workflow_dispatch` 仍可在任何時間執行。
 - Environment 沿用 `superrich1965-preview` 名稱；Secret `NETLIFY_AUTH_TOKEN` 與 variable `NETLIFY_SITE_ID` 使用既有專用設定。名稱不代表 PAT 權限只限 Preview 或單一 store。
 - `preview-reviewed` 綁定已審閱的 immutable Preview；`production` 必須符合 site／main／production，並以 Environment variable `EXCHANGE_RATES_1965_PRODUCTION_COMMIT` 綁定目前已核對、實際發布的 40 字元 commit。
 - 不從目前 main 自動推導正式網站 SHA。網站換版後先核對 production metadata，再更新 GitHub binding；metadata 不符便停止。
@@ -53,10 +58,16 @@ Repository 為 public，GitHub-hosted 標準 runner 分鐘數不計費。
 
 4. 成功回應為 HTTP 204；401／403 表示 PAT 過期或權限不足。開啟外部服務的失敗通知。
 
-觸發只決定「何時」；身分、main-only、production SHA 綁定、source guard、冷卻、lease、
-`netlify_collector_active` 互斥與 concurrency 都由 workflow／CLI 執行，外部服務無法繞過。
-PAT 外洩的最壞情況是他人額外觸發本 workflow：同半小時內的重複輪次為 cache hit，
-來源受 guard 與冷卻保護；發現時立即撤銷 PAT。
+每次取價仍受 workflow 身分、main-only、production SHA 綁定、source guard、冷卻、lease、
+`netlify_collector_active` 互斥與 concurrency 檢查。
+
+`Actions: Read and write` 適用於整個 repo。持有 PAT 的人可以停用 repo 內的 workflow，
+或取消執行中的 run，影響匯率更新及 CI。若取價途中被中斷，source guard 可能留下待查明的
+來源結果。參考 GitHub 文件的[停用 workflow](https://docs.github.com/en/rest/actions/workflows#disable-a-workflow)與[強制取消 workflow run](https://docs.github.com/en/rest/actions/workflow-runs#force-cancel-a-workflow-run)。
+
+發現 PAT 外洩時，立即撤銷 PAT 並暫停外部排程。檢查 repo 的 workflow 狀態與最近的 run。
+若取價被中斷，先依下方故障處理查核 source guard。確認後重新啟用遭停用的 workflow，
+替換外部服務的 PAT，再恢復排程並確認下一輪發布結果。
 
 ## 手動取價
 
@@ -103,7 +114,7 @@ sourceValidated 與 replayed。只有完成發布的逐店結果及有效 quote 
 | 0 | 要求結果完成或合法 cache hit；另核對 sourceValidated／replayed |
 | 1 | 新來源失敗、部分完成、storage／發布／保護狀態失敗 |
 | 2 | 參數、身分或 target／憑證設定不符 |
-| 3 | paused／cooldown／busy／disabled 等零來源略過 |
+| 3 | `outside_schedule`／paused／cooldown／busy／disabled 等零來源略過 |
 
 串行逐店間隔 2～5 秒，整輪應用預算 12 分鐘、workflow job 20 分鐘。
 Token 更新會保留 30 秒安全邊界；已知 token 接近到期時先在無來源 lease 下等待。

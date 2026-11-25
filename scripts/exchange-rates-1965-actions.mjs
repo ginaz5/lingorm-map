@@ -12,7 +12,7 @@ import { queryBranchRates } from '../netlify/functions/_shared/exchange-rates-19
 import { readSourceGuard } from '../netlify/functions/_shared/exchange-rates-1965-source-guard.mjs';
 import { readEntry } from '../netlify/functions/_shared/exchange-rates-1965-storage.mjs';
 import { TOKEN_FAILURE_REASONS } from '../netlify/functions/_shared/exchange-rates-1965-source-telemetry.mjs';
-import { NETLIFY_CONTROL_KEY, validNetlifyControl } from '../netlify/functions/_shared/exchange-rates-1965-netlify.mjs';
+import { NETLIFY_CONTROL_KEY, scheduledSlot, validNetlifyControl } from '../netlify/functions/_shared/exchange-rates-1965-netlify.mjs';
 
 const REPOSITORY = 'ginaz5/lingorm-map';
 const SETTINGS_ERRORS = new Set(['invalid_actions_arguments', 'invalid_actions_identity', 'invalid_target_configuration',
@@ -76,6 +76,11 @@ export async function runActionsCommand(argv, { env = process.env, openTargetImp
     const { mode, alias, scope } = parseActionsArgs(argv);
     // Scheduled inspect, Preview or disabled-schedule runs fail closed before any store opens.
     const identity = mode === 'inspect' && env.GITHUB_EVENT_NAME !== 'schedule' ? null : executionIdentity(env, mode, alias);
+    // GitHub can start a delayed cron after the last collection slot closes.
+    if (env.GITHUB_EVENT_NAME === 'schedule' && scheduledSlot(nowImpl()) === null) {
+      return { exitCode: 3, summary: { mode, outcome: 'skipped', reason: 'outside_schedule',
+        sourceRequestCount: 0, published: 0, sourceValidated: false } };
+    }
     const opened = await openTargetImpl({ alias, targetsInput, env, fetchImpl });
     const { target, metadata, store, sourceGuardStore, verifyCurrent } = opened;
     const netlifyControl = (await readEntry(store, NETLIFY_CONTROL_KEY))?.data;

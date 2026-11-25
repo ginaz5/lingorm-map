@@ -691,15 +691,21 @@ schedule run（延遲 +24、+1、+86、+22 分鐘），報價會在一天大部�
 無第三方），但需一次正式部署，目前 credits 不足，列為後續選項。
 
 - GitHub cron `7,37 1-15 * * *` 保留為免費備援；job 與 CLI 兩層都要求 repository variable
-  `EXCHANGE_RATES_1965_SCHEDULE_ENABLED` 精確為 `true`。與主要觸發同一 UTC 半小時，
-  前一輪成功時只會 cache hit、零來源請求。
+  `EXCHANGE_RATES_1965_SCHEDULE_ENABLED` 精確為 `true`。備援輪次逐店檢查時，若 38 家都已有
+  當前 UTC 半小時內取得且仍可用的報價，整輪為 cache hit、零來源請求。延遲跨過半小時邊界時，
+  仍依實際執行時間判斷快取是否可重用。
 - CLI 只接受 schedule 執行 `publish-all-python --target production`；scheduled inspect、
   Preview 與 variable 非 `true` 仍以 `invalid_actions_identity` 在開 store 前拒絕。
+  有效的 `schedule` 事件另以 CLI 實際開始執行的時間判斷，僅在 UTC `[01:00, 16:00)`
+  （泰國 `[08:00, 23:00)`）執行。超出時段的排程在開啟 store 或發出來源請求前以 exit 3
+  （`outside_schedule`）略過。`workflow_dispatch` 仍可在任何時間執行。
 - 來源保護、ledger、production SHA 綁定、`netlify_collector_active` 互斥與 concurrency
   不變，外部觸發只決定時間。Netlify scheduler／worker 保留為備援；collector disabled 時
   scheduler 每次只做約 1 秒的檢查，不派送 worker。
-- 代價：外部服務持有 PAT（外洩最壞為額外觸發，受 guard 保護；須設到期並可隨時撤銷）；
-  每次正式部署後須更新 `EXCHANGE_RATES_1965_PRODUCTION_COMMIT`（與原 Netlify rebind 負擔相同）。
+- 外部服務持有的 PAT 具備整個 repo 的 Actions 寫入權限，可停用 workflow 或取消 run，影響匯率更新及 CI。
+  外洩時須撤銷 PAT、檢查 workflow 和 source guard 狀態，再恢復排程。
+  操作與 GitHub 權限文件見 [Actions 維運文件](../docs/superrich1965-actions-runbook.zh-TW.md)。
+- 每次正式部署後須更新 `EXCHANGE_RATES_1965_PRODUCTION_COMMIT`（與原 Netlify rebind 負擔相同）。
 
 **2026-11-05 遠端唯讀驗證（未部署）：**
 

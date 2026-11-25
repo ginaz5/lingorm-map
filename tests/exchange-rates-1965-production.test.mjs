@@ -16,17 +16,18 @@ const START = Date.parse('2026-10-22T01:00:00Z');
 const FIRST_SLUG = Object.keys(ORANGE_BRANCHES)[0];
 const ENV = { GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'ginaz5/lingorm-map', GITHUB_RUN_ID: '5678',
   GITHUB_SHA: SHA, GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_dispatch' };
+const SCHEDULE_ENV = { ...ENV, GITHUB_EVENT_NAME: 'schedule', EXCHANGE_RATES_1965_SCHEDULE_ENABLED: 'true' };
 const policy = { kind: 'production', branch: 'main', commitPolicy: 'environment-reviewed', context: 'production' };
 const config = { schemaVersion: 1, siteID: PROJECT_SITE_ID, targets: { production: policy,
   'preview-reviewed': { kind: 'preview', branch: 'codex/test', commit: SHA, context: 'deploy-preview', deployID: DEPLOY } } };
 
-async function harness(t) {
+async function harness(t, startMs = START) {
   t.mock.method(console, 'info', () => {});
   const store = new FakeBlobStore(), sourceGuardStore = new FakeBlobStore();
   store.seed(EXCHANGE_KEYS.control, createControl({ enabled: true, nowMs: START - 1000, controlVersion: uuid(1), updatedBy: 'manual' }));
   await bootstrapSourceGuard({ store: sourceGuardStore, legacyBreakers: [null], legacyReviewed: true, nowMs: START - 1000, randomUUIDImpl: () => uuid(2) });
   await setSourceGuardPaused({ store: sourceGuardStore, paused: false, nowMs: START - 1000 });
-  let now = START, sequence = 10;
+  let now = startMs, sequence = 10;
   const h = { store, sourceGuardStore, http: [], verified: 0, verify: () => true };
   h.input = { env: { ...ENV }, nowImpl: () => now, randomUUIDImpl: () => uuid(sequence++), randomImpl: () => 0,
     sleepImpl: async ms => { now += ms; },
@@ -94,7 +95,7 @@ test('production metadata revalidation rejects a changed deployment and keeps cr
 });
 
 test('a schedule event may only run the enabled full production publish',async()=>{
-  const scheduled={...ENV,GITHUB_EVENT_NAME:'schedule',GITHUB_EVENT_SCHEDULE:'7,37 1-15 * * *',EXCHANGE_RATES_1965_SCHEDULE_ENABLED:'true'};
+  const scheduled=SCHEDULE_ENV;
   const rejected=[
     [scheduled,'inspect','production'],
     [scheduled,'publish-all-python','preview-reviewed'],
@@ -102,27 +103,54 @@ test('a schedule event may only run the enabled full production publish',async()
     [{...scheduled,GITHUB_REF:'refs/heads/other'},'publish-all-python','production'],
   ];
   for(const [env,mode,target] of rejected) {
-    const result=await runActionsCommand([mode,'--target',target],{env,
+    const result=await runActionsCommand([mode,'--target',target],{env,nowImpl:()=>Date.parse('2026-10-22T17:03:00Z'),
       openTargetImpl:async()=>assert.fail('a rejected schedule must not open target'),pythonFetchImpl:async()=>assert.fail('zero source')});
     assert.equal(result.exitCode,2);assert.equal(result.summary.reason,'invalid_actions_identity');assert.equal(result.summary.sourceRequestCount,0);
   }
 });
 
-test('an enabled schedule publishes all 38 production branches like a manual run',async t=>{
+test('a delayed schedule outside the Bangkok collection window skips before opening the target', async () => {
+  for (const time of ['00:59:59.999', '16:00:00.000', '17:03:00.000']) {
+    const result = await runActionsCommand(['publish-all-python', '--target', 'production'], {
+      env: SCHEDULE_ENV,
+      nowImpl: () => Date.parse(`2026-10-22T${time}Z`),
+      openTargetImpl: async () => assert.fail('an out-of-window schedule must not open the target'),
+      fetchImpl: async () => assert.fail('an out-of-window schedule must not request target metadata'),
+      pythonFetchImpl: async () => assert.fail('an out-of-window schedule must not request the source'),
+    });
+    assert.equal(result.exitCode, 3, time);
+    assert.equal(result.summary.outcome, 'skipped', time);
+    assert.equal(result.summary.reason, 'outside_schedule', time);
+    assert.equal(result.summary.sourceRequestCount, 0, time);
+    assert.equal(result.summary.published, 0, time);
+    assert.equal(result.summary.sourceValidated, false, time);
+  }
+});
+
+test('an enabled schedule publishes all 38 production branches at 08:00 Bangkok time',async t=>{
   const h=await harness(t);
-  h.input.env={...ENV,GITHUB_EVENT_NAME:'schedule',EXCHANGE_RATES_1965_SCHEDULE_ENABLED:'true'};
+  h.input.env=SCHEDULE_ENV;
   const result=await h.run();assert.equal(result.exitCode,0);assert.equal(result.summary.published,38);
   assert.equal(result.summary.sourceRequestCount,39);assert.equal(h.http.length,39);
 });
 
-test('an enabled Netlify collector also blocks a scheduled GitHub run',async t=>{
-  const h=await harness(t);
-  h.input.env={...ENV,GITHUB_EVENT_NAME:'schedule',EXCHANGE_RATES_1965_SCHEDULE_ENABLED:'true'};
+test('an enabled Netlify collector blocks a scheduled GitHub run just before 23:00 Bangkok time',async t=>{
+  const h=await harness(t,Date.parse('2026-10-22T15:59:59.999Z'));
+  h.input.env=SCHEDULE_ENV;
   h.store.seed(NETLIFY_CONTROL_KEY, { schemaVersion: 1, enabled: true, bindingVersion: uuid(3),
     quoteControlVersion: uuid(1), deployID: DEPLOY, commit: DEPLOY_SHA, branch: 'main', context: 'production',
     hmacKey: '1'.repeat(64), changedAt: new Date(START).toISOString() });
   const result=await h.run();assert.equal(result.exitCode,3);assert.equal(result.summary.reason,'netlify_collector_active');
   assert.equal(h.http.length,0);
+});
+
+test('manual production dispatch remains available outside the Bangkok collection window', async t => {
+  const h = await harness(t, Date.parse('2026-10-22T17:03:00Z'));
+  const result = await h.run();
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.summary.published, 38);
+  assert.equal(result.summary.sourceRequestCount, 39);
+  assert.equal(h.http.length, 39);
 });
 
 test('a manual run outside main or this repository is rejected before opening stores',async()=>{
