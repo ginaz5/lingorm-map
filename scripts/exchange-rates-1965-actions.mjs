@@ -2,6 +2,7 @@ import { appendFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createPythonSafariFetch } from './exchange-rates-1965-python.mjs';
+import { HALF_HOUR_MS } from '../src/data/exchange-rate-timing.js';
 
 import { openActionsTarget } from '../netlify/functions/_shared/exchange-rates-1965-actions-target.mjs';
 import { actionsOperationKey, runActionsCollector, ACTIONS_MODE, ACTIONS_SCOPE } from '../netlify/functions/_shared/exchange-rates-1965-actions-runner.mjs';
@@ -12,7 +13,7 @@ import { queryBranchRates } from '../netlify/functions/_shared/exchange-rates-19
 import { readSourceGuard } from '../netlify/functions/_shared/exchange-rates-1965-source-guard.mjs';
 import { readEntry } from '../netlify/functions/_shared/exchange-rates-1965-storage.mjs';
 import { TOKEN_FAILURE_REASONS } from '../netlify/functions/_shared/exchange-rates-1965-source-telemetry.mjs';
-import { NETLIFY_CONTROL_KEY, scheduledSlot, validNetlifyControl } from '../netlify/functions/_shared/exchange-rates-1965-netlify.mjs';
+import { NETLIFY_CONTROL_KEY, validNetlifyControl } from '../netlify/functions/_shared/exchange-rates-1965-netlify.mjs';
 
 const REPOSITORY = 'ginaz5/lingorm-map';
 const SETTINGS_ERRORS = new Set(['invalid_actions_arguments', 'invalid_actions_identity', 'invalid_target_configuration',
@@ -32,6 +33,16 @@ export function parseActionsArgs(argv) {
 }
 
 export const SCHEDULE_ENABLED_ENV = 'EXCHANGE_RATES_1965_SCHEDULE_ENABLED';
+
+/** Return a slot only for cron starts from 08:00 until 23:00 Thailand time.
+ * @param {number} nowMs
+ */
+function scheduledSlot(nowMs) {
+  if (!Number.isSafeInteger(nowMs) || nowMs < 0) return null;
+  const slotMs = Math.floor(nowMs / HALF_HOUR_MS) * HALF_HOUR_MS;
+  const hour = new Date(slotMs).getUTCHours();
+  return hour >= 1 && hour <= 15 ? slotMs : null;
+}
 
 /** Manual dispatch, or the workflow cron. A scheduled run may only publish all
  * branches to production, and only while the repository variable is exactly true.
