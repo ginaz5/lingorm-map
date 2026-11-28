@@ -1,8 +1,9 @@
 # 換匯資料與公開 API 契約
 
-更新：2026-11-01。這份文件整理目前程式共用的資料邊界；部署操作見
+更新：2026-11-28。這份文件整理目前程式共用的資料邊界；部署操作見
 [綠標維運](../note/LOCAL_TESTING.md#換匯功能上線與維運手冊)、
-[橘標 Netlify 維運](superrich1965-netlify-runbook.zh-TW.md)。
+[橘標 Actions 維運](superrich1965-actions-runbook.zh-TW.md)、
+[橘標 Netlify 快取維運](superrich1965-netlify-runbook.zh-TW.md)。
 欄位驗證以 parser、正式 mapping 與回歸測試為準。早期計畫保存在
 [歷史索引](archive/README.md)，不作為目前的啟用步驟。
 
@@ -84,15 +85,17 @@ Notion 仍是位置系統來源；匯率與營業時間不寫入位置 snapshot�
 
 ## 來源工作與驗證
 
-綠標由獨立 Netlify collector 更新快照。橘標由綁定部署的 Netlify scheduler／Python
-background worker 逐店發布；GitHub Actions 保留手動備援，沒有 cron。
+綠標由獨立 Netlify collector 更新快照。橘標由 GitHub Actions 逐店發布，使用受 repository
+variable 控制的 cron `7,37 1-15 * * *`，保留 `workflow_dispatch` 手動操作。
+排程以實際開始時間檢查 UTC `[01:00, 16:00)`；延遲超出時段時以 `outside_schedule` 零來源略過。
+橘標 Netlify scheduler／worker、Python 建置打包與專用控制 CLI 已退役，Netlify 保留只讀 API 與 Blobs。
 橘標沿用共同 source guard、冷卻、lease、CAS 與 operation ledger；正式部署更換後
-必須核對並重新綁定，不清除來源保護歷史。單店報價發布成功只清除連續失敗計數，
+必須核對並更新 Actions 的 production SHA 綁定，不清除來源保護歷史。單店報價發布成功只清除連續失敗計數，
 封鎖等級與未到期封鎖時間不變。目標 breaker 的清理僅以該次來源工作前讀取的版本做一次
 CAS；遇到衝突便保留較新紀錄，不影響已發布的報價。操作及 token 逾時重試的明確例外見
-[Netlify 維運手冊](superrich1965-netlify-runbook.zh-TW.md)。
+[Actions 維運手冊](superrich1965-actions-runbook.zh-TW.md)。
 
 修改契約時需檢查來源 parser、兩品牌 state／輪詢、公開 API、控制／collector、
 列表與兩個地圖 provider 的消費端。執行 `npm run typecheck`、`npm test`、
 `npm run build`；mapping 或 snapshot 變更另跑位置、收藏相容性與兩品牌 mapping validators。
-這些離線檢查不代替真實排程收據與公開報價驗收。
+這些離線檢查不代替真實 workflow 執行結果與公開報價驗收。

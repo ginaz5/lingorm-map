@@ -208,7 +208,8 @@ git push -u origin <feature-branch>
 
 本節記錄 SuperRich Thailand（綠標）的部署與維運。
 兩品牌共用的資料、到期與公開 API 邊界見[匯率資料契約](../docs/exchange-rate-contract.zh-TW.md)。
-橘標使用獨立的 [Netlify 維運手冊](../docs/superrich1965-netlify-runbook.zh-TW.md)；
+橘標使用獨立的 [Actions 維運手冊](../docs/superrich1965-actions-runbook.zh-TW.md)
+與 [Netlify 快取維運手冊](../docs/superrich1965-netlify-runbook.zh-TW.md)；
 早期階段設計與驗收歷程已移至[歷史索引](../docs/archive/README.md)。
 
 ### 報價更新時段
@@ -389,13 +390,14 @@ http://localhost:8888/api/config
 
 ## 橘標整合與維運
 
-橘標 38 家位置已發布，正式報價由 Netlify Scheduled Function 派送 Python background
-worker。泰國 08:00～22:30 每半小時更新；GitHub Actions 只有手動備援，沒有 cron。
-PR #18 於 2026-10-24 正式部署，兩輪自動排程與後續追加回查通過，詳見
-[最新上線紀錄](../docs/superrich1965-netlify-pr18-release-2026-10-24.zh-TW.md)。
+橘標 38 家位置已發布，正式報價由 GitHub Actions 使用 Python 傳輸逐店發布至 Netlify Blobs。
+Cron `7,37 1-15 * * *` 排定泰國 08:07～22:37，每半小時一輪，並保留手動 workflow。
+排程實際開始時間須在 UTC 01:00 起、16:00 前；延遲超出時段以 `outside_schedule` 零來源略過。
+GitHub cron 可能延遲或漏跑，公開報價依原有效期到期。Netlify 保留只讀 API 與 Blobs，
+橘標 scheduler／worker、Python 建置打包與專用控制 CLI 已退役。
 
-- [Netlify 維運手冊](../docs/superrich1965-netlify-runbook.zh-TW.md)：部署綁定、啟停、派送、收據、回滾。
-- [Actions 手動備援](../docs/superrich1965-actions-runbook.zh-TW.md)：停用 Netlify collector 後，使用明確 production target。
+- [Actions 排程與維運](../docs/superrich1965-actions-runbook.zh-TW.md)：排程啟停、正式 SHA 綁定、手動取價及故障處理。
+- [Netlify 快取維運](../docs/superrich1965-netlify-runbook.zh-TW.md)：公開 API、Blobs、部署核對與舊 collector 退役。
 - [匯率資料契約](../docs/exchange-rate-contract.zh-TW.md)：指定面額、只讀 API、控制版本、到期與排序。
 - [歷史文件](../docs/archive/README.md)：已退役的 browser transport、舊環境開關、bootstrap 與實驗驗收。
 
@@ -417,7 +419,7 @@ curl -sS -X POST http://localhost:8888/api/exchange-rates-1965-branch \
 `503 disabled`。聚合 cache GET 在停用、缺 control 或沒有有效報價時回 200、`quotes: []`。
 兩者缺 control 都不自行建立，不寫 Blobs 或發出來源請求。
 橘標只讀逐店 quote，不再從完整 snapshot fallback 補值；公開讀取不延長有效期。
-`/api/exchange-rates-1965-runtime` 只提供目前部署身分，供 collector binding 驗證。
+`/api/exchange-rates-1965-runtime` 只提供目前部署身分，供網站換版核對。
 舊橘標 `/api/exchange-rates-1965` 與 `fx:1965:fetch` 已從目前程式移除；綠標 snapshot API 繼續使用。
 
 程式驗證使用 mock，不接觸真實來源或正式資料：
@@ -429,8 +431,8 @@ npm run build
 netlify functions:build --src netlify/functions --functions /private/tmp/lingorm-functions-build
 ```
 
-本機測試與打包不代替部署驗收；正式驗收須核對 scheduler 的實際 receipt、
-operation ledger、38 店有效 quote 與目前 binding，細節見 Netlify 維運手冊。
+本機測試與打包不代替部署驗收；正式驗收須核對 Actions 的實際 run、
+operation ledger、38 店有效 quote 與 production SHA 綁定，細節見 Actions 維運手冊。
 有 snapshot 或 mapping 變更時，另跑位置、收藏相容性與兩品牌 mapping validators。
 
 ### 綠標／橘標 UI 本機驗收
@@ -449,7 +451,6 @@ operation ledger、38 店有效 quote 與目前 binding，細節見 Netlify 維�
 fixture 使用模擬報價與本機地點資料，不連來源或正式 Blobs；不修改 CSV。
 
 用模擬時鐘檢查背景、離線及 API 請求跨到期後撤價；Google／HERE 與列表均應一致。
-橘標 branch／cache API 只讀逐店報價，runtime API 只讀部署身分。Netlify Function 的來源工作
-由受部署綁定與 HMAC 保護的 scheduler／worker 執行；受控 Actions 入口保留手動備援。
-本機保留管理控制 CLI，舊完整快照取價 CLI 已退役。舊 snapshot Blobs 不讀取、不搬移或刪除。
-不要恢復已退役的 fetch／refresh Function、Chromium 或舊來源模式環境開關。
+橘標 branch／cache API 只讀逐店報價，runtime API 只讀部署身分。來源工作由受 production SHA
+綁定與 source guard 保護的 Actions 執行。本機保留 quote control 與 source guard 管理工具，
+Netlify collector 專用 CLI 與舊完整快照取價 CLI 已退役。既有 Blobs 控制與來源保護歷史保留。

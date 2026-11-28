@@ -11,6 +11,7 @@
 
 # Local Netlify folder
 .netlify
+# Legacy standalone Python bundle from the retired Netlify collector.
 .runtime/
 
 # Node / Vite

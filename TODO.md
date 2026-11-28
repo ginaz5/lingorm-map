@@ -11,7 +11,7 @@
 - [x] Netlify Functions：`/api/config`、`/api/locations`
 - [x] `netlify.toml` 加入 `[functions]` + `[[redirects]]`，修正 /api/* 404
 - [x] Netlify Forms：保留 `issue-report` 作為唯一公開回報管道
-- [x] build.sh 驗證 HERE fallback key、Notion snapshot 與橘標 Python runtime；Google key／Map ID 未設定時使用 HERE
+- [x] build.sh 驗證 HERE fallback key 與 Notion snapshot；Google key／Map ID 未設定時使用 HERE
 - [x] `.env.example` + `.gitignore`
 - [x] git init + push 至 GitHub (`ginaz5/lingorm-map`)
 - [x] Netlify 部署成功：https://lingorm-map.netlify.app
@@ -36,7 +36,8 @@
 
 日常部署驗證使用 [LOCAL_TESTING](note/LOCAL_TESTING.md)，包含 `/api/locations`、
 Google／HERE、語言與 popup 檢查。上述 Forms 項目保留待確認，未以本機測試代替遠端驗收。
-橘標 PR #18 的正式排程已驗收，證據見[最新上線紀錄](docs/superrich1965-netlify-pr18-release-2026-10-24.zh-TW.md)。
+橘標使用 GitHub cron，操作與驗收見 [Actions 維運](docs/superrich1965-actions-runbook.zh-TW.md)。
+PR #18 的 Netlify 排程驗收保留在[歷史上線紀錄](docs/superrich1965-netlify-pr18-release-2026-10-24.zh-TW.md)。
 
 ---
 

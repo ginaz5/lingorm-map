@@ -2,11 +2,12 @@
 
 > 記錄本專案的架構決策與選型理由，方便日後維護或交接。
 
-現行維護入口（2026-10-24）：[文件索引](../docs/README.md)、
+現行維護入口（2026-11-28）：[文件索引](../docs/README.md)、
 [兩品牌匯率契約](../docs/exchange-rate-contract.zh-TW.md)、
-[橘標 Netlify 維運](../docs/superrich1965-netlify-runbook.zh-TW.md)、
-[Actions 手動備援](../docs/superrich1965-actions-runbook.zh-TW.md)。
-橘標目前由 Netlify 自動取價，PR #18 已完成正式兩輪排程驗收。
+[橘標 Netlify 快取維運](../docs/superrich1965-netlify-runbook.zh-TW.md)、
+[Actions 排程與維運](../docs/superrich1965-actions-runbook.zh-TW.md)。
+橘標目前採 GitHub cron 自動取價，並保留 Actions 手動維運。
+Netlify 保留只讀橘標 API 與 Blobs，橘標 scheduler／worker、Python 建置打包與專用控制 CLI 已退役。
 目前程式的橘標資料管線只保留逐店快取，舊完整快照 API／fallback 與本機取價 CLI 已退役；
 綠標仍使用完整快照。
 以下有日期的決策保留當時背景；其中「尚未部署／待驗收」不代表目前狀態。
@@ -711,3 +712,71 @@ identity 不合而以 `invalid_operation` 停止，需人工檢查。Netlify col
 「暫無報價」，排序選單旁統一說明只比較所選品牌中有有效報價的分店。
 背景快取輪詢、到期撤價、兩品牌排序隔離及來源 collector 行為不變；單店 POST API 仍保留
 只讀相容契約，卡片不再呼叫。正式地點名稱、筆記與 Notion／CSV 資料未更動。
+
+### 2026-11-04：橘標自動取價改由 GitHub Actions 執行以節省 Netlify credits
+
+Netlify credit-based plan 以 10 credits／GB-hour 計 function compute。橘標 background
+worker（1 GB）每輪約 245 秒（逐店 2～5 秒間隔佔約一半），每天 30 輪，
+約 61 GB-hour／月 ≈ 610 credits／月，遠高於綠標排程（每輪約 8 秒，約 20 credits／月）
+與公開快取讀取。Repository 為 public，GitHub-hosted 標準 runner 分鐘數不計費，
+且 10/22 Actions Python 傳輸已有正式 38 店成功紀錄。
+
+**觸發方式（2026-11-05 修正）：** 原本只加 GitHub cron。驗證時查到 10/21 23:41Z～
+10/23 約 11:00Z 開關為 true、cron `0,30 1-15 * * *` 時，約 50 個預期輪次只建立 4 個
+schedule run（延遲 +24、+1、+86、+22 分鐘），報價會在一天大部分時間過期。
+因此主要觸發改為外部排程服務（例如 cron-job.org）以 repo-scoped fine-grained PAT
+（只有 Actions: Read and write）呼叫 `workflow_dispatch` API；現行 main 已接受此事件，
+不需合併或部署即可切換。曾考慮由 Netlify scheduler 改派 GitHub dispatch（約 3 credits／月，
+無第三方），但需一次正式部署，目前 credits 不足，列為後續選項。
+
+- GitHub cron `7,37 1-15 * * *` 保留為免費備援；job 與 CLI 兩層都要求 repository variable
+  `EXCHANGE_RATES_1965_SCHEDULE_ENABLED` 精確為 `true`。備援輪次逐店檢查時，若 38 家都已有
+  當前 UTC 半小時內取得且仍可用的報價，整輪為 cache hit、零來源請求。延遲跨過半小時邊界時，
+  仍依實際執行時間判斷快取是否可重用。
+- CLI 只接受 schedule 執行 `publish-all-python --target production`；scheduled inspect、
+  Preview 與 variable 非 `true` 仍以 `invalid_actions_identity` 在開 store 前拒絕。
+  有效的 `schedule` 事件另以 CLI 實際開始執行的時間判斷，僅在 UTC `[01:00, 16:00)`
+  （泰國 `[08:00, 23:00)`）執行。超出時段的排程在開啟 store 或發出來源請求前以 exit 3
+  （`outside_schedule`）略過。`workflow_dispatch` 仍可在任何時間執行。
+- 來源保護、ledger、production SHA 綁定、`netlify_collector_active` 互斥與 concurrency
+  不變，外部觸發只決定時間。Netlify scheduler／worker 保留為備援；collector disabled 時
+  scheduler 每次只做約 1 秒的檢查，不派送 worker。
+- 外部服務持有的 PAT 具備整個 repo 的 Actions 寫入權限，可停用 workflow 或取消 run，影響匯率更新及 CI。
+  外洩時須撤銷 PAT、檢查 workflow 和 source guard 狀態，再恢復排程。
+  操作與 GitHub 權限文件見 [Actions 維運文件](../docs/superrich1965-actions-runbook.zh-TW.md)。
+- 每次正式部署後須更新 `EXCHANGE_RATES_1965_PRODUCTION_COMMIT`（與原 Netlify rebind 負擔相同）。
+
+**2026-11-05 遠端唯讀驗證（未部署）：**
+
+- 正式 published deploy `6ae7604dfbc661289706beb5` 為 ready／main／production，commit `0af7448c`。
+- Netlify 24 小時 log：`exchange-rates-1965-schedule` 30 輪全部
+  `skipped`／`netlify_disabled_or_stale_binding`，沒有派送 worker。worker 目前不耗 compute，
+  但也沒有任何來源在更新橘標報價。推斷自 11/01 換版後 binding 已失效（只保留 24 小時 log，未直接確認）。
+- Actions `inspect --target production`（run 41987618067，main `0af7448`）：
+  `target_metadata_mismatch`，來源請求 0。Netlify API 讀取成功，代表 Environment 的
+  `NETLIFY_AUTH_TOKEN` 有效；失配來自 `EXCHANGE_RATES_1965_PRODUCTION_COMMIT` 不是 `0af7448…`。
+  須人工更新該 variable 後才能發布。
+
+### 2026-11-28：橘標採用 GitHub cron，退役 Netlify 來源工作
+
+使用者決定使用 GitHub cron 自動取價。Workflow 的 `7,37 1-15 * * *` 排定 UTC
+01:07～15:37（泰國 08:07～22:37），repository variable 必須精確為 `true`，排程固定全店 production。
+CLI 以實際開始時間檢查 UTC `[01:00, 16:00)`，超出時段以 `outside_schedule` 零來源略過。
+`workflow_dispatch` 保留人工 inspect 與全店取價。先前量測的 GitHub cron 延遲／漏跑仍是此方案的限制，
+報價維持原到期規則，維運以實際 run 與公開 quote 判斷更新結果。
+
+當日 06:23:38Z 已停用舊 Netlify collector binding，GitHub 排程 variable 已設為 `true`。
+當時 production deploy 為 `6b0a725c34842ec653a79eeb`，SHA 為
+`1dec8e343efb9265961f952191d9490b3b24db59`，Actions 的 production binding 已核對相符。
+06:31Z 的[手動輪次 46116452588](https://github.com/ginaz5/lingorm-map/actions/runs/46116452588)
+完成 38 店發布、來源 HTTP 39 次，source guard epoch 沿用原值。自動排程結果另以 schedule run 查核。
+
+本次程式整理移除橘標 Netlify scheduler、Python background worker、專用控制 CLI 與 Python runtime
+建置下載／打包，隨下一次網站部署生效。GitHub Actions 使用原本的 Python 傳輸與逐店 collector。
+Netlify 保留 cache／branch／runtime 只讀 API 及 Blobs，綠標 Netlify collector 繼續使用。
+Quote control、source guard、breaker、冷卻、operation ledger 與舊 binding 均保留。
+Actions 繼續檢查舊 binding，若它被啟用便以 `netlify_collector_active` 略過，保護舊部署的來源互斥。
+
+網站換版後仍須核對 published deploy，再更新 GitHub Environment 的 production SHA。
+需要恢復已退役程式時，使用經審閱的 Git revert、Deploy Preview 與正式部署流程，
+舊 binding 維持 disabled，另依還原後的部署核對來源控制。歷史驗收與封存證據保留原內容。
