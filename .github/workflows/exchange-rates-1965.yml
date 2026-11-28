@@ -3,15 +3,13 @@ name: SuperRich 1965 rates
 # This workflow publishes quotes, never website deployments. The existing
 # Environment name is retained; its dedicated site PAT remains main-only.
 #
-# Production collection moved here from the Netlify background worker to save
-# Netlify compute credits (public repository: standard runner minutes are free).
-# The PRIMARY trigger is an external scheduler calling the workflow_dispatch API
-# at :00/:30 UTC 01-15 (see docs/superrich1965-actions-runbook.zh-TW.md).
-# GitHub's own cron is only a BACKUP: on 2026-10-22/23 it started 4 of about 50
-# expected runs, up to 86 min late. It runs from main only and stays idle unless
-# the repository variable EXCHANGE_RATES_1965_SCHEDULE_ENABLED is exactly 'true';
-# the CLI checks it again and skips starts outside 01:00–16:00 UTC (end exclusive).
-# The backup reuses each usable quote fetched in the current UTC half hour.
+# Production collection uses GitHub cron, with workflow_dispatch for manual work.
+# Netlify serves orange quotes from Blobs; its orange scheduler/worker is retired.
+# GitHub cron may delay or miss runs: on 2026-10-22/23 it started 4 of about 50
+# expected runs, up to 86 min late. The user selected this schedule on 2026-11-28.
+# It runs from main only while EXCHANGE_RATES_1965_SCHEDULE_ENABLED is exactly
+# 'true'; the CLI checks it again and skips starts outside 01:00–16:00 UTC
+# (end exclusive). Each usable quote fetched in the current UTC half hour is reused.
 on:
   schedule:
     - cron: '7,37 1-15 * * *'

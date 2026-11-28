@@ -55,6 +55,28 @@ test('an enabled Netlify collector blocks GitHub source work while allowing read
   assert.equal(h.http.length, 0);
 });
 
+test('Actions preserves the disabled binding that protects immutable legacy Netlify deployments', async t => {
+  const h = await harness(t);
+  const binding = { schemaVersion: 1, enabled: false, bindingVersion: uuid(3),
+    quoteControlVersion: uuid(1), deployID: DEPLOY, commit: DEPLOY_SHA, branch: 'main', context: 'production',
+    hmacKey: '1'.repeat(64), changedAt: new Date(START).toISOString() };
+  h.store.seed(NETLIFY_CONTROL_KEY, binding);
+  const result = await h.run();
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.summary.published, 38);
+  assert.equal(result.summary.sourceRequestCount, 39);
+  assert.deepEqual(h.store.entries.get(NETLIFY_CONTROL_KEY).data, binding);
+});
+
+test('a malformed legacy Netlify binding prevents Actions source work', async t => {
+  const h = await harness(t);
+  h.store.seed(NETLIFY_CONTROL_KEY, { enabled: false });
+  const result = await h.run();
+  assert.equal(result.exitCode, 2);
+  assert.equal(result.summary.reason, 'invalid_target_configuration');
+  assert.equal(h.http.length, 0);
+});
+
 test('production accepts only inspect and the full Python publish, without caller overrides', () => {
   for (const mode of ['inspect', 'publish-all-python']) {
     assert.deepEqual(parseActionsArgs([mode, '--target','production']), { mode, alias:'production', scope: 'all' });

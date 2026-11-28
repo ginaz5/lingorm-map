@@ -2,11 +2,12 @@
 
 > 記錄本專案的架構決策與選型理由，方便日後維護或交接。
 
-現行維護入口（2026-10-24）：[文件索引](../docs/README.md)、
+現行維護入口（2026-11-28）：[文件索引](../docs/README.md)、
 [兩品牌匯率契約](../docs/exchange-rate-contract.zh-TW.md)、
-[橘標 Netlify 維運](../docs/superrich1965-netlify-runbook.zh-TW.md)、
-[Actions 手動備援](../docs/superrich1965-actions-runbook.zh-TW.md)。
-橘標目前由 Netlify 自動取價，PR #18 已完成正式兩輪排程驗收。
+[橘標 Netlify 快取維運](../docs/superrich1965-netlify-runbook.zh-TW.md)、
+[Actions 排程與維運](../docs/superrich1965-actions-runbook.zh-TW.md)。
+橘標目前採 GitHub cron 自動取價，並保留 Actions 手動維運。
+Netlify 保留只讀橘標 API 與 Blobs，橘標 scheduler／worker、Python 建置打包與專用控制 CLI 已退役。
 目前程式的橘標資料管線只保留逐店快取，舊完整快照 API／fallback 與本機取價 CLI 已退役；
 綠標仍使用完整快照。
 以下有日期的決策保留當時背景；其中「尚未部署／待驗收」不代表目前狀態。
@@ -717,3 +718,27 @@ schedule run（延遲 +24、+1、+86、+22 分鐘），報價會在一天大部�
   `target_metadata_mismatch`，來源請求 0。Netlify API 讀取成功，代表 Environment 的
   `NETLIFY_AUTH_TOKEN` 有效；失配來自 `EXCHANGE_RATES_1965_PRODUCTION_COMMIT` 不是 `0af7448…`。
   須人工更新該 variable 後才能發布。
+
+### 2026-11-28：橘標採用 GitHub cron，退役 Netlify 來源工作
+
+使用者決定使用 GitHub cron 自動取價。Workflow 的 `7,37 1-15 * * *` 排定 UTC
+01:07～15:37（泰國 08:07～22:37），repository variable 必須精確為 `true`，排程固定全店 production。
+CLI 以實際開始時間檢查 UTC `[01:00, 16:00)`，超出時段以 `outside_schedule` 零來源略過。
+`workflow_dispatch` 保留人工 inspect 與全店取價。先前量測的 GitHub cron 延遲／漏跑仍是此方案的限制，
+報價維持原到期規則，維運以實際 run 與公開 quote 判斷更新結果。
+
+當日 06:23:38Z 已停用舊 Netlify collector binding，GitHub 排程 variable 已設為 `true`。
+當時 production deploy 為 `6b0a725c34842ec653a79eeb`，SHA 為
+`1dec8e343efb9265961f952191d9490b3b24db59`，Actions 的 production binding 已核對相符。
+06:31Z 的[手動輪次 46116452588](https://github.com/ginaz5/lingorm-map/actions/runs/46116452588)
+完成 38 店發布、來源 HTTP 39 次，source guard epoch 沿用原值。自動排程結果另以 schedule run 查核。
+
+本次程式整理移除橘標 Netlify scheduler、Python background worker、專用控制 CLI 與 Python runtime
+建置下載／打包，隨下一次網站部署生效。GitHub Actions 使用原本的 Python 傳輸與逐店 collector。
+Netlify 保留 cache／branch／runtime 只讀 API 及 Blobs，綠標 Netlify collector 繼續使用。
+Quote control、source guard、breaker、冷卻、operation ledger 與舊 binding 均保留。
+Actions 繼續檢查舊 binding，若它被啟用便以 `netlify_collector_active` 略過，保護舊部署的來源互斥。
+
+網站換版後仍須核對 published deploy，再更新 GitHub Environment 的 production SHA。
+需要恢復已退役程式時，使用經審閱的 Git revert、Deploy Preview 與正式部署流程，
+舊 binding 維持 disabled，另依還原後的部署核對來源控制。歷史驗收與封存證據保留原內容。
