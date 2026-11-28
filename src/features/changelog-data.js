@@ -12,7 +12,7 @@
  */
 /** @typedef {{ dateKey: string, publishTime: number, items: ChangelogItem[] }} ChangelogDateGroup */
 
-export const CURRENT_CHANGELOG_RELEASE_ID = '2026-11-04-map-first-layout';
+export const CURRENT_CHANGELOG_RELEASE_ID = '2026-11-28-map-first-layout';
 const ORANGE_RATES_RELEASE_ID = '2026-10-31-orange-rates-home-and-resources';
 
 /**
@@ -29,11 +29,11 @@ export const CHANGELOG = [
       en: 'Browse like a maps app',
     },
     description: {
-      zh: '地圖改為全螢幕，搜尋列與快速篩選浮在上方。手機可上下拖曳地點清單，點地點即可查看詳細資訊。',
-      en: 'The map now fills the screen, with search and quick filters on top. On phones, drag the list up or down and tap a place for details.',
+      zh: '地圖鋪滿畫面，搜尋與快速篩選隨手可用。手機可上下拖曳地點清單，桌機可收合側邊清單；點選地點就能查看資訊、導航與收藏。',
+      en: 'Search and quick filters sit over a full-screen map. Drag the place list up or down on phones, or collapse it on desktop. Tap a place for details, directions, and saving.',
     },
     badge: { zh: '設計', en: 'Design' },
-    publishTime: Date.parse('2026-11-04T00:00:00Z'),
+    publishTime: Date.parse('2026-11-28T00:00:00Z'),
     releaseId: CURRENT_CHANGELOG_RELEASE_ID,
   },
   {
@@ -43,11 +43,11 @@ export const CHANGELOG = [
       en: 'Add it to your home screen',
     },
     description: {
-      zh: '從左上角選單或瀏覽器選單「加到主畫面」，就能像 App 一樣全螢幕開啟地圖。',
-      en: 'Use Add to Home Screen in the top-left menu or your browser to open the map full-screen like an app.',
+      zh: '左上角選單的「加到主畫面」會提供安裝提示。依瀏覽器操作加入後，就能從主畫面像 App 一樣開啟地圖。',
+      en: 'Choose Add to Home Screen in the top-left menu for installation guidance. Follow your browser’s steps to launch the map from your home screen like an app.',
     },
     badge: { zh: '功能', en: 'Feature' },
-    publishTime: Date.parse('2026-11-04T00:00:00Z'),
+    publishTime: Date.parse('2026-11-28T00:00:00Z'),
     releaseId: CURRENT_CHANGELOG_RELEASE_ID,
   },
   {
@@ -57,11 +57,39 @@ export const CHANGELOG = [
       en: 'Share a place',
     },
     description: {
-      zh: '在地點資訊按「分享」，朋友打開連結就會直接看到這個地點。',
-      en: 'Tap Share on a place to send a link that opens it directly.',
+      zh: '在地點資訊按「分享」，即可使用裝置的分享功能或複製連結。朋友打開連結，就會直接看到這個地點。',
+      en: 'Tap Share in a place’s details to use your device’s share menu or copy a link. Opening the link takes your friends straight to that place.',
     },
     badge: { zh: '功能', en: 'Feature' },
-    publishTime: Date.parse('2026-11-04T00:00:00Z'),
+    publishTime: Date.parse('2026-11-28T00:00:00Z'),
+    releaseId: CURRENT_CHANGELOG_RELEASE_ID,
+  },
+  {
+    id: 'fix-007',
+    title: {
+      zh: '拖曳地圖時，清單自動收合',
+      en: 'More room when you move the map',
+    },
+    description: {
+      zh: '手機上拖曳地圖時，底部清單會自動收合，留出更多地圖空間。已開啟的地點會保留一行名稱，點把手即可展開查看。',
+      en: 'On phones, moving the map lowers the list to leave more room for browsing. An open place keeps its name visible; tap the handle to see its details again.',
+    },
+    badge: { zh: '改善', en: 'Improvement' },
+    publishTime: Date.parse('2026-11-28T00:00:00Z'),
+    releaseId: CURRENT_CHANGELOG_RELEASE_ID,
+  },
+  {
+    id: 'fix-008',
+    title: {
+      zh: '選單與深色地圖更清楚',
+      en: 'Clearer menus and dark-mode markers',
+    },
+    description: {
+      zh: '語言、主題、粉絲資源與更新紀錄集中在左上角選單，目前的語言與主題會反白顯示。深色模式的一般地點改用淺色標記，方便與綠標、橘標換匯分店區分。',
+      en: 'Find language, theme, Fan Resources, and the changelog in the top-left menu, with your current language and theme highlighted. Regular places use light markers in dark mode to stand apart from green and orange exchange branches.',
+    },
+    badge: { zh: '改善', en: 'Improvement' },
+    publishTime: Date.parse('2026-11-28T00:00:00Z'),
     releaseId: CURRENT_CHANGELOG_RELEASE_ID,
   },
   {

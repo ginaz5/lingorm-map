@@ -32,7 +32,10 @@ test('changelog data is newest-first and has bilingual copy', () => {
   const currentReleaseItems = CHANGELOG.filter(
     item => item.releaseId === CURRENT_CHANGELOG_RELEASE_ID,
   );
-  assert.deepEqual(currentReleaseItems.map(item => item.id), ['feat-024', 'feat-025', 'feat-026']);
+  assert.equal(CURRENT_CHANGELOG_RELEASE_ID, '2026-11-28-map-first-layout');
+  assert.deepEqual(currentReleaseItems.map(item => item.id), [
+    'feat-024', 'feat-025', 'feat-026', 'fix-007', 'fix-008',
+  ]);
   assert.ok(currentReleaseItems.every(item => item.publishTime === latest.publishTime));
   assert.ok(currentReleaseItems.every(item =>
     item.title.zh && item.title.en && item.description.zh && item.description.en));
@@ -59,8 +62,8 @@ test('changelog data is newest-first and has bilingual copy', () => {
 test('changelog entries with the same UTC date share one group', () => {
   const groups = groupChangelogByDate(CHANGELOG);
 
-  assert.equal(groups[0].dateKey, '2026-11-04');
-  assert.equal(groups[0].items.length, 3);
+  assert.equal(groups[0].dateKey, '2026-11-28');
+  assert.equal(groups[0].items.length, 5);
   assert.equal(groups[1].dateKey, '2026-10-31');
   assert.equal(groups[1].items.length, 4);
   assert.equal(groups[2].dateKey, '2026-09-28');

@@ -93,7 +93,7 @@ test('checkWhatsNew previews the current release with general update copy', () =
     );
     assert.equal(env.dom.modalClasses.has('open'), true);
     assert.equal(WHATS_NEW_PREVIEW_LIMIT, 3);
-    assert.equal(currentReleaseItems.length, 3);
+    assert.equal(currentReleaseItems.length, 5);
     assert.equal(env.dom.elements['wn-title'].textContent, '✨ 最近更新');
     assert.equal(env.dom.elements['wn-desc'].textContent, '來看看上次造訪後的更新。');
     assert.equal(
@@ -101,9 +101,11 @@ test('checkWhatsNew previews the current release with general update copy', () =
       3,
     );
     assert.match(env.dom.elements['wn-list'].innerHTML, /像地圖 App 一樣瀏覽/);
-    assert.match(env.dom.elements['wn-list'].innerHTML, /手機可上下拖曳地點清單/);
+    assert.match(env.dom.elements['wn-list'].innerHTML, /手機可上下拖曳地點清單，桌機可收合側邊清單/);
     assert.match(env.dom.elements['wn-list'].innerHTML, /加到主畫面/);
     assert.match(env.dom.elements['wn-list'].innerHTML, /分享單一地點/);
+    assert.doesNotMatch(env.dom.elements['wn-list'].innerHTML, /拖曳地圖時，清單自動收合/);
+    assert.doesNotMatch(env.dom.elements['wn-list'].innerHTML, /選單與深色地圖更清楚/);
     assert.doesNotMatch(env.dom.elements['wn-list'].innerHTML, /新增橘標分店與匯率/);
     assert.doesNotMatch(env.dom.elements['wn-list'].innerHTML, /點標題回到完整地圖/);
     assert.doesNotMatch(env.dom.elements['wn-list'].innerHTML, /新增杜拜與佛統府目的地支援/);
@@ -134,9 +136,11 @@ test('checkWhatsNew shows the catch-up release after October 31 and refreshes it
     const html = env.dom.elements['wn-list'].innerHTML;
     assert.equal(html.match(/class="wn-feat"/g)?.length, WHATS_NEW_PREVIEW_LIMIT);
     assert.match(html, /Browse like a maps app/);
-    assert.match(html, /drag the list up or down and tap a place for details\./);
+    assert.match(html, /Drag the place list up or down on phones, or collapse it on desktop\./);
     assert.match(html, /Add it to your home screen/);
     assert.match(html, /Share a place/);
+    assert.doesNotMatch(html, /More room when you move the map/);
+    assert.doesNotMatch(html, /Clearer menus and dark-mode markers/);
     assert.doesNotMatch(html, /SuperRich 1965 joins the map/);
     assert.doesNotMatch(html, /Destination support for Dubai and Nakhon Pathom/);
     assert.doesNotMatch(html, /A new filter sheet on mobile/);
@@ -145,6 +149,22 @@ test('checkWhatsNew shows the catch-up release after October 31 and refreshes it
     assert.equal(env.dom.elements['wn-changelog-link'].textContent, 'View full changelog');
   } finally {
     setLang('zh');
+    cleanupEnvironment(env.originalSetTimeout);
+  }
+});
+
+test('checkWhatsNew shows the updated release to visitors who saw the earlier PR preview', () => {
+  const env = installEnvironment({
+    lastVisit: String(Date.parse('2026-11-27T12:00:00Z')),
+    seenRelease: '2026-11-04-map-first-layout',
+  });
+  try {
+    checkWhatsNew();
+
+    assert.equal(env.dom.modalClasses.has('open'), true);
+    closeWhatsNew();
+    assert.equal(env.local.values.get('last_seen_changelog_release'), CURRENT_CHANGELOG_RELEASE_ID);
+  } finally {
     cleanupEnvironment(env.originalSetTimeout);
   }
 });
