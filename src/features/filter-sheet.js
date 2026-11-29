@@ -113,12 +113,13 @@ export function renderActiveFilters(documentRoot = document) {
  * move, so their IDs and listeners stay stable.
  * @param {{
  *   onClearAll: () => void,
+ *   onShowResults?: () => void,
  *   onRemoveFilter?: (filter: ActiveFilter['filter'], value: string) => void,
  *   beforeOpen?: () => void,
  *   documentRoot?: Document,
  * }} options
  */
-export function initFilterSheet({ onClearAll, onRemoveFilter, beforeOpen, documentRoot = document }) {
+export function initFilterSheet({ onClearAll, onRemoveFilter, onShowResults, beforeOpen, documentRoot = document }) {
   const dialogElement = /** @type {HTMLDialogElement|null} */ (documentRoot.getElementById('filter-sheet'));
   const triggerElement = documentRoot.getElementById('filter-open-btn');
   if (!dialogElement || !triggerElement) return null;
@@ -127,6 +128,7 @@ export function initFilterSheet({ onClearAll, onRemoveFilter, beforeOpen, docume
   /** @type {HTMLElement} */
   let returnFocus = trigger;
   let startedOnBackdrop = false;
+  let showResultsOnClose = false;
 
   /** @param {HTMLElement} [from] element that gets focus back on close */
   function open(from = trigger) {
@@ -150,7 +152,10 @@ export function initFilterSheet({ onClearAll, onRemoveFilter, beforeOpen, docume
   }
 
   trigger.addEventListener('click', () => open(trigger));
-  documentRoot.getElementById('filter-sheet-done')?.addEventListener('click', close);
+  documentRoot.getElementById('filter-sheet-done')?.addEventListener('click', () => {
+    showResultsOnClose = true;
+    close();
+  });
   documentRoot.getElementById('filter-sheet-reset')?.addEventListener('click', onClearAll);
   const activeFilters = documentRoot.getElementById('active-filters');
   activeFilters?.addEventListener('click', event => {
@@ -170,6 +175,12 @@ export function initFilterSheet({ onClearAll, onRemoveFilter, beforeOpen, docume
   // Native Escape dismissal also fires close.
   dialog.addEventListener('close', () => {
     trigger.setAttribute('aria-expanded', 'false');
+    if (showResultsOnClose && onShowResults) {
+      showResultsOnClose = false;
+      onShowResults();
+      return;
+    }
+    showResultsOnClose = false;
     const target = returnFocus.getClientRects().length > 0 ? returnFocus : trigger;
     target.focus();
   });

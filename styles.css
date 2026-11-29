@@ -925,3 +925,6 @@ header {
 .active-chip:focus-visible,.empty-action:focus-visible{outline:2px solid var(--brand-accent);outline-offset:2px}
 .empty-action{display:block;margin:16px auto 0;min-height:40px;padding:8px 16px;border:1px solid var(--border);
   border-radius:20px;background:var(--canvas);color:var(--primary);font:inherit;cursor:pointer}
+
+.card-open{display:block;padding:0;border:0;background:none;color:inherit;text-align:left;font:inherit;font-weight:600;cursor:pointer}
+.card-open:focus-visible{outline:2px solid var(--brand-accent);outline-offset:3px;border-radius:2px}

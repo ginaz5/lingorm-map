@@ -8,7 +8,8 @@ import { buildMarkers, clearActiveLocation } from '../src/map/map.js';
 import { activateCard } from '../src/ui/render.js';
 import { initBottomSheet, getSheetSnap, setSheetSnap } from '../src/ui/bottom-sheet.js';
 import { getMapInsets, visibleCenterOffset, fitPadding } from '../src/map/viewport.js';
-import { makeMapFirstDom } from './helpers/map-first-dom.mjs';
+import { element, makeMapFirstDom } from './helpers/map-first-dom.mjs';
+import { openPlaceDetail, closePlaceDetail, refreshPlaceDetail } from '../src/ui/place-detail.js';
 
 const originalState = { ...state };
 const globals = ['window', 'document', 'google', 'H'];
@@ -189,4 +190,105 @@ test('collapsing the desktop panel shifts the centre first so the map stays put'
   setPanelCollapsed(true); // no change: no hooks
   assert.equal(order.length, 2);
   setPanelCollapsed(false);
+});
+
+test('collapsed desktop content exits keyboard navigation while its toggle stays available across breakpoints', async () => {
+  const { initSidePanel, setPanelCollapsed } = await import('../src/ui/side-panel.js');
+  const h = setup('google', { width: 1280 });
+  initSidePanel({ documentRoot: h.documentRoot });
+  setPanelCollapsed(false);
+  h.elements['loc-list'].focus();
+  setPanelCollapsed(true);
+  assert.equal(h.documentRoot.activeElement, h.elements['panel-toggle']);
+  assert.deepEqual(h.elements['panel-toggle'].focusOptions, { preventScroll: true });
+  assert.equal(h.elements['panel-results'].inert, true);
+  assert.equal(h.elements['place-detail'].inert, true);
+  assert.equal(h.elements.panel.inert, false);
+  assert.equal(h.elements['panel-toggle'].inert, false);
+
+  h.mediaQuery.matches = true;
+  h.mediaQuery.dispatchEvent(new Event('change'));
+  assert.equal(h.elements['panel-results'].inert, false, 'mobile content remains available to the sheet');
+  h.elements['place-detail-title'].focus();
+  h.mediaQuery.matches = false;
+  h.mediaQuery.dispatchEvent(new Event('change'));
+  assert.equal(h.elements['place-detail'].inert, true);
+  assert.equal(h.documentRoot.activeElement, h.elements['panel-toggle']);
+  setPanelCollapsed(false);
+});
+
+test('place transitions focus the title and return to the current card node without scrolling the shell', () => {
+  const h = setup('google');
+  h.elements['loc-list'].scrollTop = 420;
+  openPlaceDetail(1);
+  assert.equal(h.documentRoot.activeElement, h.elements['place-detail-title']);
+  assert.deepEqual(h.elements['place-detail-title'].focusOptions, { preventScroll: true });
+  openPlaceDetail(0); // browsing another marker retains the original list return point
+  const replacementCard = element();
+  replacementCard.focus = options => {
+    h.documentRoot.activeElement = replacementCard;
+    replacementCard.focusOptions = options;
+  };
+  // List re-renders can replace the original card while details remain open.
+  h.elements['card-open-1'] = replacementCard;
+  closePlaceDetail();
+  assert.equal(h.documentRoot.activeElement, replacementCard);
+  assert.deepEqual(replacementCard.focusOptions, { preventScroll: true });
+  assert.equal(h.elements['loc-list'].scrollTop, 420);
+});
+
+test('returning from a marker falls back to the list instead of an offscreen card', () => {
+  const h = setup('google');
+  initBottomSheet({ documentRoot: h.documentRoot });
+  openPlaceDetail(1);
+  setSheetSnap('peek');
+  h.elements['loc-list'].getBoundingClientRect = () => ({ top: 400, bottom: 800 });
+  const clipped = element({ getBoundingClientRect: () => ({ top: 900, bottom: 960 }) });
+  h.elements['card-open-1'] = clipped;
+  closePlaceDetail();
+  assert.equal(getSheetSnap(), 'half', 'an explicit close reveals the list before restoring focus');
+  assert.equal(h.documentRoot.activeElement, h.elements['loc-list']);
+});
+
+test('filter/reset closes and dialog-owned focus are not overridden by place transitions', () => {
+  const h = setup('google');
+  const trigger = element();
+  openPlaceDetail(0);
+  h.documentRoot.activeElement = trigger;
+  closePlaceDetail({ restoreFocus: false });
+  assert.equal(h.documentRoot.activeElement, trigger);
+
+  h.documentRoot.querySelector = () => ({ open: true });
+  openPlaceDetail(1);
+  assert.equal(h.documentRoot.activeElement, trigger, 'opening behind a dialog keeps its focus');
+  closePlaceDetail();
+  assert.equal(h.documentRoot.activeElement, trigger, 'closing behind a dialog keeps its focus');
+});
+
+test('background detail refresh preserves the focused action and detail scroll without taking outside focus', () => {
+  const h = setup('google');
+  activateCard(0);
+  const body = h.elements['place-detail-body'];
+  const oldAction = element();
+  oldAction.setAttribute('data-fav-id', 'place-0');
+  body.append(oldAction);
+  h.documentRoot.activeElement = oldAction;
+  body.scrollTop = 160;
+  const replacementAction = element();
+  replacementAction.setAttribute('data-fav-id', 'place-0');
+  replacementAction.focus = options => {
+    h.documentRoot.activeElement = replacementAction;
+    replacementAction.focusOptions = options;
+    body.scrollTop = 0;
+  };
+  body.querySelectorAll = () => [replacementAction];
+  assert.equal(refreshPlaceDetail(), true);
+  assert.equal(h.documentRoot.activeElement, replacementAction);
+  assert.deepEqual(replacementAction.focusOptions, { preventScroll: true });
+  assert.equal(body.scrollTop, 160);
+
+  const outside = element();
+  h.documentRoot.activeElement = outside;
+  refreshPlaceDetail();
+  assert.equal(h.documentRoot.activeElement, outside);
 });

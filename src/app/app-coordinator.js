@@ -25,10 +25,13 @@ import { refreshPlaceDetail, resetSavedListScroll } from '../ui/place-detail.js'
 /**
  * Apply list filters, synchronize provider markers, and optionally fit the
  * active map to the resulting locations.
- * @param {{ fitMap?: boolean, exchangeSortChanged?: boolean }} [options]
+ * @param {{ fitMap?: boolean, exchangeSortChanged?: boolean, userInitiated?: boolean }} [options]
  */
 export function applyFiltersAndSyncMap(options = {}) {
   applyFilters();
+  if (options.userInitiated && state.activeIdx >= 0 && !state.visIdx.includes(state.activeIdx)) {
+    clearActiveLocation({ restoreFocus: false });
+  }
   syncVisibleMarkers();
   if (options.fitMap) fitMapToVisibleLocations();
   if (options.exchangeSortChanged && DENOMS.includes(/** @type {any} */ (state.exchangeSort))) {
@@ -41,8 +44,8 @@ export function applyFiltersAndSyncMap(options = {}) {
  * half-height sheet on mobile (unless already expanded), the expanded side
  * panel on desktop.
  */
-export function showListFromTop() {
-  clearActiveLocation();
+export function showListFromTop({ focusResults = false } = {}) {
+  clearActiveLocation({ restoreFocus: false });
   resetSavedListScroll();
   if (isMobileLayout()) {
     if (getSheetSnap() === 'peek') setSheetSnap('half');
@@ -50,7 +53,10 @@ export function showListFromTop() {
     setPanelCollapsed(false);
   }
   const list = document.getElementById('loc-list');
-  if (list) list.scrollTop = 0;
+  if (list) {
+    list.scrollTop = 0;
+    if (focusResults) list.focus({ preventScroll: true });
+  }
 }
 
 export function toggleLang() {

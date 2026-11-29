@@ -333,7 +333,7 @@ export function buildPlaceDetailContent(i) {
     <div class="place-head">
       <div class="place-icon" aria-hidden="true">${row.icon}</div>
       <div class="place-title-wrap">
-        <h2 class="place-name" id="place-detail-title">${name}</h2>
+        <h2 class="place-name" id="place-detail-title" tabindex="-1">${name}</h2>
         ${row.alt ? `<div class="place-alt">${row.alt}</div>` : ''}
       </div>
     </div>
@@ -362,10 +362,31 @@ export function compactCardNotes(notes) {
   return (notes || '').trim().replace(/\n[ \t]*(?:\n[ \t]*)+/g, '\n');
 }
 
+/** Preserve keyboard position when a rate refresh replaces card markup.
+ * @param {HTMLElement} list @param {string} html
+ */
+function setListContent(list, html) {
+  if (list.innerHTML === html) return;
+  const focused = /** @type {HTMLElement|null} */ (document.activeElement);
+  const identity = focused && list.contains?.(focused)
+    ? ['id', 'data-fav-id', 'onclick', 'href'].map(attribute => ({
+      attribute, value: focused.getAttribute(attribute),
+    })).find(item => item.value !== null) : null;
+  const scrollTop = list.scrollTop;
+  list.innerHTML = html;
+  if (identity) {
+    const target = [...(list.querySelectorAll?.('button, a, [tabindex]') ?? [])]
+      .find(element => element.getAttribute(identity.attribute) === identity.value);
+    /** @type {HTMLElement|undefined} */ (target)?.focus({ preventScroll: true });
+    if (!target) list.focus?.({ preventScroll: true });
+  }
+  list.scrollTop = scrollTop;
+}
+
 export function renderList() {
   const list = requiredElement('loc-list');
   if (state.isLoading) {
-    list.innerHTML = `<div class="empty"><div class="loading-spinner"></div>${t('sheet_loading')}</div>`;
+    setListContent(list, `<div class="empty"><div class="loading-spinner"></div>${t('sheet_loading')}</div>`);
     return;
   }
   if (!state.visIdx.length) {
@@ -378,25 +399,25 @@ export function renderList() {
     );
     const action = noFavorites ? 'browse-all' : hasNarrowingFilters ? 'clear-filters'
       : state.favFilterOn ? 'browse-all' : null;
-    list.innerHTML = `<div class="empty"><div class="empty-icon">${noFavorites ? '♡' : '🔍'}</div>
+    setListContent(list, `<div class="empty"><div class="empty-icon">${noFavorites ? '♡' : '🔍'}</div>
       <div class="empty-title">${t(noFavorites ? 'empty_favorites' : 'empty')}</div>
       ${noFavorites ? `<p class="empty-hint">${t('empty_favorites_hint')}</p>` : ''}
       ${action ? `<button type="button" class="empty-action" data-empty-action="${action}">${t(action === 'browse-all' ? 'empty_browse_all' : 'empty_clear_filters')}</button>` : ''}
-    </div>`;
+    </div>`);
     return;
   }
-  list.innerHTML = state.visIdx.map(i => {
+  setListContent(list, state.visIdx.map(i => {
     const row = state.data[i];
     const name = lang === 'zh' ? row.nameZh : row.nameEn;
     const notes = lang === 'zh' ? row.notesZh : row.notesEn;
     const cat = lang === 'zh' ? row.catZh : row.catEn;
     const type = row.type ? locationTypeLabel(row.type, lang) : '';
     const approx = isApproximateCoords(row);
-    return `<div class="loc-card${state.activeIdx === i ? ' active' : ''}" id="card-${i}" onclick="activateCard(${i})">
+    return `<div class="loc-card${state.activeIdx === i ? ' active' : ''}" id="card-${i}" tabindex="-1" onclick="activateCard(${i})">
       <div class="card-head">
         <div class="card-icon">${row.icon}</div>
         <div class="card-title-wrap">
-          <div class="card-name">${name}</div>
+          <button type="button" class="card-name card-open" id="card-open-${i}" onclick="event.stopPropagation();activateCard(${i})">${name}</button>
           ${row.alt ? `<div class="card-alt">${row.alt}</div>` : ''}
         </div>
       </div>
@@ -412,7 +433,7 @@ export function renderList() {
         ${renderLocationActions(i, row, 'list_card')}
       </div>
     </div>`;
-  }).join('');
+  }).join(''));
 }
 
 /**

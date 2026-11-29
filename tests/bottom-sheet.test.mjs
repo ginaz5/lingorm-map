@@ -190,3 +190,49 @@ test('both map providers lower the sheet when the user starts panning', async ()
   assert.match(mapSrc, /state\.map\.addListener\('dragstart', collapseSheetForMapGesture\)/);
   assert.match(mapSrc, /state\.map\.addEventListener\('dragstart', collapseSheetForMapGesture\)/);
 });
+
+test('keyboard focus reveals clipped list controls without changing pointer or title focus behavior', () => {
+  const { elements, documentRoot, changes } = initSheet();
+  const button = documentRoot.createElement();
+  const focused = [];
+  button.tabIndex = 0;
+  button.focus = options => focused.push(options);
+  button.scrollIntoView = options => focused.push(options);
+  elements['loc-list'].append(button);
+  const focus = target => {
+    const event = new Event('focusin');
+    Object.defineProperty(event, 'target', { value: target });
+    elements.panel.dispatchEvent(event);
+  };
+  setSheetSnap('peek');
+  documentRoot.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Tab' }));
+  focus(button);
+  assert.equal(getSheetSnap(), 'full');
+  assert.deepEqual(focused, [{ preventScroll: true }, { block: 'nearest', inline: 'nearest' }]);
+  assert.deepEqual(changes.at(-1), ['full', 'program']);
+
+  setSheetSnap('half');
+  elements.panel.dataset.view = 'place';
+  focus(elements['place-detail-title']);
+  assert.equal(getSheetSnap(), 'half', 'programmatic heading focus keeps the selected map view');
+  elements.panel.dataset.view = 'results';
+  documentRoot.dispatchEvent(new Event('pointerdown'));
+  focus(button);
+  assert.equal(getSheetSnap(), 'half', 'a pointer press does not unexpectedly expand the sheet');
+
+  documentRoot.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Tab' }));
+  focus(elements['sheet-handle']);
+  assert.equal(getSheetSnap(), 'half', 'the always-visible handle keeps its own snap behavior');
+});
+
+test('desktop keyboard focus does not activate mobile sheet behavior', () => {
+  const { documentRoot, elements } = initSheet({ width: 1280 });
+  const button = documentRoot.createElement();
+  elements['loc-list'].append(button);
+  documentRoot.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Tab' }));
+  const event = new Event('focusin');
+  Object.defineProperty(event, 'target', { value: button });
+  elements.panel.dispatchEvent(event);
+  assert.equal(getSheetVisibleHeight(), 0);
+  assert.equal(getSheetSnap(), 'half');
+});

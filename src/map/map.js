@@ -205,11 +205,12 @@ export function syncVisibleMarkers() {
 }
 
 /** Deselect the current place: detail view, highlighted card and marker. */
-export function clearActiveLocation() {
+/** @param {{restoreFocus?: boolean}} [options] */
+export function clearActiveLocation(options = {}) {
   cancelPendingFocus();
   hideSelectedMarker();
   state.activeIdx = -1;
-  closePlaceDetail();
+  closePlaceDetail(options);
   document.querySelectorAll('.loc-card').forEach(card => card.classList.remove('active'));
   state.markers.forEach(marker => marker?.__markerContent?.classList.remove('active'));
 }

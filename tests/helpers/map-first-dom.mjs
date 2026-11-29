@@ -8,6 +8,10 @@ export function element(extra = {}) {
     dataset: {},
     hidden: false,
     innerHTML: '',
+    children: [],
+    parentNode: null,
+    tabIndex: 0,
+    inert: false,
     scrollTop: 0,
     textContent: '',
     style: { values: {}, setProperty(name, value) { this.values[name] = value; } },
@@ -23,6 +27,11 @@ export function element(extra = {}) {
     },
     setAttribute(name, value) { attributes.set(name, String(value)); },
     getAttribute(name) { return attributes.get(name) ?? null; },
+    append(...nodes) {
+      this.children.push(...nodes);
+      nodes.forEach(node => { node.parentNode = this; });
+    },
+    contains(node) { return node === this || this.children.some(child => child.contains?.(node)); },
     getClientRects() { return [{}]; },
     focus() {},
   }, extra);
@@ -51,20 +60,29 @@ export function makeMapFirstDom({ width = 390, height = 800, mapTopBottom = 112 
     'loc-list': element(),
     'place-detail': element({ hidden: true }),
     'place-detail-body': element(),
+    'place-detail-title': element({ tabIndex: -1 }),
   };
-  const listeners = [];
-  const view = {
+  const mediaQuery = Object.assign(new EventTarget(), { matches: mobile });
+  const view = Object.assign(new EventTarget(), {
     innerWidth: width,
     innerHeight: height,
-    matchMedia: query => ({ matches: query.includes('max-width: 700px') && mobile, addEventListener() {} }),
-    addEventListener: (type, fn) => listeners.push([type, fn]),
-  };
-  const documentRoot = {
+    matchMedia: query => query.includes('max-width: 700px') ? mediaQuery : { matches: false, addEventListener() {} },
+  });
+  const documentRoot = Object.assign(new EventTarget(), {
     defaultView: view,
     documentElement: element(),
     getElementById: id => elements[id] ?? null,
     querySelectorAll: () => [],
+    querySelector: () => null,
     createElement: () => element(),
-  };
-  return { elements, view, documentRoot };
+  });
+  for (const [id, node] of Object.entries(elements)) {
+    node.id = id;
+    node.focus = options => { documentRoot.activeElement = node; node.focusOptions = options; };
+  }
+  elements.panel.append(elements['sheet-handle'], elements['panel-results'], elements['place-detail'], elements['panel-toggle']);
+  elements['panel-results'].append(elements['loc-list']);
+  elements['place-detail'].append(elements['place-detail-body']);
+  elements['place-detail-body'].append(elements['place-detail-title']);
+  return { elements, view, documentRoot, mediaQuery };
 }

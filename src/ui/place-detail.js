@@ -8,15 +8,32 @@
 
 import { state } from '../core/state.js';
 import { buildPlaceDetailContent } from './render.js';
-import { setSheetSnap } from './bottom-sheet.js';
+import { getSheetSnap, setSheetSnap } from './bottom-sheet.js';
 import { setPanelCollapsed } from './side-panel.js';
 import { isMobileLayout } from './layout.js';
 
 let savedListScroll = 0;
+let returnCardIndex = -1;
 
 /** @param {string} id @returns {HTMLElement|null} */
 function byId(id) {
   return typeof document === 'undefined' ? null : document.getElementById(id);
+}
+
+function hasOpenDialog() {
+  return typeof document !== 'undefined' &&
+    !!document.querySelector?.('dialog[open], .modal-overlay.open');
+}
+
+/** @param {HTMLElement|null} target @param {HTMLElement|null} list */
+function visibleReturnTarget(target, list) {
+  if (!target || target.hidden || target.inert || target.closest?.('[hidden], [inert]') ||
+      target.getClientRects?.().length === 0) return null;
+  const rect = target.getBoundingClientRect?.();
+  const listRect = list?.getBoundingClientRect?.();
+  if (rect && listRect && (rect.top < Math.max(0, listRect.top) ||
+      rect.bottom > Math.min(listRect.bottom, typeof window === 'undefined' ? Infinity : window.innerHeight))) return null;
+  return target;
 }
 
 /** @returns {boolean} */
@@ -46,7 +63,10 @@ export function openPlaceDetail(i) {
   const body = byId('place-detail-body');
   if (!body || !state.data[i]) return false;
   const list = byId('loc-list');
-  if (!isPlaceDetailOpen() && list) savedListScroll = list.scrollTop;
+  if (!isPlaceDetailOpen()) {
+    if (list) savedListScroll = list.scrollTop;
+    returnCardIndex = i;
+  }
   body.innerHTML = buildPlaceDetailContent(i);
   body.scrollTop = 0;
   setView(true);
@@ -56,6 +76,7 @@ export function openPlaceDetail(i) {
   } else {
     setPanelCollapsed(false);
   }
+  if (!hasOpenDialog()) byId('place-detail-title')?.focus({ preventScroll: true });
   return true;
 }
 
@@ -63,13 +84,21 @@ export function openPlaceDetail(i) {
  * Return the panel to the results list at its previous scroll position.
  * Does not clear the selection; map.clearActiveLocation owns that.
  */
-export function closePlaceDetail() {
+/** @param {{restoreFocus?: boolean}} [options] */
+export function closePlaceDetail({ restoreFocus = true } = {}) {
   if (!isPlaceDetailOpen()) return;
   setView(false);
   const body = byId('place-detail-body');
   if (body) body.innerHTML = '';
   const list = byId('loc-list');
   if (list) list.scrollTop = savedListScroll;
+  if (restoreFocus && !hasOpenDialog()) {
+    if (isMobileLayout() && getSheetSnap() === 'peek') setSheetSnap('half');
+    const target = visibleReturnTarget(byId(`card-open-${returnCardIndex}`), list)
+      ?? visibleReturnTarget(byId(`card-${returnCardIndex}`), list) ?? list;
+    target?.focus({ preventScroll: true });
+    if (list) list.scrollTop = savedListScroll;
+  }
 }
 
 /** Forget the saved list position, e.g. when the list is reset to its top. */
@@ -86,7 +115,18 @@ export function refreshPlaceDetail() {
   const body = byId('place-detail-body');
   if (!body || !state.data[state.activeIdx]) return false;
   const scrollTop = body.scrollTop;
+  const focused = /** @type {HTMLElement|null} */ (document.activeElement);
+  const restoreFocused = focused && body.contains?.(focused) && !hasOpenDialog();
+  const focusIdentity = restoreFocused ? ['id', 'data-fav-id', 'onclick', 'href']
+    .map(attribute => ({ attribute, value: focused.getAttribute(attribute) }))
+    .find(identity => identity.value !== null) : null;
   body.innerHTML = buildPlaceDetailContent(state.activeIdx);
+  if (focusIdentity) {
+    const { attribute, value } = focusIdentity;
+    const replacement = [...(body.querySelectorAll?.('[id], button, a, input, select, textarea, [tabindex]') ?? [])]
+      .find(element => element.getAttribute(attribute) === value);
+    /** @type {HTMLElement|undefined} */ (replacement)?.focus({ preventScroll: true });
+  }
   body.scrollTop = scrollTop;
   return true;
 }

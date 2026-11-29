@@ -179,6 +179,19 @@ test('the Filters chip opens the sheet and Done restores focus to it', () => {
   assert.equal(documentRoot.activeElement, trigger);
 });
 
+test('Show results hands off after close instead of returning focus to the Filters chip', () => {
+  const observations = [];
+  const sheet = makeSheet({ onShowResults: () => observations.push(sheet.dialog.open) });
+  sheet.controller.open();
+  sheet.elements.get('filter-sheet-done').dispatchEvent(new Event('click'));
+  assert.deepEqual(observations, [false]);
+  assert.notEqual(sheet.documentRoot.activeElement, sheet.elements.get('filter-open-btn'));
+  sheet.controller.open();
+  sheet.controller.close();
+  assert.deepEqual(observations, [false], 'dismissal does not request results');
+  assert.equal(sheet.documentRoot.activeElement, sheet.elements.get('filter-open-btn'));
+});
+
 test('active chip removal delegates the exact filter and stable value from nested text', () => {
   const removals = [];
   const { documentRoot, elements } = makeSheet({ onRemoveFilter: (...args) => removals.push(args) });

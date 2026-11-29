@@ -177,7 +177,7 @@ function canonicalCategory(value) {
 let searchAnalyticsTimer = null;
 
 function handleSearchInput() {
-  applyFiltersAndSyncMap();
+  applyFiltersAndSyncMap({ userInitiated: true });
   if (searchAnalyticsTimer !== null) clearTimeout(searchAnalyticsTimer);
 
   const queryLength = document.getElementById('search').value.trim().length;
@@ -208,7 +208,7 @@ function syncSearchClear() {
 
 /** @param {'category'|'type'} filterType @param {HTMLSelectElement} select */
 function handleSelectFilter(filterType, select) {
-  applyFiltersAndSyncMap();
+  applyFiltersAndSyncMap({ userInitiated: true });
   const value = filterType === 'category'
     ? canonicalCategory(select.value)
     : select.value || 'all';
@@ -241,7 +241,7 @@ setLang(localStorage.getItem('lang') || 'zh');
 loadFavorites();
 /** @param {{filterValue: string, filterAction: 'select'|'deselect'|'clear'}} change */
 function handleDestinationChange(change) {
-  applyFiltersAndSyncMap({ fitMap: true });
+  applyFiltersAndSyncMap({ fitMap: true, userInitiated: true });
   trackFilterApply(
     'destination',
     change.filterValue,
@@ -314,7 +314,7 @@ function setFavoritesFilter(on, { silent = false } = {}) {
   favBtn.setAttribute('aria-pressed', String(on));
   favBtn.innerHTML = heartSVG(on);
   if (silent) return;
-  applyFiltersAndSyncMap();
+  applyFiltersAndSyncMap({ userInitiated: true });
   trackFilterApply(
     'favorites',
     on ? 'on' : 'off',
@@ -328,6 +328,7 @@ initDestinationFilter(handleDestinationChange);
 const filterSheet = initFilterSheet({
   beforeOpen: closeDestinationFilter,
   onClearAll: clearAllFilters,
+  onShowResults: () => showListFromTop({ focusResults: true }),
   onRemoveFilter: (filter, value) => {
     if (filter === 'destination') clearDestinationFilter(value);
     else clearSelectFilter(filter);
@@ -364,7 +365,7 @@ const sideMenu = initSideMenu();
 initHomeReset({
   clearSearch,
   clearFilters: clearAllFiltersSilently,
-  clearActiveLocation,
+  clearActiveLocation: () => clearActiveLocation({ restoreFocus: false }),
   showListFromTop,
   applyFilters: () => applyFiltersAndSyncMap({ fitMap: true }),
   trackReset: () => trackHomeReset(state.visIdx.length),
@@ -399,7 +400,7 @@ searchInput.addEventListener('input', () => {
 // Searching works like a maps app: typing shows the results list over the
 // map (full sheet on mobile), and submitting returns to the half sheet.
 searchInput.addEventListener('focus', () => {
-  if (isPlaceDetailOpen()) clearActiveLocation();
+  if (isPlaceDetailOpen()) clearActiveLocation({ restoreFocus: false });
   if (isMobileLayout()) setSheetSnap('full');
 });
 searchInput.addEventListener('keydown', event => {

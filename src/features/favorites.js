@@ -90,7 +90,7 @@ export function toggleFavorite(id, event) {
   });
 
   // If "show favorites only" is active, re-run filters so removed items disappear
-  if (state.favFilterOn) applyFiltersAndSyncMap();
+  if (state.favFilterOn) applyFiltersAndSyncMap({ userInitiated: true });
 
   return isFav;
 }

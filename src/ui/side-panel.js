@@ -6,6 +6,7 @@
 // data attribute on #app-body; the mobile CSS ignores it.
 
 import { t } from '../core/i18n.js';
+import { MOBILE_QUERY } from './layout.js';
 
 let collapsed = false;
 /** @type {Document|null} */
@@ -14,6 +15,19 @@ let boundDocument = null;
 let onChange;
 /** @type {((nextCollapsed: boolean) => void)|undefined} */
 let beforeChange;
+/** @type {MediaQueryList|null} */
+let mobileMedia = null;
+
+function syncContentAccessibility() {
+  const documentRoot = boundDocument;
+  if (!documentRoot) return;
+  const unavailable = collapsed && !mobileMedia?.matches;
+  const contents = ['panel-results', 'place-detail'].map(id => documentRoot.getElementById(id));
+  if (unavailable && contents.some(content => content?.contains?.(documentRoot.activeElement))) {
+    documentRoot.getElementById('panel-toggle')?.focus({ preventScroll: true });
+  }
+  contents.forEach(content => { if (content) content.inert = unavailable; });
+}
 
 /** @returns {boolean} */
 export function isPanelCollapsed() {
@@ -37,6 +51,7 @@ export function setPanelCollapsed(next) {
     toggle.dataset.i18nAria = key;
     toggle.setAttribute('aria-label', t(key));
   }
+  syncContentAccessibility();
   if (changed) onChange?.(collapsed);
 }
 
@@ -54,6 +69,8 @@ export function initSidePanel({ documentRoot = document, beforeToggle, onToggle 
   boundDocument = documentRoot;
   beforeChange = beforeToggle;
   onChange = onToggle;
+  mobileMedia = documentRoot.defaultView?.matchMedia?.(MOBILE_QUERY) ?? null;
+  mobileMedia?.addEventListener?.('change', syncContentAccessibility);
   toggle.addEventListener('click', () => setPanelCollapsed(!collapsed));
   setPanelCollapsed(collapsed);
   return { setCollapsed: setPanelCollapsed };

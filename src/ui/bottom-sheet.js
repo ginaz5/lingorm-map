@@ -144,6 +144,7 @@ export function initBottomSheet({ documentRoot = document, initialSnap = 'half',
   let heights = sheetSnapHeights(win.innerHeight, 120);
   let active = !!mediaQuery?.matches;
   let suppressHandleClick = false;
+  let keyboardNavigation = false;
   /**
    * @type {null | {
    *   startY: number, startX: number, startVisible: number, lastY: number,
@@ -327,6 +328,24 @@ export function initBottomSheet({ documentRoot = document, initialSnap = 'half',
   handle.addEventListener('click', () => {
     if (suppressHandleClick || !active) return;
     setSnap(snap === 'peek' ? 'half' : snap === 'half' ? 'full' : 'half', 'handle');
+  });
+
+  // Only keyboard navigation reveals clipped controls. Programmatic focus on
+  // a place heading (tabindex=-1) must preserve its half-height map view.
+  documentRoot.addEventListener?.('keydown', event => {
+    if (event.key === 'Tab' || event.key.startsWith('Arrow')) keyboardNavigation = true;
+  }, true);
+  const usePointer = () => { keyboardNavigation = false; };
+  documentRoot.addEventListener?.('pointerdown', usePointer, true);
+  documentRoot.addEventListener?.('touchstart', usePointer, { capture: true, passive: true });
+  panel.addEventListener('focusin', event => {
+    if (!active || !keyboardNavigation || snap === 'full') return;
+    const target = /** @type {HTMLElement|null} */ (event.target);
+    const scroller = activeScroller();
+    if (!target || target.tabIndex < 0 || !scroller?.contains?.(target)) return;
+    setSnap('full', 'program');
+    target.focus({ preventScroll: true });
+    target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   });
 
   // Safety net for browsers without overflow:clip (styles.css): the app shell
