@@ -22,7 +22,7 @@ import {
 import {
   applyFiltersAndSyncMap,
   showListFromTop,
-  toggleLang,
+  setAppLanguage,
 } from './app/app-coordinator.js';
 import {
   loadFavorites,
@@ -56,7 +56,7 @@ import { initFilterChips } from './features/filter-chips.js';
 import { initInstallApp } from './features/install-app.js';
 import { initBottomSheet, setSheetSnap } from './ui/bottom-sheet.js';
 import { initSidePanel } from './ui/side-panel.js';
-import { initSideMenu } from './ui/side-menu.js';
+import { initSideMenu, initMenuSettings, syncMenuSettings } from './ui/side-menu.js';
 import {
   initPlaceDetail,
   isPlaceDetailOpen,
@@ -130,9 +130,9 @@ function openPlaceFromUrl() {
 // ═══════════════════════════════════════════════════
 // THEME
 // ═══════════════════════════════════════════════════
-function cycleTheme() {
-  const next = getEffectiveTheme() === 'dark' ? 'light' : 'dark';
-  localStorage.setItem('theme', next);
+function setAppTheme(/** @type {'light'|'dark'} */ theme) {
+  if (theme === getEffectiveTheme()) return;
+  localStorage.setItem('theme', theme);
   applyTheme();
 }
 
@@ -142,14 +142,7 @@ function applyTheme() {
   const theme = getEffectiveTheme();
   document.documentElement.dataset.theme = theme;
 
-  // The menu shows both themes and highlights the current one (CSS reads
-  // <html data-theme>); the label states the current theme and the action,
-  // and reads through data-i18n-aria so a language switch relabels it too.
-  const themeBtn = document.getElementById('theme-btn');
-  if (themeBtn) {
-    themeBtn.dataset.i18nAria = theme === 'dark' ? 'menu_theme_aria_dark' : 'menu_theme_aria_light';
-    themeBtn.setAttribute('aria-label', t(themeBtn.dataset.i18nAria));
-  }
+  syncMenuSettings();
   // Browser / installed-app chrome follows the in-app theme, not the OS one.
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_COLORS[theme]);
 
@@ -335,6 +328,10 @@ initDestinationFilter(handleDestinationChange);
 const filterSheet = initFilterSheet({
   beforeOpen: closeDestinationFilter,
   onClearAll: clearAllFilters,
+  onRemoveFilter: (filter, value) => {
+    if (filter === 'destination') clearDestinationFilter(value);
+    else clearSelectFilter(filter);
+  },
 });
 initFilterChips({
   onDestinationClick: () => {
@@ -422,11 +419,22 @@ document.getElementById('label-filter').addEventListener('change', event => {
   handleSelectFilter('type', /** @type {HTMLSelectElement} */ (event.currentTarget));
 });
 document.getElementById('locate-btn').addEventListener('click', locateMe);
+document.getElementById('loc-list')?.addEventListener('click', event => {
+  const target = /** @type {Element|null} */ (event.target);
+  const action = target?.closest('[data-empty-action]')?.getAttribute('data-empty-action');
+  if (!action) return;
+  clearSearch();
+  clearSelectFilter('category', { silent: true });
+  clearSelectFilter('type', { silent: true });
+  clearDestinationFilter(undefined, { silent: true });
+  if (action === 'browse-all') setFavoritesFilter(false, { silent: true });
+  applyFiltersAndSyncMap({ fitMap: true });
+  showListFromTop();
+});
 
 // Side menu items. Language and theme apply in place (the menu stays open to
 // show the change); the others hand focus to a dialog or reset the view.
-document.getElementById('lang-btn').addEventListener('click', toggleLang);
-document.getElementById('theme-btn')?.addEventListener('click', cycleTheme);
+initMenuSettings({ onLanguageChange: setAppLanguage, onThemeChange: setAppTheme });
 document.getElementById('issue-btn').addEventListener('click', () => {
   if (sideMenu) sideMenu.closeThen(openIssueModal);
   else openIssueModal();

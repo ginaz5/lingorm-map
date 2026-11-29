@@ -369,7 +369,20 @@ export function renderList() {
     return;
   }
   if (!state.visIdx.length) {
-    list.innerHTML = `<div class="empty"><div class="empty-icon">🔍</div>${t('empty')}</div>`;
+    const noFavorites = state.favFilterOn && state.favorites.size === 0;
+    const hasNarrowingFilters = !!(
+      /** @type {HTMLInputElement|null} */ (document.getElementById('search'))?.value.trim() ||
+      /** @type {HTMLSelectElement|null} */ (document.getElementById('cat-filter'))?.value ||
+      /** @type {HTMLSelectElement|null} */ (document.getElementById('label-filter'))?.value ||
+      state.selectedDestinations.size
+    );
+    const action = noFavorites ? 'browse-all' : hasNarrowingFilters ? 'clear-filters'
+      : state.favFilterOn ? 'browse-all' : null;
+    list.innerHTML = `<div class="empty"><div class="empty-icon">${noFavorites ? '♡' : '🔍'}</div>
+      <div class="empty-title">${t(noFavorites ? 'empty_favorites' : 'empty')}</div>
+      ${noFavorites ? `<p class="empty-hint">${t('empty_favorites_hint')}</p>` : ''}
+      ${action ? `<button type="button" class="empty-action" data-empty-action="${action}">${t(action === 'browse-all' ? 'empty_browse_all' : 'empty_clear_filters')}</button>` : ''}
+    </div>`;
     return;
   }
   list.innerHTML = state.visIdx.map(i => {

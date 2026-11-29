@@ -48,8 +48,10 @@ function makeElement(documentRoot, tagName = 'div') {
         : null;
     },
     closest(selector) {
-      return selector === '.active-chip' && this.className === 'active-chip' ? this : null;
+      if (selector === '.active-chip' && this.className === 'active-chip') return this;
+      return this.parent?.closest(selector) ?? null;
     },
+    contains(node) { return node === this || this.children.some(child => child.contains(node)); },
     getClientRects() { return this.visible ? [{}] : []; },
     focus() { documentRoot.activeElement = this; },
   });
@@ -72,6 +74,7 @@ function makeDocument(ids) {
 
 const SUMMARY_IDS = [
   'cat-filter', 'label-filter', 'filter-count-badge', 'filter-open-btn', 'filter-sheet-done',
+  'active-filters',
 ];
 
 test('active filters follow control order and localize labels', () => {
@@ -99,12 +102,36 @@ test('summary renders the Filters chip badge and result count from current contr
   assert.equal(badge.textContent, '2');
   assert.ok(elements.get('filter-open-btn').classes.has('is-active'));
   assert.equal(elements.get('filter-sheet-done').textContent, '顯示 3 個地點');
+  assert.deepEqual(elements.get('active-filters').children.map(chip => chip.children[0].textContent), ['餐廳', '曼谷']);
+  assert.equal(elements.get('active-filters').hidden, false);
 
   elements.get('cat-filter').value = '';
   state.selectedDestinations = new Set();
   renderActiveFilters(documentRoot);
   assert.equal(badge.hidden, true);
   assert.equal(elements.get('filter-open-btn').classes.has('is-active'), false);
+  assert.equal(elements.get('active-filters').hidden, true);
+  assert.equal(elements.get('active-filters').children.length, 0);
+});
+
+test('active chips render labels as text, retain unchanged nodes, and keep removal focus usable', () => {
+  const { documentRoot, elements } = makeDocument(SUMMARY_IDS);
+  const container = elements.get('active-filters');
+  elements.get('cat-filter').value = '<img src=x onerror=alert(1)>';
+  state.selectedDestinations = new Set(['bangkok']);
+  renderActiveFilters(documentRoot);
+  const first = container.children[0];
+  assert.equal(first.children[0].textContent, '<img src=x onerror=alert(1)>');
+  assert.equal(first.getAttribute('aria-label'), '移除篩選：<img src=x onerror=alert(1)>');
+  first.focus();
+  renderActiveFilters(documentRoot);
+  assert.equal(container.children[0], first, 'background count updates preserve the focused node');
+  elements.get('cat-filter').value = '';
+  renderActiveFilters(documentRoot);
+  assert.equal(documentRoot.activeElement, container.children[0], 'removing one chip moves focus to a remaining chip');
+  state.selectedDestinations.clear();
+  renderActiveFilters(documentRoot);
+  assert.equal(documentRoot.activeElement, elements.get('filter-open-btn'));
 });
 
 test('summary rendering is a no-op when filter controls are absent', () => {
@@ -112,7 +139,7 @@ test('summary rendering is a no-op when filter controls are absent', () => {
   assert.doesNotThrow(() => renderActiveFilters(documentRoot));
 });
 
-function makeSheet() {
+function makeSheet(options = {}) {
   const { documentRoot, elements } = makeDocument([
     ...SUMMARY_IDS, 'filter-sheet', 'filter-sheet-body', 'filter-controls',
     'filter-sheet-reset', 'dest-chip',
@@ -129,6 +156,7 @@ function makeSheet() {
     documentRoot,
     beforeOpen: () => calls.push(['beforeOpen']),
     onClearAll: () => calls.push(['clearAll']),
+    ...options,
   });
   return { documentRoot, elements, dialog, controller, calls };
 }
@@ -149,6 +177,21 @@ test('the Filters chip opens the sheet and Done restores focus to it', () => {
   assert.equal(controls.parent, elements.get('filter-sheet-body'));
   assert.equal(trigger.getAttribute('aria-expanded'), 'false');
   assert.equal(documentRoot.activeElement, trigger);
+});
+
+test('active chip removal delegates the exact filter and stable value from nested text', () => {
+  const removals = [];
+  const { documentRoot, elements } = makeSheet({ onRemoveFilter: (...args) => removals.push(args) });
+  elements.get('label-filter').value = 'Admin Picks';
+  state.selectedDestinations = new Set(['bangkok']);
+  renderActiveFilters(documentRoot);
+  const container = elements.get('active-filters');
+  for (const chip of container.children) {
+    const event = new Event('click');
+    Object.defineProperty(event, 'target', { value: chip.children[0] });
+    container.dispatchEvent(event);
+  }
+  assert.deepEqual(removals, [['type', 'Admin Picks'], ['destination', 'bangkok']]);
 });
 
 test('a sheet opened from another chip returns focus to that chip', () => {

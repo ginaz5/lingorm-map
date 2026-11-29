@@ -1,3 +1,4 @@
+import { syncMenuSettings } from '../ui/side-menu.js';
 import { lang, setLang } from '../core/i18n.js';
 import {
   applyFilters,
@@ -53,10 +54,16 @@ export function showListFromTop() {
 }
 
 export function toggleLang() {
+  setAppLanguage(lang === 'zh' ? 'en' : 'zh');
+}
+
+/** @param {'zh'|'en'} nextLang */
+export function setAppLanguage(nextLang) {
   const previousLang = lang;
-  const nextLang = previousLang === 'zh' ? 'en' : 'zh';
+  if (previousLang === nextLang) return;
   setLang(nextLang);
   updateLangUI();
+  syncMenuSettings();
   updateWhatsNewLangUI();
   syncExchangeControls();
   buildCatFilter();

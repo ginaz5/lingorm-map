@@ -5,6 +5,44 @@
 // home reset, language, theme and secondary pages. A native dialog gives the
 // focus trap, Escape handling and inert background for free.
 
+/** @param {Document} [documentRoot] */
+export function syncMenuSettings(documentRoot = document) {
+  const root = documentRoot.documentElement;
+  for (const kind of ['lang', 'theme']) {
+    documentRoot.querySelectorAll(`[data-${kind}-option]`).forEach(button => {
+      button.setAttribute('aria-pressed', String(
+        button.getAttribute(`data-${kind}-option`) === root.dataset[kind],
+      ));
+    });
+  }
+}
+
+/**
+ * @param {{documentRoot?: Document, onLanguageChange: (value:'zh'|'en')=>void,
+ * onThemeChange: (value:'light'|'dark')=>void}} options
+ */
+export function initMenuSettings({ documentRoot = document, onLanguageChange, onThemeChange }) {
+  documentRoot.querySelectorAll('[data-lang-option]').forEach(button => {
+    button.addEventListener('click', () => {
+      const value = button.getAttribute('data-lang-option');
+      if ((value === 'zh' || value === 'en') && value !== documentRoot.documentElement.dataset.lang) {
+        onLanguageChange(value);
+      }
+      syncMenuSettings(documentRoot);
+    });
+  });
+  documentRoot.querySelectorAll('[data-theme-option]').forEach(button => {
+    button.addEventListener('click', () => {
+      const value = button.getAttribute('data-theme-option');
+      if ((value === 'light' || value === 'dark') && value !== documentRoot.documentElement.dataset.theme) {
+        onThemeChange(value);
+      }
+      syncMenuSettings(documentRoot);
+    });
+  });
+  syncMenuSettings(documentRoot);
+}
+
 /**
  * @typedef {Object} SideMenu
  * @property {() => void} open

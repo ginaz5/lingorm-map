@@ -912,3 +912,16 @@ header {
 .place-content .fx-panel{margin-top:16px}
 .place-content .approx-tag{margin-top:10px}
 .place-content .src-tags{margin-top:16px}
+
+/* Explicit settings choices and applied filter summary. */
+.side-menu-setting{cursor:default;flex-wrap:wrap;padding-top:6px;padding-bottom:6px}
+.side-menu-setting:hover{background:none}
+.side-menu-option{border:0;background:none;font:inherit;font-size:12px;cursor:pointer;min-height:36px}
+.side-menu-option:focus-visible{outline:2px solid var(--brand-accent);outline-offset:1px}
+.active-filters{display:flex;gap:6px;overflow-x:auto;padding:4px 16px 8px;flex-shrink:0}
+.active-filters[hidden]{display:none}
+.active-chip{display:inline-flex;align-items:center;gap:8px;flex-shrink:0;min-height:32px;
+  padding:4px 10px;border:1px solid var(--border);border-radius:16px;background:var(--surface);color:var(--primary);font:inherit;font-size:12px;cursor:pointer}
+.active-chip:focus-visible,.empty-action:focus-visible{outline:2px solid var(--brand-accent);outline-offset:2px}
+.empty-action{display:block;margin:16px auto 0;min-height:40px;padding:8px 16px;border:1px solid var(--border);
+  border-radius:20px;background:var(--canvas);color:var(--primary);font:inherit;cursor:pointer}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { initSideMenu } from '../src/ui/side-menu.js';
+import { initSideMenu, initMenuSettings } from '../src/ui/side-menu.js';
 import { initInstallApp, isIosDevice, isStandaloneDisplay } from '../src/features/install-app.js';
 import { element } from './helpers/map-first-dom.mjs';
 
@@ -119,38 +119,44 @@ test('the manifest makes the site installable without a service worker', async (
   assert.doesNotMatch(html, /serviceWorker|service-worker/);
 });
 
-test('language and theme show both choices with the current one highlighted', async () => {
-  const [html, css, mainSrc] = await Promise.all([
-    readFile(new URL('../index.html', import.meta.url), 'utf8'),
-    readFile(new URL('../styles.css', import.meta.url), 'utf8'),
-    readFile(new URL('../src/main.js', import.meta.url), 'utf8'),
-  ]);
-  const { T } = await import('../src/core/i18n.js');
-  const langBtn = html.match(/<button[^>]*id="lang-btn"[\s\S]*?<\/button>/)?.[0] ?? '';
-  const themeBtn = html.match(/<button[^>]*id="theme-btn"[\s\S]*?<\/button>/)?.[0] ?? '';
-  assert.match(langBtn, /data-i18n-aria="menu_language_aria"/);
-  assert.match(langBtn, /data-lang-option="zh">中文</);
-  assert.match(langBtn, /data-lang-option="en">English</);
-  assert.match(themeBtn, /data-theme-option="light" data-i18n="theme_light"/);
-  assert.match(themeBtn, /data-theme-option="dark" data-i18n="theme_dark"/);
-  assert.doesNotMatch(html, /side-menu-value/, 'no lone value that could read as state or action');
-  // The drawer header already says "LingOrm Map"; no repeated subtitle.
-  assert.doesNotMatch(html, /side-menu-sub|data-i18n="hdr_sub"/);
-  assert.equal(T.zh.hdr_sub, undefined);
-  assert.equal(T.en.hdr_sub, undefined);
-  // Pre-paint: the inline head script sets both attributes the switch reads.
-  assert.match(html, /dataset\.lang = localStorage\.getItem\('lang'\) === 'en' \? 'en' : 'zh'/);
-  assert.match(css, /:root\[data-lang="zh"\] \[data-lang-option="zh"\],:root\[data-lang="en"\] \[data-lang-option="en"\],\s*:root\[data-theme="light"\] \[data-theme-option="light"\],:root\[data-theme="dark"\] \[data-theme-option="dark"\]\{/);
-  assert.match(css, /\.menu-open \.map-top,\.menu-open \.map-fabs\{opacity:0;visibility:hidden;transition:opacity \.15s,visibility 0s \.15s\}/);
-  // Visibility must come back instantly on close, or focus cannot return to ☰.
-  assert.match(css, /\.map-top\{transition:opacity \.15s,visibility 0s\}/);
-  // The theme label states the current value and the action, in both languages.
-  assert.match(mainSrc, /theme === 'dark' \? 'menu_theme_aria_dark' : 'menu_theme_aria_light'/);
-  for (const language of ['zh', 'en']) {
-    for (const key of ['menu_language_aria', 'menu_theme_aria_light', 'menu_theme_aria_dark', 'map_provider_label']) {
-      assert.equal(typeof T[language][key], 'string', `${language}.${key}`);
+test('settings expose separate pressed buttons instead of a whole-row toggle', async () => {
+  const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  for (const [kind, values] of [['lang', ['zh', 'en']], ['theme', ['light', 'dark']]]) {
+    for (const value of values) {
+      assert.match(html, new RegExp(`<button[^>]*data-${kind}-option="${value}"[^>]*aria-pressed=`));
     }
   }
-  assert.match(T.zh.menu_language_aria, /^語言：中文/);
-  assert.match(T.en.menu_language_aria, /^Language: English/);
+  assert.doesNotMatch(html, /<button[^>]*id="(?:lang|theme)-btn"/);
+});
+
+test('choosing the current setting is a no-op and each choice sets its own value', () => {
+  const root = element({ dataset: { lang: 'zh', theme: 'light' } });
+  const buttons = {};
+  for (const [kind, values] of [['lang', ['zh', 'en']], ['theme', ['light', 'dark']]]) {
+    buttons[kind] = values.map(value => {
+      const button = element();
+      button.setAttribute(`data-${kind}-option`, value);
+      return button;
+    });
+  }
+  const changes = [];
+  const documentRoot = {
+    documentElement: root,
+    querySelectorAll: selector => buttons[selector.includes('lang') ? 'lang' : 'theme'],
+  };
+  initMenuSettings({ documentRoot,
+    onLanguageChange: value => { changes.push(['lang', value]); root.dataset.lang = value; },
+    onThemeChange: value => { changes.push(['theme', value]); root.dataset.theme = value; },
+  });
+  buttons.lang[0].dispatchEvent(new Event('click'));
+  buttons.theme[0].dispatchEvent(new Event('click'));
+  assert.deepEqual(changes, []);
+  buttons.lang[1].dispatchEvent(new Event('click'));
+  buttons.lang[1].dispatchEvent(new Event('click'));
+  buttons.theme[1].dispatchEvent(new Event('click'));
+  buttons.theme[1].dispatchEvent(new Event('click'));
+  assert.deepEqual(changes, [['lang', 'en'], ['theme', 'dark']]);
+  assert.equal(buttons.lang[0].getAttribute('aria-pressed'), 'false');
+  assert.equal(buttons.lang[1].getAttribute('aria-pressed'), 'true');
+  assert.equal(buttons.theme[1].getAttribute('aria-pressed'), 'true');
 });

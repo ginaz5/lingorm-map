@@ -37,6 +37,44 @@ function selectById(documentRoot, id) {
   return /** @type {HTMLSelectElement|null} */ (documentRoot.getElementById(id) ?? null);
 }
 
+/** @type {WeakMap<HTMLElement, string>} */
+const activeFilterSignatures = new WeakMap();
+
+/** @param {Document} documentRoot @param {ActiveFilter[]} filters */
+function renderActiveFilterChips(documentRoot, filters) {
+  const container = documentRoot.getElementById('active-filters');
+  if (!container) return;
+  container.hidden = filters.length === 0;
+  const signature = JSON.stringify([lang, filters]);
+  if (activeFilterSignatures.get(container) === signature) return;
+  activeFilterSignatures.set(container, signature);
+
+  const focused = /** @type {HTMLElement|null} */ (documentRoot.activeElement);
+  const focusKey = focused && container.contains(focused)
+    ? `${focused.dataset.filter}|${focused.dataset.value}` : null;
+  const buttons = filters.map(filter => {
+    const button = documentRoot.createElement('button');
+    button.type = 'button';
+    button.className = 'active-chip';
+    button.dataset.filter = filter.filter;
+    button.dataset.value = filter.value;
+    button.setAttribute('aria-label', t('remove_filter', filter.label));
+    const label = documentRoot.createElement('span');
+    label.textContent = filter.label;
+    const remove = documentRoot.createElement('span');
+    remove.setAttribute('aria-hidden', 'true');
+    remove.textContent = '×';
+    button.append(label, remove);
+    return button;
+  });
+  container.replaceChildren(...buttons);
+  if (focusKey) {
+    const target = buttons.find(button => `${button.dataset.filter}|${button.dataset.value}` === focusKey)
+      ?? buttons[0] ?? documentRoot.getElementById('filter-open-btn');
+    target?.focus();
+  }
+}
+
 /**
  * Sync the filter summary (count badge on the Filters chip, sheet footer)
  * with the current controls. Safe to call when the elements are absent.
@@ -47,11 +85,13 @@ export function renderActiveFilters(documentRoot = document) {
   const type = selectById(documentRoot, 'label-filter');
   if (!category || !type) return;
 
-  const count = listActiveFilters({
+  const filters = listActiveFilters({
     category: category.value || '',
     type: type.value || '',
     destinations: state.selectedDestinations,
-  }, lang).length;
+  }, lang);
+  const count = filters.length;
+  renderActiveFilterChips(documentRoot, filters);
 
   const badge = documentRoot.getElementById('filter-count-badge');
   if (badge) {
@@ -73,11 +113,12 @@ export function renderActiveFilters(documentRoot = document) {
  * move, so their IDs and listeners stay stable.
  * @param {{
  *   onClearAll: () => void,
+ *   onRemoveFilter?: (filter: ActiveFilter['filter'], value: string) => void,
  *   beforeOpen?: () => void,
  *   documentRoot?: Document,
  * }} options
  */
-export function initFilterSheet({ onClearAll, beforeOpen, documentRoot = document }) {
+export function initFilterSheet({ onClearAll, onRemoveFilter, beforeOpen, documentRoot = document }) {
   const dialogElement = /** @type {HTMLDialogElement|null} */ (documentRoot.getElementById('filter-sheet'));
   const triggerElement = documentRoot.getElementById('filter-open-btn');
   if (!dialogElement || !triggerElement) return null;
@@ -111,6 +152,15 @@ export function initFilterSheet({ onClearAll, beforeOpen, documentRoot = documen
   trigger.addEventListener('click', () => open(trigger));
   documentRoot.getElementById('filter-sheet-done')?.addEventListener('click', close);
   documentRoot.getElementById('filter-sheet-reset')?.addEventListener('click', onClearAll);
+  const activeFilters = documentRoot.getElementById('active-filters');
+  activeFilters?.addEventListener('click', event => {
+    const target = /** @type {Element|null} */ (event.target);
+    const chip = /** @type {HTMLElement|null} */ (target?.closest?.('.active-chip') ?? null);
+    const filter = chip?.dataset.filter;
+    if (!chip || !activeFilters.contains(chip) ||
+        (filter !== 'category' && filter !== 'type' && filter !== 'destination')) return;
+    onRemoveFilter?.(filter, chip.dataset.value ?? '');
+  });
 
   dialog.addEventListener('pointerdown', event => { startedOnBackdrop = isBackdrop(event); });
   dialog.addEventListener('click', event => {
