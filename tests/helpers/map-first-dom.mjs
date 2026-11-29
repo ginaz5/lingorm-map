@@ -51,6 +51,7 @@ export function makeMapFirstDom({ width = 390, height = 800, mapTopBottom = 112 
       clientHeight: mapHeight,
       getBoundingClientRect: () => ({ top: 0, left: mapLeft, bottom: mapHeight, right: width }),
     }),
+    'map-fabs': element(),
     'map-top': element({ getBoundingClientRect: () => ({ top: 12, bottom: mapTopBottom }) }),
     'app-body': element(),
     panel: element({ offsetLeft: 0, offsetWidth: mobile ? width : 408 }),

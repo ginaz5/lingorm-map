@@ -1,3 +1,4 @@
+import { recordPlaceSelection } from '../services/place-history.js';
 import { lang, t } from '../core/i18n.js';
 import { state } from '../core/state.js';
 import {
@@ -368,15 +369,21 @@ export function compactCardNotes(notes) {
 function setListContent(list, html) {
   if (list.innerHTML === html) return;
   const focused = /** @type {HTMLElement|null} */ (document.activeElement);
+  const cardId = focused?.closest?.('.loc-card')?.id;
+  const originalScope = cardId ? document.getElementById(cardId) ?? list : list;
   const identity = focused && list.contains?.(focused)
-    ? ['id', 'data-fav-id', 'onclick', 'href'].map(attribute => ({
+    ? ['id', 'data-fav-id', 'href', 'onclick'].map(attribute => ({
       attribute, value: focused.getAttribute(attribute),
     })).find(item => item.value !== null) : null;
+  const matchIndex = identity && focused ? [...(originalScope.querySelectorAll?.('button, a, [tabindex]') ?? [])]
+    .filter(element => element.getAttribute(identity.attribute) === identity.value).indexOf(focused) : -1;
   const scrollTop = list.scrollTop;
   list.innerHTML = html;
   if (identity) {
-    const target = [...(list.querySelectorAll?.('button, a, [tabindex]') ?? [])]
-      .find(element => element.getAttribute(identity.attribute) === identity.value);
+    const scope = cardId ? document.getElementById(cardId) : list;
+    const matches = [...(scope?.querySelectorAll?.('button, a, [tabindex]') ?? [])]
+      .filter(element => element.getAttribute(identity.attribute) === identity.value);
+    const target = matches[Math.max(0, matchIndex)];
     /** @type {HTMLElement|undefined} */ (target)?.focus({ preventScroll: true });
     if (!target) list.focus?.({ preventScroll: true });
   }
@@ -441,15 +448,16 @@ export function renderList() {
  * of the map. List cards zoom to the place; marker taps keep the user's zoom
  * and only pan the marker clear of the panel.
  * @param {number} i
- * @param {{ zoomToPlace?: boolean, source?: 'list_card'|'map_marker'|'shared_link' }} [options]
+ * @param {{ zoomToPlace?: boolean, source?: 'list_card'|'map_marker'|'shared_link', track?: boolean }} [options]
  */
 export function activateCard(i, options = {}) {
   const row = state.data[i];
   if (!row) return;
   state.activeIdx = i;
-  trackLocationOpen(row, options.source || 'list_card');
+  if (options.track !== false) trackLocationOpen(row, options.source || 'list_card');
   // Panel first: the map insets depend on the sheet / side panel it reveals.
   openPlaceDetail(i);
+  recordPlaceSelection(row.id);
 
   const lat = parseFloat(row.lat), lng = parseFloat(row.lng);
   if (lat && lng) {

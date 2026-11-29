@@ -160,6 +160,7 @@ export function initBottomSheet({ documentRoot = document, initialSnap = 'half',
     const reserve = mapTop ? mapTop.getBoundingClientRect().bottom + 8 : 120;
     heights = sheetSnapHeights(win.innerHeight, reserve);
     panel.style.setProperty('--sheet-h', `${heights.full}px`);
+    syncAttributes();
     applyVisible(heights[snap], true);
   }
 
@@ -179,6 +180,12 @@ export function initBottomSheet({ documentRoot = document, initialSnap = 'half',
     handle.setAttribute('aria-expanded', String(expanded));
     handle.dataset.i18nAria = key;
     handle.setAttribute('aria-label', t(key));
+    const fabs = documentRoot.getElementById('map-fabs');
+    if (fabs) {
+      const hidden = active && snap === 'full';
+      if (hidden && fabs.contains(documentRoot.activeElement)) handle.focus({ preventScroll: true });
+      fabs.inert = hidden;
+    }
   }
 
   /** @param {SheetSnap} next @param {SheetChangeSource} [source] */

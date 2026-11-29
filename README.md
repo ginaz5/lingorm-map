@@ -12,7 +12,7 @@ Lingorm 曼谷踩點地圖 — An interactive map of Bangkok locations spotted i
 - Interactive map with consistent brand-color emoji category markers
 - Card list with search, category, label (stored as `Type`), destination, and favorites filters; the full filter set lives in one Filters sheet
 - Country-grouped destination multi-select with persisted choices and automatic map fitting
-- Place detail view (replaces the map InfoWindow / InfoBubble popups) with Navigate, Save, Open in Google Maps and Share; `?place=<slug>` links open a place directly
+- Place detail view (replaces the map InfoWindow / InfoBubble popups) with Navigate, Save, Open in Google Maps and Share; `?place=<slug>` links preserve the selected place on reload, with browser Back / Forward navigation
 - zh / en bilingual UI with one-click toggle
 - Light / dark theme
 - Bilingual Fan Resources dialog with Abu Chicken Kwong (epoh)’s Google Maps list and source attribution, LingOrm Fanpage, its schedule shortcut, LOism, LingOrmNews, LingOrm Pics, LingOrm Music Archive, and LingOrm · Feed Your Mind

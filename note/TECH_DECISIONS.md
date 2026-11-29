@@ -217,7 +217,9 @@ HERE Maps 主題同步：依 `getHereBaseLayer()` 切換可用的日間／夜間
 - **可安裝但不加 service worker**：只加 `manifest.webmanifest` 與 icon。Chrome 108+（手機）／112+（桌機）
   與 Safari 可從瀏覽器選單安裝並全螢幕開啟；不快取 `/api/locations`，避免舊資料。
   代價是 Chrome 不會觸發 `beforeinstallprompt`（需要 fetch handler），所以選單項目在沒有 prompt 時改顯示操作說明。
-- **單一地點連結**：分享產生 `?place=<slug>`；首次載入資料後開啟並移除參數。
+- **單一地點連結與返回**：分享與地點切換保留 `?place=<slug>`，由 `src/services/place-history.js` 統一管理導覽與收藏網址更新。直接開啟有效地點建立本站清單基準；重新整理不重複建立；上一頁／下一頁只重播畫面，不重播收藏儲存或地點開啟分析事件。篩選排除選取地點與首頁重設採 replace，不呼叫非同步返回。
+- **操作與背景更新分離**：明確的使用者篩選可清除被排除的選取地點；匯率背景更新保留閱讀位置、焦點與 sheet 高度。「顯示結果」在篩選對話框關閉後交接焦點與顯示清單。
+- **焦點與可見性同步**：桌機收合內容使用 inert、保留展開鍵；手機鍵盤進入裁切內容時展開 sheet，返回地點清單使用穩定卡片 ID 還原焦點。背景重繪保留對應操作與捲動位置。
 
 **Gesture 實作取捨：**
 - sheet 用 `transform` 移動（不改高度），避免拖曳時每幀 layout／地圖 resize。

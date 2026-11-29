@@ -1,6 +1,7 @@
 import { state } from '../core/state.js';
 import { heartSVG } from '../ui/render.js';
 import { applyFiltersAndSyncMap } from '../app/app-coordinator.js';
+import { replaceFavoritesUrl } from '../services/place-history.js';
 
 const LS_KEY = 'favorites';
 const STORAGE_NOTICE_KEY = 'favorites-storage-notice-seen-v1';
@@ -16,15 +17,8 @@ export function saveFavorites() {
   // localStorage — survives browser close
   localStorage.setItem(LS_KEY, JSON.stringify(ids));
 
-  // URL — makes the list shareable
-  const params = new URLSearchParams(window.location.search);
-  if (ids.length > 0) {
-    params.set('favs', ids.join(','));
-  } else {
-    params.delete('favs');
-  }
-  const qs = params.toString();
-  window.history.replaceState({}, '', qs ? `?${qs}` : window.location.pathname);
+  // URL — retain place navigation metadata and unrelated URL information.
+  replaceFavoritesUrl(ids);
 }
 
 // ═══════════════════════════════════════════════════

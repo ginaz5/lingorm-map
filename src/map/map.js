@@ -1,3 +1,4 @@
+import { replacePlaceWithResults } from '../services/place-history.js';
 import { state } from '../core/state.js';
 import { getEffectiveTheme } from '../ui/ui.js';
 import { activateCard, isPublicLocation } from '../ui/render.js';
@@ -211,6 +212,7 @@ export function clearActiveLocation(options = {}) {
   hideSelectedMarker();
   state.activeIdx = -1;
   closePlaceDetail(options);
+  replacePlaceWithResults();
   document.querySelectorAll('.loc-card').forEach(card => card.classList.remove('active'));
   state.markers.forEach(marker => marker?.__markerContent?.classList.remove('active'));
 }

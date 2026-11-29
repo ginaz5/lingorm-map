@@ -41,6 +41,7 @@ test('configures strict JavaScript type checking', async () => {
     'src/map/map.js',
     'src/features/forms.js',
     'src/map/map-globals.d.ts',
+    'src/services/place-history.js',
     'src/ui/layout.js',
     'src/ui/bottom-sheet.js',
     'src/ui/side-panel.js',

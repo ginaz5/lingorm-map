@@ -117,14 +117,19 @@ export function refreshPlaceDetail() {
   const scrollTop = body.scrollTop;
   const focused = /** @type {HTMLElement|null} */ (document.activeElement);
   const restoreFocused = focused && body.contains?.(focused) && !hasOpenDialog();
-  const focusIdentity = restoreFocused ? ['id', 'data-fav-id', 'onclick', 'href']
+  const focusIdentity = restoreFocused ? ['id', 'data-fav-id', 'href', 'onclick']
     .map(attribute => ({ attribute, value: focused.getAttribute(attribute) }))
     .find(identity => identity.value !== null) : null;
+  const candidates = '[id], button, a, input, select, textarea, [tabindex]';
+  const focusMatchIndex = focusIdentity
+    ? Math.max(0, [...(body.querySelectorAll?.(candidates) ?? [])]
+      .filter(element => element.getAttribute(focusIdentity.attribute) === focusIdentity.value)
+      .indexOf(/** @type {HTMLElement} */ (focused))) : 0;
   body.innerHTML = buildPlaceDetailContent(state.activeIdx);
   if (focusIdentity) {
     const { attribute, value } = focusIdentity;
-    const replacement = [...(body.querySelectorAll?.('[id], button, a, input, select, textarea, [tabindex]') ?? [])]
-      .find(element => element.getAttribute(attribute) === value);
+    const replacement = [...(body.querySelectorAll?.(candidates) ?? [])]
+      .filter(element => element.getAttribute(attribute) === value)[focusMatchIndex];
     /** @type {HTMLElement|undefined} */ (replacement)?.focus({ preventScroll: true });
   }
   body.scrollTop = scrollTop;

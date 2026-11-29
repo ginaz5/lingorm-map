@@ -292,3 +292,34 @@ test('background detail refresh preserves the focused action and detail scroll w
   refreshPlaceDetail();
   assert.equal(h.documentRoot.activeElement, outside);
 });
+
+test('detail refresh preserves later source links despite shared handlers and duplicate URLs', () => {
+  for (const sameUrl of [false, true]) {
+    const h = setup('google');
+    activateCard(0);
+    const body = h.elements['place-detail-body'];
+    const source = href => {
+      const link = element();
+      link.setAttribute('onclick', 'event.stopPropagation()');
+      link.setAttribute('href', href);
+      link.focus = () => { h.documentRoot.activeElement = link; };
+      return link;
+    };
+    const first = source('https://example.com/source');
+    const second = source(sameUrl ? 'https://example.com/source' : 'https://example.com/another');
+    const nextFirst = source(first.getAttribute('href'));
+    const nextSecond = source(second.getAttribute('href'));
+    body.append(first, second);
+    h.documentRoot.activeElement = second;
+    let replaced = false;
+    Object.defineProperty(body, 'innerHTML', {
+      configurable: true,
+      get: () => '',
+      set: () => { replaced = true; },
+    });
+    body.querySelectorAll = () => replaced ? [nextFirst, nextSecond] : [first, second];
+    refreshPlaceDetail();
+    assert.equal(h.documentRoot.activeElement, nextSecond,
+      sameUrl ? 'duplicate source URLs keep their relative focus position' : 'the URL wins over a shared click handler');
+  }
+});

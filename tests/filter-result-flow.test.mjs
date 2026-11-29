@@ -69,4 +69,20 @@ test('Show results returns to the list and reveals it from peek', () => {
   assert.equal(dom.elements['place-detail'].hidden, true);
   assert.equal(getSheetSnap(), 'half');
   assert.equal(dom.elements['loc-list'].scrollTop, 0);
+  assert.equal(dom.documentRoot.activeElement, dom.elements['loc-list']);
+});
+
+test('removing the selected favorite in favorites-only mode reveals and focuses its empty results', () => {
+  const dom = setup();
+  state.favFilterOn = true;
+  dom.elements['place-detail-body'].focus();
+  state.favorites.delete('cafe');
+  setSheetSnap('peek');
+  applyFiltersAndSyncMap({ userInitiated: true });
+  assert.equal(state.activeIdx, -1);
+  assert.equal(state.favFilterOn, true);
+  assert.equal(state.favorites.size, 0);
+  assert.equal(dom.documentRoot.activeElement, dom.elements['loc-list']);
+  assert.equal(getSheetSnap(), 'half');
+  assert.match(dom.elements['loc-list'].innerHTML, /還沒有收藏地點/);
 });

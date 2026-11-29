@@ -28,9 +28,12 @@ import { refreshPlaceDetail, resetSavedListScroll } from '../ui/place-detail.js'
  * @param {{ fitMap?: boolean, exchangeSortChanged?: boolean, userInitiated?: boolean }} [options]
  */
 export function applyFiltersAndSyncMap(options = {}) {
+  const detail = document.getElementById('place-detail');
+  const focusWasInDetail = !!detail?.contains?.(document.activeElement);
   applyFilters();
   if (options.userInitiated && state.activeIdx >= 0 && !state.visIdx.includes(state.activeIdx)) {
     clearActiveLocation({ restoreFocus: false });
+    if (focusWasInDetail) showListFromTop({ focusResults: true });
   }
   syncVisibleMarkers();
   if (options.fitMap) fitMapToVisibleLocations();

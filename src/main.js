@@ -1,3 +1,4 @@
+import { initPlaceHistory, backToResults } from './services/place-history.js';
 import { setLang, t } from './core/i18n.js';
 import { state } from './core/state.js';
 import {
@@ -104,27 +105,35 @@ function rebuild() {
   // Intentionally do not await: fitting reads only data/visIdx, not markers.
   if (state.map) void buildMarkers();
   if (state.selectedDestinations.size > 0) fitMapToVisibleLocations();
-  openPlaceFromUrl();
+  initPlaceNavigation();
 }
 
 // ═══════════════════════════════════════════════════
 // SHARED PLACE LINK — ?place=<slug>
 // ═══════════════════════════════════════════════════
-let placeLinkHandled = false;
+let placeNavigationInitialized = false;
 
-/** Open a shared place once, after the first snapshot load, then drop the parameter. */
-function openPlaceFromUrl() {
-  if (placeLinkHandled || state.isLoading) return;
-  placeLinkHandled = true;
-  const params = new URLSearchParams(window.location.search);
-  const slug = params.get('place');
-  if (slug === null) return;
-  params.delete('place');
-  const query = params.toString();
-  window.history.replaceState(window.history.state, '',
-    `${query ? `?${query}` : window.location.pathname}${window.location.hash}`);
-  const index = state.data.findIndex(row => row.id === slug && isPublicLocation(row));
-  if (index >= 0) activateCard(index, { source: 'shared_link' });
+/** Set up URL navigation after locations are available. Favorites are loaded only at boot. */
+function initPlaceNavigation() {
+  if (placeNavigationInitialized || state.isLoading) return;
+  placeNavigationInitialized = true;
+  initPlaceHistory({
+    resolvePlace: slug => state.data.some(row => row.id === slug && isPublicLocation(row)),
+    getFavorites: () => state.favorites,
+    onPlace: (slug, source) => {
+      const index = state.data.findIndex(row => row.id === slug && isPublicLocation(row));
+      if (index < 0) return;
+      activateCard(index, { source: 'shared_link', track: source === 'initial' });
+      if (!state.visIdx.includes(index)) showSnackbar(t('shared_place_outside_filters'), 6000);
+    },
+    onResults: () => clearActiveLocation(),
+    onInvalidPlace: () => showSnackbar(t('place_not_found'), 5000),
+  });
+}
+
+/** Close a place through the local history chain, or directly before navigation initializes. */
+function returnToResults() {
+  if (!backToResults()) clearActiveLocation();
 }
 
 // ═══════════════════════════════════════════════════
@@ -360,7 +369,7 @@ initSidePanel({
     if (!isMobileLayout()) requestAnimationFrame(resizeMap);
   },
 });
-initPlaceDetail({ onClose: clearActiveLocation });
+initPlaceDetail({ onClose: returnToResults });
 const sideMenu = initSideMenu();
 initHomeReset({
   clearSearch,
@@ -430,7 +439,7 @@ document.getElementById('loc-list')?.addEventListener('click', event => {
   clearDestinationFilter(undefined, { silent: true });
   if (action === 'browse-all') setFavoritesFilter(false, { silent: true });
   applyFiltersAndSyncMap({ fitMap: true });
-  showListFromTop();
+  showListFromTop({ focusResults: true });
 });
 
 // Side menu items. Language and theme apply in place (the menu stays open to
@@ -451,7 +460,7 @@ document.getElementById('home-btn')?.addEventListener('click', () => sideMenu?.c
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape' || event.defaultPrevented || !isPlaceDetailOpen()) return;
   if (document.querySelector('dialog[open], .modal-overlay.open')) return;
-  clearActiveLocation();
+  returnToResults();
 });
 
 // Modal backdrops (click outside = close)

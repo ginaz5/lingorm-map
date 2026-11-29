@@ -45,3 +45,43 @@ test('a list refresh retains the focused action and scroll, and unchanged markup
     delete globalThis.document;
   }
 });
+
+test('a refreshed source link stays in its original card even when other cards share its URL and click handler', () => {
+  const original = { ...state };
+  let html = '', scopes = [];
+  const doc = { activeElement: null };
+  const createScope = id => {
+    const scope = { id, querySelectorAll: () => [link] };
+    const link = {
+      getAttribute: name => ({ href: 'https://example.test/shared', onclick: 'event.stopPropagation()' })[name] ?? null,
+      closest: () => scope,
+      focus: () => { doc.activeElement = link; },
+    };
+    return scope;
+  };
+  const list = {
+    scrollTop: 400,
+    contains: node => scopes.some(scope => scope.querySelectorAll().includes(node)),
+    querySelectorAll: () => scopes.flatMap(scope => scope.querySelectorAll()),
+    get innerHTML() { return html; },
+    set innerHTML(value) { html = value; scopes = [createScope('card-0'), createScope('card-1')]; },
+  };
+  doc.getElementById = id => id === 'loc-list' ? list : scopes.find(scope => scope.id === id) ?? null;
+  globalThis.document = doc;
+  Object.assign(state, { isLoading: false, activeIdx: -1, visIdx: [0, 1], favorites: new Set(),
+    data: [0, 1].map(i => ({ id: `place-${i}`, nameZh: `地點 ${i}`, nameEn: 'Place', notesZh: 'old', notesEn: '',
+      type: 'LingOrm', status: 'Published', lat: '13.7', lng: '100.5' })),
+  });
+  try {
+    renderList();
+    scopes[1].querySelectorAll()[0].focus();
+    state.data[0].notesZh = 'updated';
+    renderList();
+    assert.equal(doc.activeElement, scopes[1].querySelectorAll()[0]);
+    assert.notEqual(doc.activeElement, scopes[0].querySelectorAll()[0]);
+    assert.equal(list.scrollTop, 400);
+  } finally {
+    Object.assign(state, original);
+    delete globalThis.document;
+  }
+});

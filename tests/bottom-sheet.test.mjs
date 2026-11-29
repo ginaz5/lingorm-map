@@ -236,3 +236,16 @@ test('desktop keyboard focus does not activate mobile sheet behavior', () => {
   assert.equal(getSheetVisibleHeight(), 0);
   assert.equal(getSheetSnap(), 'half');
 });
+
+test('full mobile sheet removes the hidden locate controls from keyboard navigation', () => {
+  const { documentRoot, elements, mediaQuery } = makeMapFirstDom();
+  initBottomSheet({ documentRoot });
+  setSheetSnap('full');
+  assert.equal(elements['map-fabs'].inert, true);
+  setSheetSnap('half');
+  assert.equal(elements['map-fabs'].inert, false);
+  setSheetSnap('full');
+  mediaQuery.matches = false;
+  mediaQuery.dispatchEvent(new Event('change'));
+  assert.equal(elements['map-fabs'].inert, false, 'desktop controls remain available');
+});
