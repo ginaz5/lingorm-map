@@ -65,7 +65,10 @@ export async function loadLocations(rebuild) {
   try {
     const resp = await fetch(LOCATIONS_API); if (!resp.ok) throw new Error();
     const parsed = parseCSV(await resp.text());
-    if (parsed && parsed.length) state.data = parsed;
+    if (parsed && parsed.length) {
+      state.data = parsed;
+      state.locationsLoaded = true;
+    }
   } catch (e) { console.warn('Location snapshot load failed', e); }
   state.isLoading = false; bar.remove(); rebuild();
 }

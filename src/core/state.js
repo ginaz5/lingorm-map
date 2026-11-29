@@ -14,16 +14,15 @@
  * @property {any} map
  * @property {any} mapConfig
  * @property {'light'|'dark'} mapTheme
- * @property {any} infoWindow
  * @property {MutationObserver|null} googleErrorObserver
  * @property {any} hereUi
  * @property {any} hereLayers
- * @property {any} infoBubble
  * @property {any[]} markers
  * @property {any} markerClusterer
  * @property {any} userLocationMarker
  * @property {ReturnType<typeof setTimeout>|null} snackTimer
  * @property {boolean} isLoading
+ * @property {boolean} locationsLoaded
  * @property {Set<string>} favorites
  * @property {boolean} favFilterOn
  * @property {Set<string>} selectedDestinations
@@ -52,7 +51,7 @@ export const state = {
   data: [],
   // Indices into data[] that pass the current filter
   visIdx: [],
-  // Index of the currently active/highlighted card
+  // Index of the selected place (detail view, highlighted card and marker)
   activeIdx: -1,
 
   // Active map provider: 'google' | 'here' | null
@@ -64,13 +63,11 @@ export const state = {
   mapTheme: 'light',
 
   // Google Maps-specific
-  infoWindow: null,
   googleErrorObserver: null,
 
   // HERE Maps-specific
   hereUi: null,
   hereLayers: null,
-  infoBubble: null,
 
   // Sparse array: markers[i] corresponds to data[i]
   markers: [],
@@ -84,6 +81,8 @@ export const state = {
 
   // True until the first location snapshot load attempt completes
   isLoading: true,
+  // True once a usable location snapshot has been loaded successfully
+  locationsLoaded: false,
 
   // Favorites — Set of location id slugs
   favorites: new Set(),

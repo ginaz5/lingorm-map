@@ -1,3 +1,4 @@
+import { recordPlaceSelection } from '../services/place-history.js';
 import { lang, t } from '../core/i18n.js';
 import { state } from '../core/state.js';
 import {
@@ -16,9 +17,11 @@ import {
   locationTypeLabel,
 } from '../data/location-types.js';
 import { trackLocationOpen } from '../services/analytics.js';
-import { switchTab } from './ui.js';
-import { openLocationPopup } from '../map/popup.js';
+import { openPlaceDetail } from './place-detail.js';
+import { focusWhenReady } from '../map/viewport.js';
+import { showSelectedMarker } from '../map/map.js';
 import { renderActiveFilters } from '../features/filter-sheet.js';
+import { renderFilterChips } from '../features/filter-chips.js';
 
 // ISO commit time of data/locations.csv, injected by Vite (see vite.config.js).
 // Guarded so non-Vite contexts (Node tests) don't throw a ReferenceError.
@@ -259,7 +262,7 @@ export function sortVisibleIndexes(indexes, sort) {
 }
 
 // ═══════════════════════════════════════════════════
-// POPUP CONTENT (used by HERE map bubbles)
+// LOCATION ACTIONS + PLACE DETAIL CONTENT
 // ═══════════════════════════════════════════════════
 /**
  * @param {number} i
@@ -287,28 +290,63 @@ function renderLocationActions(i, row, source) {
   </div>`;
 }
 
-/** @param {number} i @returns {string} */
-export function buildPopupContent(i) {
+const NAV_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21 3l-7.5 18-3-7.5L3 11 21 3z"/></svg>';
+const MAPS_ICON = '<svg viewBox="0 0 48 56" aria-hidden="true"><path d="M24 2C13.5 2 5 10.5 5 21c0 14 19 33 19 33S43 35 43 21C43 10.5 34.5 2 24 2z" fill="#34A853"/><path d="M24 2 L5 21 L24 21 Z" fill="#EA4335"/><path d="M24 2 L43 21 L24 21 Z" fill="#4285F4"/><path d="M5 21 L24 21 L24 40 Z" fill="#FBBC04"/><circle cx="24" cy="21" r="8" fill="white"/></svg>';
+const SHARE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>';
+
+/**
+ * Round, labelled action buttons under the place title. Analytics keeps the
+ * historical `popup` interaction source for this view so reports stay
+ * comparable with the InfoWindow era.
+ * @param {number} i
+ * @param {LocationRow} row
+ * @returns {string}
+ */
+function renderPlaceActions(i, row) {
+  const hasCoords = parseFloat(row.lat) && parseFloat(row.lng);
+  const isFav = state.favorites.has(row.id);
+  /** @param {string} icon @param {string} label */
+  const content = (icon, label) =>
+    `<span class="place-action-icon">${icon}</span><span class="place-action-label">${label}</span>`;
+  return `<div class="place-actions" role="group" aria-label="${t('place_actions')}">
+    ${hasCoords ? `<button type="button" class="place-action is-primary" onclick="openNavigation(${i}, 'popup')">${content(NAV_ICON, t('nav_btn'))}</button>` : ''}
+    <button type="button" class="place-action fav-btn${isFav ? ' fav-active' : ''}" data-fav-id="${row.id}"
+      aria-pressed="${isFav}" onclick="toggleFavorite('${row.id}', event, 'popup')">${content(heartSVG(isFav), t('save_btn'))}</button>
+    ${hasCoords ? `<button type="button" class="place-action" onclick="openInGoogleMaps(${i}, 'popup')">${content(MAPS_ICON, t('open_maps_btn'))}</button>` : ''}
+    <button type="button" class="place-action" onclick="sharePlace(${i}, 'popup')">${content(SHARE_ICON, t('share_btn'))}</button>
+  </div>`;
+}
+
+/**
+ * Full place view rendered into #place-detail-body: title, collection badges,
+ * actions, the complete notes, exchange rates, and sources.
+ * @param {number} i
+ * @returns {string}
+ */
+export function buildPlaceDetailContent(i) {
   const row = state.data[i];
   const name = lang === 'zh' ? row.nameZh : row.nameEn;
   const notes = lang === 'zh' ? row.notesZh : row.notesEn;
   const cat = lang === 'zh' ? row.catZh : row.catEn;
   const type = row.type ? locationTypeLabel(row.type, lang) : '';
   const approx = isApproximateCoords(row);
-  return `<div class="popup-content">
-    <div class="popup-name">${row.icon} ${name}</div>
-    ${row.alt ? `<div class="popup-alt">${row.alt}</div>` : ''}
-    <div class="badges popup-badges">
+  return `<div class="place-content">
+    <div class="place-head">
+      <div class="place-icon" aria-hidden="true">${row.icon}</div>
+      <div class="place-title-wrap">
+        <h2 class="place-name" id="place-detail-title" tabindex="-1">${name}</h2>
+        ${row.alt ? `<div class="place-alt">${row.alt}</div>` : ''}
+      </div>
+    </div>
+    <div class="badges place-badges">
       ${cat ? `<span class="badge b-cat">${cat}</span>` : ''}
       ${type ? `<span class="badge ${isExchangeLocation(row) ? `b-exchange${getExchangeBrand(row) === 'orange' ? ' is-exchange-orange' : ''}` : 'b-label'}">${type}</span>` : ''}
     </div>
-    <div class="popup-notes">${notes}</div>
+    ${renderPlaceActions(i, row)}
+    <div class="place-notes">${notes}</div>
     ${renderExchangeRates(row)}
     ${approx ? `<div class="approx-tag">${t('approx')}</div>` : ''}
-    <div class="popup-footer">
-      ${renderSources(row)}
-      ${renderLocationActions(i, row, 'popup')}
-    </div>
+    ${renderSources(row)}
   </div>`;
 }
 
@@ -317,7 +355,7 @@ export function buildPopupContent(i) {
 // ═══════════════════════════════════════════════════
 /**
  * List cards clamp notes to two lines, so blank separator lines would waste
- * that budget. The popup keeps the notes exactly as authored.
+ * that budget. The place detail keeps the notes exactly as authored.
  * @param {string} notes
  * @returns {string}
  */
@@ -325,28 +363,68 @@ export function compactCardNotes(notes) {
   return (notes || '').trim().replace(/\n[ \t]*(?:\n[ \t]*)+/g, '\n');
 }
 
+/** Preserve keyboard position when a rate refresh replaces card markup.
+ * @param {HTMLElement} list @param {string} html
+ */
+function setListContent(list, html) {
+  if (list.innerHTML === html) return;
+  const focused = /** @type {HTMLElement|null} */ (document.activeElement);
+  const cardId = focused?.closest?.('.loc-card')?.id;
+  const originalScope = cardId ? document.getElementById(cardId) ?? list : list;
+  const identity = focused && list.contains?.(focused)
+    ? ['id', 'data-fav-id', 'href', 'onclick'].map(attribute => ({
+      attribute, value: focused.getAttribute(attribute),
+    })).find(item => item.value !== null) : null;
+  const matchIndex = identity && focused ? [...(originalScope.querySelectorAll?.('button, a, [tabindex]') ?? [])]
+    .filter(element => element.getAttribute(identity.attribute) === identity.value).indexOf(focused) : -1;
+  const scrollTop = list.scrollTop;
+  list.innerHTML = html;
+  if (identity) {
+    const scope = cardId ? document.getElementById(cardId) : list;
+    const matches = [...(scope?.querySelectorAll?.('button, a, [tabindex]') ?? [])]
+      .filter(element => element.getAttribute(identity.attribute) === identity.value);
+    const target = matches[Math.max(0, matchIndex)];
+    /** @type {HTMLElement|undefined} */ (target)?.focus({ preventScroll: true });
+    if (!target) list.focus?.({ preventScroll: true });
+  }
+  list.scrollTop = scrollTop;
+}
+
 export function renderList() {
   const list = requiredElement('loc-list');
   if (state.isLoading) {
-    list.innerHTML = `<div class="empty"><div class="loading-spinner"></div>${t('sheet_loading')}</div>`;
+    setListContent(list, `<div class="empty"><div class="loading-spinner"></div>${t('sheet_loading')}</div>`);
     return;
   }
   if (!state.visIdx.length) {
-    list.innerHTML = `<div class="empty"><div class="empty-icon">🔍</div>${t('empty')}</div>`;
+    const noFavorites = state.favFilterOn && state.favorites.size === 0;
+    const hasNarrowingFilters = !!(
+      /** @type {HTMLInputElement|null} */ (document.getElementById('search'))?.value.trim() ||
+      /** @type {HTMLSelectElement|null} */ (document.getElementById('cat-filter'))?.value ||
+      /** @type {HTMLSelectElement|null} */ (document.getElementById('label-filter'))?.value ||
+      state.selectedDestinations.size
+    );
+    const action = noFavorites ? 'browse-all' : hasNarrowingFilters ? 'clear-filters'
+      : state.favFilterOn ? 'browse-all' : null;
+    setListContent(list, `<div class="empty"><div class="empty-icon">${noFavorites ? '♡' : '🔍'}</div>
+      <div class="empty-title">${t(noFavorites ? 'empty_favorites' : 'empty')}</div>
+      ${noFavorites ? `<p class="empty-hint">${t('empty_favorites_hint')}</p>` : ''}
+      ${action ? `<button type="button" class="empty-action" data-empty-action="${action}">${t(action === 'browse-all' ? 'empty_browse_all' : 'empty_clear_filters')}</button>` : ''}
+    </div>`);
     return;
   }
-  list.innerHTML = state.visIdx.map(i => {
+  setListContent(list, state.visIdx.map(i => {
     const row = state.data[i];
     const name = lang === 'zh' ? row.nameZh : row.nameEn;
     const notes = lang === 'zh' ? row.notesZh : row.notesEn;
     const cat = lang === 'zh' ? row.catZh : row.catEn;
     const type = row.type ? locationTypeLabel(row.type, lang) : '';
     const approx = isApproximateCoords(row);
-    return `<div class="loc-card${state.activeIdx === i ? ' active' : ''}" id="card-${i}" onclick="activateCard(${i})">
+    return `<div class="loc-card${state.activeIdx === i ? ' active' : ''}" id="card-${i}" tabindex="-1" onclick="activateCard(${i})">
       <div class="card-head">
         <div class="card-icon">${row.icon}</div>
         <div class="card-title-wrap">
-          <div class="card-name">${name}</div>
+          <button type="button" class="card-name card-open" id="card-open-${i}" onclick="event.stopPropagation();activateCard(${i})">${name}</button>
           ${row.alt ? `<div class="card-alt">${row.alt}</div>` : ''}
         </div>
       </div>
@@ -362,43 +440,37 @@ export function renderList() {
         ${renderLocationActions(i, row, 'list_card')}
       </div>
     </div>`;
-  }).join('');
+  }).join(''));
 }
 
 /**
+ * Select a place: open its detail view, then centre it in the uncovered part
+ * of the map. List cards zoom to the place; marker taps keep the user's zoom
+ * and only pan the marker clear of the panel.
  * @param {number} i
- * @param {{ centerMap?: boolean, source?: 'list_card'|'map_marker' }} [options]
+ * @param {{ zoomToPlace?: boolean, source?: 'list_card'|'map_marker'|'shared_link', track?: boolean }} [options]
  */
 export function activateCard(i, options = {}) {
-  const centerMap = options.centerMap !== false;
-  state.activeIdx = i;
   const row = state.data[i];
-  trackLocationOpen(row, options.source || 'list_card');
-  const lat = parseFloat(row.lat), lng = parseFloat(row.lng);
+  if (!row) return;
+  state.activeIdx = i;
+  if (options.track !== false) trackLocationOpen(row, options.source || 'list_card');
+  // Panel first: the map insets depend on the sheet / side panel it reveals.
+  openPlaceDetail(i);
+  recordPlaceSelection(row.id);
 
-  if (centerMap && lat && lng && state.map) {
-    if (window.innerWidth <= 700) switchTab('map');
-    if (state.provider === 'google') {
-      state.map.setCenter({ lat, lng });
-      state.map.setZoom(15);
-      openLocationPopup(i, buildPopupContent(i));
-    } else if (state.provider === 'here') {
-      state.map.setCenter({ lat, lng });
-      state.map.setZoom(15);
-      openLocationPopup(i, buildPopupContent(i));
-    }
+  const lat = parseFloat(row.lat), lng = parseFloat(row.lng);
+  if (lat && lng) {
+    focusWhenReady({ lat, lng }, options.zoomToPlace === false ? {} : { zoom: 15 });
+    // Drawn even when the place's own marker is inside a cluster.
+    showSelectedMarker(i);
   }
 
   document.querySelectorAll('.loc-card').forEach(c => c.classList.remove('active'));
   state.markers.forEach((marker, markerIndex) => {
     marker?.__markerContent?.classList.toggle('active', markerIndex === i);
   });
-  const card = document.getElementById('card-' + i);
-  if (card) {
-    card.classList.add('active');
-    const raf = typeof requestAnimationFrame !== 'undefined' ? requestAnimationFrame : (/** @type {FrameRequestCallback} */ cb) => { cb(0); return 0; };
-    raf(() => card.scrollIntoView({ behavior: 'smooth', block: 'center' }));
-  }
+  document.getElementById('card-' + i)?.classList.add('active');
 }
 
 /** @param {unknown} value */
@@ -454,6 +526,7 @@ export function applyFilters() {
     updatedEl.textContent = state.isLoading || !updated ? '' : t('updated', updated);
   }
   renderActiveFilters();
+  renderFilterChips();
 }
 
 // ═══════════════════════════════════════════════════
@@ -474,9 +547,14 @@ export function updateLangUI() {
     else if (el.dataset.i18nPh) { const v = t(el.dataset.i18nPh); if (v !== el.dataset.i18nPh) /** @type {HTMLInputElement|HTMLTextAreaElement} */ (el).placeholder = v; }
     else if (el.dataset.i18nAria) { const v = t(el.dataset.i18nAria); if (v !== el.dataset.i18nAria) el.setAttribute('aria-label', v); }
   });
+  // Page language for assistive tech and the menu's language switch (CSS).
+  const root = document.documentElement;
+  if (root) {
+    root.lang = lang === 'zh' ? 'zh-TW' : 'en';
+    root.dataset.lang = lang;
+  }
   const langBtnLabel = document.getElementById('lang-btn-label');
-  if (!langBtnLabel) throw new Error('Missing required element #lang-btn-label');
-  langBtnLabel.textContent = t('lang_btn');
+  if (langBtnLabel) langBtnLabel.textContent = t('lang_btn');
 }
 
 export function buildCatFilter() {

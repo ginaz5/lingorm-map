@@ -10,23 +10,28 @@ import {
 } from '../src/features/favorites.js';
 import { applyFiltersAndSyncMap } from '../src/app/app-coordinator.js';
 
-function installBrowserState({ search = '', pathname = '/map', stored = null } = {}) {
+function installBrowserState({ search = '', pathname = '/map', hash = '', historyState = null, stored = null } = {}) {
   const storage = new Map();
   if (stored !== null) storage.set('favorites', stored);
   const replacedUrls = [];
+  const replacedStates = [];
 
   globalThis.localStorage = {
     getItem: key => storage.get(key) ?? null,
     setItem: (key, value) => storage.set(key, value),
   };
   globalThis.window = {
-    location: { search, pathname },
+    location: { search, pathname, hash },
     history: {
-      replaceState: (_state, _title, url) => replacedUrls.push(url),
+      state: historyState,
+      replaceState: (nextState, _title, url) => {
+        replacedUrls.push(url);
+        replacedStates.push(nextState);
+      },
     },
   };
 
-  return { storage, replacedUrls };
+  return { storage, replacedUrls, replacedStates };
 }
 
 function cleanupBrowserState() {
@@ -88,6 +93,21 @@ test('saveFavorites removes an empty favorites query while retaining other param
 
     assert.equal(storage.get('favorites'), '[]');
     assert.deepEqual(replacedUrls, ['?lang=en']);
+  } finally {
+    cleanupBrowserState();
+  }
+});
+
+test('saveFavorites keeps an active place, hash and navigation state', () => {
+  const historyState = { lingormPlace: { version: 1, place: 'place-a', depth: 1 }, other: 'keep' };
+  const { replacedUrls, replacedStates } = installBrowserState({
+    search: '?place=place-a&favs=old&lang=en', hash: '#notes', historyState,
+  });
+  try {
+    state.favorites = new Set(['new-favorite']);
+    saveFavorites();
+    assert.deepEqual(replacedUrls, ['?place=place-a&favs=new-favorite&lang=en#notes']);
+    assert.equal(replacedStates[0], historyState);
   } finally {
     cleanupBrowserState();
   }

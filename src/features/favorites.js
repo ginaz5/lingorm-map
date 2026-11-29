@@ -1,6 +1,7 @@
 import { state } from '../core/state.js';
 import { heartSVG } from '../ui/render.js';
 import { applyFiltersAndSyncMap } from '../app/app-coordinator.js';
+import { replaceFavoritesUrl } from '../services/place-history.js';
 
 const LS_KEY = 'favorites';
 const STORAGE_NOTICE_KEY = 'favorites-storage-notice-seen-v1';
@@ -16,15 +17,8 @@ export function saveFavorites() {
   // localStorage — survives browser close
   localStorage.setItem(LS_KEY, JSON.stringify(ids));
 
-  // URL — makes the list shareable
-  const params = new URLSearchParams(window.location.search);
-  if (ids.length > 0) {
-    params.set('favs', ids.join(','));
-  } else {
-    params.delete('favs');
-  }
-  const qs = params.toString();
-  window.history.replaceState({}, '', qs ? `?${qs}` : window.location.pathname);
+  // URL — retain place navigation metadata and unrelated URL information.
+  replaceFavoritesUrl(ids);
 }
 
 // ═══════════════════════════════════════════════════
@@ -73,17 +67,24 @@ export function toggleFavorite(id, event) {
 
   saveFavorites();
 
-  // Update all fav buttons that reference this id (card + popup may both exist)
+  // Update all fav buttons that reference this id (list card + place detail)
   const isFav = state.favorites.has(id);
   document.querySelectorAll(`[data-fav-id="${id}"]`).forEach(btn => {
     btn.classList.toggle('fav-active', isFav);
     btn.setAttribute('aria-pressed', String(isFav));
+    // Labelled place-detail actions keep their visible text as the name and
+    // swap only the icon; icon-only card hearts carry an aria-label.
+    const icon = typeof btn.querySelector === 'function' ? btn.querySelector('.place-action-icon') : null;
+    if (icon) {
+      icon.innerHTML = heartSVG(isFav);
+      return;
+    }
     btn.setAttribute('aria-label', isFav ? '移除最愛' : '加入最愛');
     btn.innerHTML = heartSVG(isFav);
   });
 
   // If "show favorites only" is active, re-run filters so removed items disappear
-  if (state.favFilterOn) applyFiltersAndSyncMap();
+  if (state.favFilterOn) applyFiltersAndSyncMap({ userInitiated: true });
 
   return isFav;
 }
