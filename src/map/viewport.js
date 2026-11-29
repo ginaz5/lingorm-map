@@ -102,6 +102,9 @@ export function fitPadding(base, insets) {
 export function centerMapOn(point, { zoom } = {}) {
   const map = state.map;
   if (!map) return false;
+  // Opening the desktop panel changes the container immediately. HERE's
+  // screenToGeo still uses its old viewport until explicitly resized.
+  if (state.provider === 'here') map.getViewPort().resize();
   const offset = visibleCenterOffset(getMapInsets());
   const shifted = Math.abs(offset.x) >= 1 || Math.abs(offset.y) >= 1;
 

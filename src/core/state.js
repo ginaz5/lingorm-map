@@ -22,6 +22,7 @@
  * @property {any} userLocationMarker
  * @property {ReturnType<typeof setTimeout>|null} snackTimer
  * @property {boolean} isLoading
+ * @property {boolean} locationsLoaded
  * @property {Set<string>} favorites
  * @property {boolean} favFilterOn
  * @property {Set<string>} selectedDestinations
@@ -80,6 +81,8 @@ export const state = {
 
   // True until the first location snapshot load attempt completes
   isLoading: true,
+  // True once a usable location snapshot has been loaded successfully
+  locationsLoaded: false,
 
   // Favorites — Set of location id slugs
   favorites: new Set(),

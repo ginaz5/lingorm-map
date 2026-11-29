@@ -7,7 +7,7 @@ async function navigation() {
   const main = await readFile(new URL('../src/main.js', import.meta.url), 'utf8');
   const body = main.match(/function initPlaceNavigation\(\) \{[\s\S]*?\n\}/)?.[0];
   assert.ok(body);
-  const state = { isLoading: false, data: [{ id: 'a', status: 'Published' }, { id: 'b', status: 'Published' },
+  const state = { isLoading: false, locationsLoaded: true, data: [{ id: 'a', status: 'Published' }, { id: 'b', status: 'Published' },
     { id: 'draft', status: 'Paused' }], visIdx: [1], favorites: new Set(['a']) };
   const opens = [], notices = [];
   let callbacks;

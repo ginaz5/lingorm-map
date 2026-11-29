@@ -115,7 +115,7 @@ let placeNavigationInitialized = false;
 
 /** Set up URL navigation after locations are available. Favorites are loaded only at boot. */
 function initPlaceNavigation() {
-  if (placeNavigationInitialized || state.isLoading) return;
+  if (placeNavigationInitialized || state.isLoading || !state.locationsLoaded) return;
   placeNavigationInitialized = true;
   initPlaceHistory({
     resolvePlace: slug => state.data.some(row => row.id === slug && isPublicLocation(row)),

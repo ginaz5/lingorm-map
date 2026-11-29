@@ -49,6 +49,7 @@ test('single visible result centers both providers at place-level zoom', () => {
   state.visIdx = [0];
   state.provider = 'here';
   state.map = {
+    getViewPort: () => ({ resize() {} }),
     setCenter: center => centers.push(center),
     setZoom: zoom => zooms.push(zoom),
   };

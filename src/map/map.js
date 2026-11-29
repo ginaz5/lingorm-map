@@ -10,6 +10,7 @@ import {
   centerMapOn,
   fitPadding,
   flushPendingFocus,
+  focusWhenReady,
   getMapInsets,
 } from './viewport.js';
 import { isExchangeLocation, getExchangeBrand } from '../features/exchange-rates.js';
@@ -819,6 +820,10 @@ function arrangeHereControls(ui, mobile) {
 // ═══════════════════════════════════════════════════
 /** @param {MapConfig} cfg @returns {Promise<void>} */
 async function fallbackToHere(cfg) {
+  const selected = state.data[state.activeIdx];
+  const lat = parseFloat(selected?.lat ?? ''), lng = parseFloat(selected?.lng ?? '');
+  const selectedPoint = Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+  const zoom = state.map?.getZoom?.();
   hideSelectedMarker();
   // Tear down Google state
   if (state.markerClusterer) {
@@ -834,6 +839,10 @@ async function fallbackToHere(cfg) {
   if (state.userLocationMarker) { state.userLocationMarker.map = null; state.userLocationMarker = null; }
   state.map = null;
   state.provider = null;
+  // Google may already have consumed a shared-place focus before failing.
+  // Requeue it while no map exists so selection changes during SDK loading
+  // can replace it, and clearing the selection can cancel it normally.
+  if (selectedPoint) focusWhenReady(selectedPoint, Number.isFinite(zoom) ? { zoom } : {});
 
   // Clear map DOM
   const mapEl = requiredElement('map');

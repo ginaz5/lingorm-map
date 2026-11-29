@@ -205,6 +205,7 @@ test('activateCard opens the place detail and centers the HERE map at place zoom
     state.provider = 'here';
     state.data = [makeLocation('Published', 'Visible published')];
     state.map = {
+      getViewPort: () => ({ resize() {} }),
       setCenter: (position) => centers.push(position),
       setZoom: (zoom) => zooms.push(zoom),
       addObject: (object) => objects.push(object),

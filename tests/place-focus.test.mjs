@@ -31,6 +31,7 @@ function setup(provider, options = {}) {
   const objects = [];
   const googleMarkers = [];
   const map = {
+    getViewPort: () => ({ resize() {} }),
     setCenter: (center, animate) => calls.push(animate ? ['center', center, 'animate'] : ['center', center]),
     setZoom: zoom => calls.push(['zoom', zoom]),
     panBy: (x, y) => calls.push(['panBy', x, y]),
@@ -323,3 +324,49 @@ test('detail refresh preserves later source links despite shared handlers and du
       sameUrl ? 'duplicate source URLs keep their relative focus position' : 'the URL wins over a shared click handler');
   }
 });
+
+for (const width of [740, 1000]) {
+  test(`HERE resizes before centering a marker when the desktop panel expands at ${width}px`, async () => {
+    const { initSidePanel, setPanelCollapsed, isPanelCollapsed } = await import('../src/ui/side-panel.js');
+    const { resizeMap } = await import('../src/map/viewport.js');
+    const h = setup('here', { width, mapTopBottom: 60 });
+    const frames = [];
+    const order = [];
+    Object.defineProperty(h.elements.map, 'clientWidth', {
+      get: () => width - (isPanelCollapsed() ? 0 : 408),
+    });
+    h.elements.map.getBoundingClientRect = () => ({
+      top: 0, left: isPanelCollapsed() ? 0 : 408, bottom: 800, right: width,
+    });
+    let sdkWidth = width;
+    let center = { lat: 0, lng: 0 };
+    Object.assign(h.map, {
+      getViewPort: () => ({ resize() { sdkWidth = h.elements.map.clientWidth; order.push('resize'); } }),
+      setCenter(point) { center = point; order.push('center'); },
+      // A viewport-aware projection: one coordinate unit per pixel. It must
+      // use the SDK's last resized dimensions, not the live DOM dimensions.
+      screenToGeo(x, y) {
+        order.push('screenToGeo');
+        return { lng: center.lng + x - sdkWidth / 2, lat: center.lat + y - 400 };
+      },
+    });
+    initSidePanel({ documentRoot: h.documentRoot, onToggle: () => frames.push(resizeMap) });
+    setPanelCollapsed(true);
+    while (frames.length) frames.shift()();
+    order.length = 0;
+
+    activateCard(1, { zoomToPlace: false, source: 'map_marker' });
+
+    assert.equal(isPanelCollapsed(), false);
+    assert.ok(frames.length > 0, 'normal resize notification is still deferred');
+    assert.equal(sdkWidth, width - 408, 'focus synchronizes HERE before the deferred callback');
+    assert.ok(order.indexOf('resize') < order.indexOf('screenToGeo'));
+    const point = { lat: 13.7, lng: 100.51 };
+    const markerX = sdkWidth / 2 + point.lng - center.lng;
+    const markerY = 400 + point.lat - center.lat;
+    assert.equal(markerX, (width - 408) / 2);
+    assert.equal(markerY, 430, 'marker centers below the floating 60px top controls');
+    while (frames.length) frames.shift()();
+    assert.equal(sdkWidth / 2 + point.lng - center.lng, markerX, 'later resize does not move the marker');
+  });
+}

@@ -62,6 +62,7 @@ function withMapFixture(provider, { width = 390, mapVisible = true } = {}, run) 
       'the SDK fit must run only after the map has visible dimensions');
   }
   const map = {
+    getViewPort: () => ({ resize() {} }),
     fitBounds(bounds, padding) {
       assertVisible();
       calls.push({ type: 'fit', bounds, padding });
