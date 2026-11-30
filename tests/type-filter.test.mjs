@@ -125,7 +125,7 @@ test('buildTypeFilter localizes labels, preserves values, and hides unavailable 
     setLang('en');
     buildTypeFilter();
     assert.equal(typeFilter.value, 'JKR Picks');
-    assert.match(typeFilter.innerHTML, /<option value="">All label<\/option>/);
+    assert.match(typeFilter.innerHTML, /<option value="">All labels<\/option>/);
     assert.match(typeFilter.innerHTML, /<option value="JKR Picks">JKR Picks \(1\)<\/option>/);
     assert.match(typeFilter.innerHTML, /<option value="Admin Picks">Admin Picks \(1\)<\/option>/);
   } finally {

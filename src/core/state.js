@@ -23,6 +23,7 @@
  * @property {ReturnType<typeof setTimeout>|null} snackTimer
  * @property {boolean} isLoading
  * @property {boolean} locationsLoaded
+ * @property {boolean} locationLoadFailed
  * @property {Set<string>} favorites
  * @property {boolean} favFilterOn
  * @property {Set<string>} selectedDestinations
@@ -39,6 +40,8 @@
  * @property {number|null} exchangeLastAttemptAtMs
  * @property {boolean} exchangeUpdateCheckPending
  * @property {boolean} exchangeRatesLoading
+ * @property {boolean} exchangeRatesExpired
+ * @property {boolean|null} exchange1965Enabled
  * @property {Record<string,import('../features/exchange-rates-1965-branch.js').BranchQueryState>} exchange1965Branches
  * @property {number} exchange1965BranchObservedAtMs
  * @property {string|null} exchange1965BranchControlVersion
@@ -83,6 +86,7 @@ export const state = {
   isLoading: true,
   // True once a usable location snapshot has been loaded successfully
   locationsLoaded: false,
+  locationLoadFailed: false,
 
   // Favorites — Set of location id slugs
   favorites: new Set(),
@@ -108,6 +112,8 @@ export const state = {
   exchangeLastAttemptAtMs: null,
   exchangeUpdateCheckPending: false,
   exchangeRatesLoading: false,
+  exchangeRatesExpired: false,
+  exchange1965Enabled: null,
   exchangeHasUsableSnapshot: false,
   exchange1965Branches: {},
   exchange1965BranchControlVersion: null,

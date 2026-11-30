@@ -70,7 +70,7 @@ import { resizeMap, shiftCenterByPixels } from './map/viewport.js';
 // REBUILD — called after data loads or changes
 // ═══════════════════════════════════════════════════
 function applyCoordinateJitter() {
-  if (state.jitterApplied) return;
+  if (state.jitterApplied || !state.locationsLoaded) return;
   state.jitterApplied = true;
 
   const coordMap = {};
@@ -102,6 +102,7 @@ function rebuild() {
   reconcileDestinationFilter();
   renderDestinationFilter();
   applyFilters();
+  if (state.locationLoadFailed && !state.locationsLoaded) setSheetSnap('half');
   // Intentionally do not await: fitting reads only data/visIdx, not markers.
   if (state.map) void buildMarkers();
   if (state.selectedDestinations.size > 0) fitMapToVisibleLocations();
@@ -433,6 +434,11 @@ document.getElementById('loc-list')?.addEventListener('click', event => {
   const target = /** @type {Element|null} */ (event.target);
   const action = target?.closest('[data-empty-action]')?.getAttribute('data-empty-action');
   if (!action) return;
+  if (action === 'retry-load') {
+    void loadLocations(rebuild);
+    applyFilters();
+    return;
+  }
   clearSearch();
   clearSelectFilter('category', { silent: true });
   clearSelectFilter('type', { silent: true });

@@ -33,6 +33,9 @@ USD／TWD 指定面額買入價、橘色 marker／群聚，以及地點資訊面
 （Python 傳輸，寫入 Netlify Blobs）的 cron `7,37 1-15 * * *` 排程更新，
 排定時間為泰國 08:07～22:37，每半小時一輪。GitHub cron 可能延遲或漏跑，報價依原有效期到期。
 2026-11-28 起採用 GitHub cron，並保留 `workflow_dispatch` 手動維運。
+匯率更新時間固定標示泰國時間；缺價時顯示已知狀態與每日排程時段。換匯情境中無有效報價時，
+排序選單保留並說明暫時不可用。地點載入失敗提供保留搜尋與篩選的重試入口；
+快捷篩選列提供更多選項箭頭，清單操作按鈕至少 44×44px，並允許頁面縮放。
 Netlify 保留橘標只讀 API 與 Blobs；橘標 scheduler／worker、Python 建置與專用控制 CLI 已退役。
 2026-10-24 的 Netlify 正式驗收保留在[歷史上線紀錄](docs/superrich1965-netlify-pr18-release-2026-10-24.zh-TW.md)。
 網站換版後須更新 GitHub Environment 的 `EXCHANGE_RATES_1965_PRODUCTION_COMMIT`。

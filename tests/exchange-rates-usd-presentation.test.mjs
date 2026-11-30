@@ -164,8 +164,9 @@ test('combined labels survive language switching and expiry restores unavailable
   state.exchangeSort = 'USD_100';
   expireExchangeRates();
   assert.equal(state.exchangeSort, 'default');
-  assert.equal(elements['exchange-sort'].hidden, true);
-  assert.equal(elements['exchange-sort-hint'].hidden, true);
+  assert.equal(elements['exchange-sort'].hidden, false);
+  assert.equal(elements['exchange-sort'].disabled, true);
+  assert.equal(elements['exchange-sort-hint'].hidden, false);
   assert.ok(option('USD_50'));
   const html = renderExchangeRates(state.data[0]);
   assert.equal((html.match(/暫無報價/g) || []).length, 3);

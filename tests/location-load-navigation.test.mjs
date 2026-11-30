@@ -17,12 +17,14 @@ const snapshot = `${header}\nThe Siam Hotel,,Hotel,,,Published,the-siam-hotel,13
 // starting map SDKs, application timers, or unrelated DOM event listeners.
 async function setup(t, slug = 'the-siam-hotel') {
   const originalState = { ...state };
+  const hadJitterFlag = Object.hasOwn(state, 'jitterApplied');
   const globals = new Map(['window', 'document', 'fetch'].map(key =>
     [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   let navigation;
   t.after(() => {
     navigation?.dispose();
     Object.assign(state, originalState);
+    if (!hadJitterFlag) delete state.jitterApplied;
     for (const [key, descriptor] of globals) {
       if (descriptor) Object.defineProperty(globalThis, key, descriptor);
       else delete globalThis[key];
@@ -30,7 +32,7 @@ async function setup(t, slug = 'the-siam-hotel') {
   });
   t.mock.method(console, 'warn', () => {});
   Object.assign(state, {
-    data: [], isLoading: true, locationsLoaded: false,
+    data: [], isLoading: true, locationsLoaded: false, jitterApplied: false,
     visIdx: [], favorites: new Set(['saved']),
   });
   const initialUrl = `https://example.test/?place=${slug}&other=kept#notes`;
@@ -72,20 +74,56 @@ async function setup(t, slug = 'the-siam-hotel') {
     }, message => notices.push(message), key => key,
     () => { results += 1; replacePlaceWithResults(); },
   );
+  const jitterSource = main.match(/function applyCoordinateJitter\(\) \{[\s\S]*?\n\}/)?.[0];
+  const rebuildSource = main.match(/function rebuild\(\) \{[\s\S]*?\n\}/)?.[0];
+  assert.ok(jitterSource);
+  assert.ok(rebuildSource);
+  const markerCoordinates = [];
+  const realRebuild = Function('state', 'buildCatFilter', 'buildTypeFilter', 'reconcileDestinationFilter',
+    'renderDestinationFilter', 'applyFilters', 'setSheetSnap', 'buildMarkers', 'fitMapToVisibleLocations',
+    'initPlaceNavigation', `${jitterSource}; ${rebuildSource}; return rebuild;`)(
+    state, () => {}, () => {}, () => {}, () => {},
+    () => { state.visIdx = state.data.map((_row, index) => index); }, () => {},
+    () => { markerCoordinates.push(state.data.map(row => [row.lat, row.lng])); }, () => {}, start,
+  );
   let rebuilds = 0;
   const rebuild = () => {
     rebuilds += 1;
-    state.visIdx = state.data.map((_row, index) => index);
-    start();
+    realRebuild();
   };
   return {
-    initialUrl, writes, opens, notices, rebuild,
+    initialUrl, writes, opens, notices, rebuild, markerCoordinates,
     get url() { return url; },
     get results() { return results; },
     get rebuilds() { return rebuilds; },
     get removedBars() { return removedBars; },
   };
 }
+
+test('retry runs coordinate jitter before building markers and later rebuilds keep coordinates stable', async t => {
+  const h = await setup(t);
+  state.map = {};
+  globalThis.fetch = async () => ({ ok: false, status: 503 });
+  await loadLocations(h.rebuild);
+  assert.equal(state.jitterApplied, false, 'an empty failed load must not consume the jitter pass');
+
+  const duplicateSnapshot = `${snapshot}\nNearby Hotel,,Hotel,,,Published,nearby-hotel,13.7608,100.5089,TH,bangkok,LingOrm\nOther Hotel,,Hotel,,,Published,other-hotel,13.75,100.50,TH,bangkok,LingOrm`;
+  globalThis.fetch = async () => ({ ok: true, text: async () => duplicateSnapshot });
+  await loadLocations(h.rebuild);
+
+  assert.equal(state.jitterApplied, true);
+  const coordinates = state.data.map(row => [row.lat, row.lng]);
+  assert.notDeepEqual(coordinates[0], coordinates[1], 'co-located markers must be separated after retry');
+  for (const coordinate of coordinates.slice(0, 2)) {
+    assert.notDeepEqual(coordinate, ['13.7608', '100.5089']);
+  }
+  assert.deepEqual(coordinates[2], ['13.75', '100.50'], 'unique coordinates must stay unchanged');
+  assert.deepEqual(h.markerCoordinates.at(-1), coordinates, 'markers must receive the adjusted coordinates');
+  h.rebuild();
+  assert.deepEqual(state.data.map(row => [row.lat, row.lng]), coordinates, 'jitter must only run once');
+  assert.deepEqual(h.markerCoordinates.at(-1), coordinates);
+  assert.deepEqual(h.opens, ['the-siam-hotel'], 'the shared place still opens once after retry');
+});
 
 for (const [label, fetchFailure] of [
   ['HTTP failure', async () => ({ ok: false, status: 503 })],
@@ -98,6 +136,7 @@ for (const [label, fetchFailure] of [
 
     assert.equal(state.isLoading, false, 'the attempt still completes the loading UI');
     assert.equal(state.locationsLoaded, false);
+    assert.equal(state.locationLoadFailed, true);
     assert.equal(h.rebuilds, 1);
     assert.equal(h.removedBars, 1);
     assert.equal(h.url.href, h.initialUrl);
@@ -109,6 +148,7 @@ for (const [label, fetchFailure] of [
     await loadLocations(h.rebuild);
 
     assert.equal(state.locationsLoaded, true);
+    assert.equal(state.locationLoadFailed, false);
     assert.equal(h.rebuilds, 2);
     assert.equal(h.removedBars, 2);
     assert.equal(h.url.searchParams.get('place'), 'the-siam-hotel');

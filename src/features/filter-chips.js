@@ -110,6 +110,18 @@ function createChipButton(documentRoot, chip) {
 
 let lastSignature = '';
 
+/** @param {Document} [documentRoot] */
+export function syncChipOverflow(documentRoot = document) {
+  const row = documentRoot.getElementById('chip-row');
+  const more = documentRoot.getElementById('chip-more-btn');
+  if (row && more) {
+    more.hidden = row.scrollWidth - row.clientWidth - row.scrollLeft <= 2;
+    if (more.hidden && documentRoot.activeElement === more) {
+      /** @type {HTMLElement|null} */ (row.querySelector('.chip-list .chip:last-child'))?.focus({ preventScroll: true });
+    }
+  }
+}
+
 /**
  * Sync the chip row (and the destination chip label) with the selects and
  * loaded data. Cheap to call on every filter pass: it skips unchanged rows.
@@ -135,7 +147,10 @@ export function renderFilterChips(documentRoot = document) {
     type: type.value || '',
   });
   const signature = JSON.stringify(chips);
-  if (signature === lastSignature && container.childElementCount > 0) return;
+  if (signature === lastSignature && container.childElementCount > 0) {
+    syncChipOverflow(documentRoot);
+    return;
+  }
   lastSignature = signature;
 
   // Keep keyboard focus on the same chip across the re-render.
@@ -154,6 +169,7 @@ export function renderFilterChips(documentRoot = document) {
     nodes.splice(firstCategory, 0, divider);
   }
   container.replaceChildren(...nodes);
+  syncChipOverflow(documentRoot);
 
   if (focusKey) {
     buttons.find(button => `${button.dataset.filter}|${button.dataset.value}` === focusKey)?.focus();
@@ -166,6 +182,20 @@ export function renderFilterChips(documentRoot = document) {
 export function initFilterChips({ documentRoot = document, onDestinationClick } = {}) {
   const container = documentRoot.getElementById('filter-chips');
   if (!container) return null;
+  const row = documentRoot.getElementById('chip-row');
+  const syncOverflow = () => syncChipOverflow(documentRoot);
+  row?.addEventListener('scroll', syncOverflow, { passive: true });
+  documentRoot.defaultView?.addEventListener('resize', syncOverflow);
+  if (typeof ResizeObserver !== 'undefined' && row) {
+    const observer = new ResizeObserver(syncOverflow);
+    observer.observe(row);
+    observer.observe(container);
+  }
+  documentRoot.getElementById('chip-more-btn')?.addEventListener('click', () => {
+    const reducedMotion = documentRoot.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    row?.scrollBy({ left: Math.max(160, row.clientWidth * 0.7), behavior: reducedMotion ? 'auto' : 'smooth' });
+  });
+  syncOverflow();
 
   container.addEventListener('click', event => {
     const target = /** @type {Element|null} */ (event.target);

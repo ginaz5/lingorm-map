@@ -222,6 +222,14 @@ header {
 .search-input::placeholder{color:var(--text-muted)}
 .search-input::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none}
 
+.chip-scroll-wrap{position:relative;min-width:0}
+.chip-more-btn{position:absolute;right:-2px;top:-4px;width:44px;height:44px;border:1px solid var(--float-border);
+  border-radius:50%;background:var(--canvas);color:var(--primary);cursor:pointer;box-shadow:var(--float-shadow-sm);display:grid;place-items:center}
+.chip-more-btn[hidden]{display:none}
+.chip-more-btn::before{content:"";position:absolute;right:100%;top:0;bottom:0;width:20px;
+  background:linear-gradient(to right,transparent,var(--canvas));pointer-events:none}
+.chip-more-btn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.chip-more-btn:focus-visible{outline:2px solid var(--brand-accent);outline-offset:2px}
 .chip-row{display:flex;align-items:center;gap:8px;min-width:0;overflow-x:auto;scrollbar-width:none;
   padding:2px 2px 6px;margin:-2px -2px -6px;overscroll-behavior-x:contain}
 .chip-row::-webkit-scrollbar{display:none}
@@ -274,7 +282,8 @@ header {
   /* 24px: 12px panel gutter + 12px gap, so chips start clear of the panel edge. */
   .map-top{flex-direction:row;align-items:flex-start;gap:24px}
   .search-bar{flex:0 0 calc(var(--panel-w) - 24px)}
-  .chip-row{flex:1 1 auto;margin-top:4px}
+  .chip-scroll-wrap{flex:1 1 auto;padding-top:4px}
+  .chip-more-btn{top:0}
   .panel{position:absolute;z-index:510;top:0;bottom:0;left:0;width:var(--panel-w);
     padding-top:calc(12px + var(--search-h) + 8px);border-right:1px solid var(--hairline);
     box-shadow:2px 0 16px rgba(0,0,0,.08);transition:transform .25s ease}
@@ -503,20 +512,22 @@ header {
 .fx-panel.is-exchange-orange{--fx-accent:#a94700;--fx-status-color:#a94700;border-color:rgba(235,121,35,.3);background:rgba(235,121,35,.06)}
 :root[data-theme="dark"] .fx-panel{--fx-status-color:#70d9ad}
 :root[data-theme="dark"] .fx-panel.is-exchange-orange{--fx-status-color:#ffad70}
-.fx-brand{margin-bottom:7px;font-size:10px;line-height:1.35;font-weight:700;color:var(--primary)}
+.fx-brand{margin-bottom:8px;font-size:12px;line-height:1.4;font-weight:700;color:var(--primary)}
 .fx-rates{display:flex;flex-direction:column;gap:6px}
 .fx-rates.is-loading{opacity:.48}
-.fx-rate-row{display:grid;grid-template-columns:minmax(96px,1fr) minmax(0,1.35fr);align-items:start;gap:8px;font-size:11px;line-height:1.35}
-.fx-denom{color:var(--text-muted)}
-.fx-value{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+.fx-rate-row{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 8px;font-size:13px;line-height:1.5}
+.fx-denom{color:var(--text-muted);white-space:nowrap}
+.fx-value{margin-left:auto;max-width:100%;text-align:right;font-size:14px;font-variant-numeric:tabular-nums;font-weight:600;overflow-wrap:normal}
 .fx-value.is-unavailable{color:var(--text-muted);font-weight:500}
-.fx-best{display:inline-block;margin-right:3px;padding:1px 5px;border-radius:999px;background:var(--fx-accent);color:#fff;font-size:9px;line-height:1.45;vertical-align:1px}
+.fx-best{display:inline-block;margin-right:3px;padding:1px 5px;border-radius:999px;background:var(--fx-accent);color:#fff;font-size:11px;line-height:1.45;vertical-align:1px}
 .fx-loading{margin-bottom:7px;font-size:11px;font-weight:600;color:var(--fx-status-color)}
-.fx-meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 6px;margin-top:7px;font-size:10px;line-height:1.4;color:var(--text-muted)}
+.fx-status{margin:8px 0 0;font-size:12px;line-height:1.5;color:var(--text-muted)}
+.fx-update-info{margin-top:8px;font-size:12px;line-height:1.5;color:var(--text-muted)}
+.fx-checked{display:block}
+.fx-meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 6px;margin-top:7px;font-size:12px;line-height:1.5;color:var(--text-muted)}
 .fx-meta>*+*::before{content:"·";margin-right:6px;color:var(--text-muted)}
 .fx-meta a{color:var(--brand-accent);text-decoration:none}
 .fx-meta a:hover{text-decoration:underline}
-.fx-branch-hint{margin-top:7px;padding-top:7px;border-top:1px solid var(--hairline);font-size:10px;line-height:1.4;color:var(--text-muted)}
 /* No vertical padding: overflow clips at the padding edge, so a padded clamp would leak a third line. */
 .card-notes{font-size:13px;color:var(--text-muted);margin-top:8px;line-height:1.5;padding:0 0 0 10px;
   border-left:3px solid var(--border);white-space:pre-line;
@@ -784,6 +795,8 @@ header {
 .popup-nav-btn{background:var(--canvas);color:var(--primary);border:1px solid var(--hairline);padding:5px 8px;}
 .popup-maps-btn{background:var(--canvas);color:var(--muted);border:1px solid var(--hairline);padding:5px 8px;}
 .popup-nav-btn:hover,.popup-maps-btn:hover{opacity:.85}
+.card-footer .popup-actions>button{min-width:44px;min-height:44px;padding:10px}
+.card-footer .popup-actions>button svg{width:18px;height:18px}
 
 /* Mobile: hide button text, icon only */
 @media(max-width:700px){

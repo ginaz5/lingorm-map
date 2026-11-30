@@ -363,7 +363,7 @@ test('exchange panel contains three rows and compact metadata without a duplicat
   assert.match(html, /aria-label="SuperRich Thailand 官網"[^>]*>官網<\/a>/);
   assert.doesNotMatch(html, /https:\/\/maps\.google\.com\/example|Google Maps/);
   assert.doesNotMatch(html, /\(UTC\)/);
-  assert.match(html, /官網分店 · Ratchadamri 1/);
+  assert.doesNotMatch(html, /fx-branch-hint|官網分店/);
 
   state.exchangeSort = 'USD_100';
   const sortedHtml = renderExchangeRates(row);
@@ -480,9 +480,11 @@ for (const provider of ['google', 'here']) {
       assert.doesNotMatch(html, /32\.83 THB|fx-best|class="fx-checked"/);
       assert.equal((html.match(/暫無報價/g) || []).length, 3);
     }
-    assert.equal(elements['exchange-sort'].hidden, true);
-    assert.equal(elements['exchange-sort-label'].hidden, true);
-    assert.equal(elements['exchange-sort-hint'].hidden, true);
+    assert.equal(elements['exchange-sort'].hidden, false);
+    assert.equal(elements['exchange-sort'].disabled, true);
+    assert.equal(elements['exchange-sort-label'].hidden, false);
+    assert.equal(elements['exchange-sort-hint'].hidden, false);
+    assert.match(elements['exchange-sort-hint'].textContent, /暫時無法依匯率排序/);
     assert.equal(state.exchangeSort, 'default');
     assert.deepEqual(state.visIdx, [0, 1]);
 
