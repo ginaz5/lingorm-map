@@ -13,6 +13,7 @@ const COMMIT = /^[a-f0-9]{40}$/;
 const ALIAS = /^[a-z0-9][a-z0-9-]{0,47}$/;
 
 /** @typedef {{alias:string,kind:'preview'|'production',siteID:string,branch:string,commit:string,context:'deploy-preview'|'production',deployID?:string}} ActionsTarget */
+/** @typedef {{alias:string,kind:'production',siteID:string,branch:'main',commitPolicy:'published-main',context:'production',commit?:never,deployID?:never}} PublishedMainTarget */
 /** @typedef {{id:string,siteID:string,branch:string,commit:string,context:string,state:'ready'}} TargetMetadata */
 
 /** @param {unknown} value @returns {value is Record<string,any>} */
@@ -20,9 +21,9 @@ const object = value => value !== null && typeof value === 'object' && !Array.is
 /** @param {Record<string,any>} value @param {string[]} keys */
 const exactKeys = (value, keys) => Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 
-/** Resolve only reviewed aliases. The fixed production policy requires an explicitly
- * approved commit; it never accepts a URL, deploy ID or moving branch as a binding.
- * @param {string} alias @param {unknown} input @param {Record<string,string|undefined>} [env] @returns {ActionsTarget}
+/** Resolve only configured aliases. Production binds either an explicit reviewed
+ * commit or the fixed site's published main deployment; never a caller URL or branch HEAD.
+ * @param {string} alias @param {unknown} input @param {Record<string,string|undefined>} [env] @returns {ActionsTarget|PublishedMainTarget}
  */
 export function resolveActionsTarget(alias, input, env = process.env) {
   if (!ALIAS.test(alias) || !object(input) || !exactKeys(input, ['schemaVersion', 'siteID', 'targets']) ||
@@ -37,7 +38,7 @@ export function resolveActionsTarget(alias, input, env = process.env) {
       : ['kind', 'branch', reviewedPolicy ? 'commitPolicy' : 'commit', 'context'];
     if (!exactKeys(value, keys) || !['preview', 'production'].includes(value.kind) ||
         typeof value.branch !== 'string' || !value.branch || value.branch.length > 200 || /[\x00-\x1f\x7f]/.test(value.branch) ||
-        (reviewedPolicy ? value.commitPolicy !== 'environment-reviewed' : typeof value.commit !== 'string' || !COMMIT.test(value.commit)) ||
+        (reviewedPolicy ? !['environment-reviewed', 'published-main'].includes(value.commitPolicy) : typeof value.commit !== 'string' || !COMMIT.test(value.commit)) ||
         (preview ? typeof value.deployID !== 'string' || !DEPLOY_ID.test(value.deployID) ||
           LEGACY_PREVIEW_DEPLOY_IDS.includes(value.deployID) || value.context !== 'deploy-preview'
           : value.branch !== 'main' || value.context !== 'production')) {
@@ -47,6 +48,10 @@ export function resolveActionsTarget(alias, input, env = process.env) {
   if (!Object.hasOwn(input.targets, alias)) throw new Error('target_not_configured');
   const selected = input.targets[alias];
   if (selected.kind === 'production' && Object.hasOwn(selected, 'commitPolicy')) {
+    if (selected.commitPolicy === 'published-main') {
+      return Object.freeze({ alias, siteID: PROJECT_SITE_ID, kind: 'production', branch: 'main',
+        commitPolicy: 'published-main', context: 'production' });
+    }
     const commit = env[PRODUCTION_COMMIT_ENV];
     if (typeof commit !== 'string' || !COMMIT.test(commit)) throw new Error('invalid_target_configuration');
     return Object.freeze({ alias, siteID: PROJECT_SITE_ID, kind: 'production', branch: 'main', commit, context: 'production' });
@@ -84,8 +89,8 @@ async function readMetadata(path, token, fetchImpl) {
   } catch { throw new Error('target_metadata_unavailable'); }
 }
 
-/** Validate deploy metadata, returning only the reviewed non-secret identity.
- * @param {ActionsTarget} target @param {{token:string,fetchImpl?:typeof fetch}} input @returns {Promise<TargetMetadata>}
+/** Validate deploy metadata, returning only the non-secret published identity.
+ * @param {ActionsTarget|PublishedMainTarget} target @param {{token:string,fetchImpl?:typeof fetch}} input @returns {Promise<TargetMetadata>}
  */
 export async function verifyActionsTarget(target, { token, fetchImpl = fetch }) {
   let deployID = target.deployID;
@@ -98,17 +103,19 @@ export async function verifyActionsTarget(target, { token, fetchImpl = fetch }) 
   }
   if (!deployID || !DEPLOY_ID.test(deployID)) throw new Error('target_metadata_mismatch');
   const deploy = await readMetadata(`deploys/${deployID}`, token, fetchImpl);
+  const publishedMain = target.kind === 'production' && 'commitPolicy' in target && target.commitPolicy === 'published-main';
   if (deploy.id !== deployID || deploy.site_id !== PROJECT_SITE_ID || deploy.context !== target.context ||
-      deploy.branch !== target.branch || deploy.commit_ref !== target.commit || deploy.state !== 'ready') {
+      deploy.branch !== target.branch || typeof deploy.commit_ref !== 'string' || !COMMIT.test(deploy.commit_ref) ||
+      (!publishedMain && deploy.commit_ref !== target.commit) || deploy.state !== 'ready') {
     throw new Error('target_metadata_mismatch');
   }
-  return { id: deploy.id, siteID: PROJECT_SITE_ID, branch: deploy.branch, commit: deploy.commit_ref,
-    context: deploy.context, state: 'ready' };
+  return Object.freeze({ id: deploy.id, siteID: PROJECT_SITE_ID, branch: deploy.branch, commit: deploy.commit_ref,
+    context: deploy.context, state: 'ready' });
 }
 
-/** A reviewed target must pass credentials and metadata checks before either store can be opened.
- * Production requires the reviewed Environment commit to match the currently
- * published deployment before the site-wide quote store can be opened.
+/** A target must pass credentials and metadata checks before either store can be opened.
+ * Published-main resolves the fixed site's ready main deployment, then freezes its
+ * exact commit and deploy ID for this run. Later checks never follow a newer deploy.
  * @param {{alias:string,targetsInput?:unknown,env?:Record<string,string|undefined>,fetchImpl?:typeof fetch,getStoreImpl?:typeof getStore,getDeployStoreImpl?:typeof getDeployStore}} input
  */
 export async function openActionsTarget({ alias, targetsInput, env = process.env, fetchImpl = fetch,
@@ -118,9 +125,13 @@ export async function openActionsTarget({ alias, targetsInput, env = process.env
     try { config = JSON.parse(await readFile(TARGET_CONFIG_URL, 'utf8')); }
     catch { throw new Error('target_configuration_unavailable'); }
   }
-  const target = resolveActionsTarget(alias, config, env);
+  const configuredTarget = resolveActionsTarget(alias, config, env);
   const credentials = readActionsCredentials(env);
-  const metadata = await verifyActionsTarget(target, { token: credentials.token, fetchImpl });
+  const metadata = await verifyActionsTarget(configuredTarget, { token: credentials.token, fetchImpl });
+  const target = 'commitPolicy' in configuredTarget
+    ? Object.freeze({ alias: configuredTarget.alias, siteID: PROJECT_SITE_ID, kind: /** @type {const} */ ('production'),
+      branch: 'main', commit: metadata.commit, context: /** @type {const} */ ('production') })
+    : configuredTarget;
   // This fixed recovery set is deliberately unrelated to the selected quote
   // target. A new Preview must not hide an older deployment's source block.
   const openLegacyStores = async () => {

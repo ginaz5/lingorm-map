@@ -3,18 +3,20 @@ name: SuperRich 1965 rates
 # This workflow publishes quotes, never website deployments. The existing
 # Environment name is retained; its dedicated site PAT remains main-only.
 #
-# Production collection uses GitHub cron, with workflow_dispatch for manual work.
-# Netlify serves orange quotes from Blobs; its orange scheduler/worker is retired.
-# GitHub cron may delay or miss runs: on 2026-10-22/23 it started 4 of about 50
-# expected runs, up to 86 min late. The user selected this schedule on 2026-11-28.
-# It runs from main only while EXCHANGE_RATES_1965_SCHEDULE_ENABLED is exactly
+# Netlify's timer dispatches this main-only workflow with scheduled=true.
+# It never collects rates itself. GitHub cron is intentionally absent.
+# Scheduled dispatches require EXCHANGE_RATES_1965_SCHEDULE_ENABLED exactly
 # 'true'; the CLI checks it again and skips starts outside 01:00–16:00 UTC
-# (end exclusive). Each usable quote fetched in the current UTC half hour is reused.
+# (end exclusive). A dispatch delayed beyond that window fails visibly without
+# collecting. Manual dispatches remain available at any time.
 on:
-  schedule:
-    - cron: '7,37 1-15 * * *'
   workflow_dispatch:
     inputs:
+      scheduled:
+        description: Automatic timer dispatch (full production publish within collection hours)
+        type: boolean
+        required: false
+        default: false
       action:
         description: Inspect, or publish all 38 branches
         type: choice
@@ -45,8 +47,8 @@ jobs:
   verify:
     if: >-
       github.repository == 'ginaz5/lingorm-map' && github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' ||
-       (github.event_name == 'schedule' && vars.EXCHANGE_RATES_1965_SCHEDULE_ENABLED == 'true'))
+      github.event_name == 'workflow_dispatch' &&
+      (inputs.scheduled != true || vars.EXCHANGE_RATES_1965_SCHEDULE_ENABLED == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: superrich1965-preview
@@ -65,7 +67,7 @@ jobs:
         run: npm ci
 
       - name: Verify Python stdlib transport offline
-        if: github.event_name == 'schedule' || inputs.action == 'publish-all-python'
+        if: inputs.scheduled == true || inputs.action == 'publish-all-python'
         run: |
           python3 --version
           python3 -I -B tests/exchange-rates-1965-python-http.test.py
@@ -73,10 +75,13 @@ jobs:
       - name: Run the reviewed Preview operation
         shell: bash
         env:
-          # A scheduled run has no inputs: it is always the full production publish.
-          ACTION_MODE: ${{ github.event_name == 'schedule' && 'publish-all-python' || inputs.action }}
-          ACTION_TARGET: ${{ github.event_name == 'schedule' && 'production' || inputs.target }}
+          # Timer dispatches always publish all production branches.
+          ACTION_MODE: ${{ inputs.scheduled == true && 'publish-all-python' || inputs.action }}
+          ACTION_TARGET: ${{ inputs.scheduled == true && 'production' || inputs.target }}
+          EXCHANGE_RATES_1965_SCHEDULED_DISPATCH: ${{ inputs.scheduled == true && 'true' || 'false' }}
           EXCHANGE_RATES_1965_SCHEDULE_ENABLED: ${{ vars.EXCHANGE_RATES_1965_SCHEDULE_ENABLED }}
+          # Optional compatibility for environment-reviewed target configurations.
+          # The current published-main production policy ignores this value.
           EXCHANGE_RATES_1965_PRODUCTION_COMMIT: ${{ vars.EXCHANGE_RATES_1965_PRODUCTION_COMMIT }}
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
           NETLIFY_SITE_ID: ${{ vars.NETLIFY_SITE_ID }}
@@ -90,9 +95,25 @@ jobs:
             preview-reviewed|production) ;;
             *) exit 2 ;;
           esac
+          action_output="$(mktemp)"
+          trap 'rm -f "$action_output"' EXIT
           result=0
-          npm run fx:1965:actions -- "$ACTION_MODE" --target "$ACTION_TARGET" || result=$?
+          npm run fx:1965:actions -- "$ACTION_MODE" --target "$ACTION_TARGET" | tee "$action_output" || result=$?
           if [ "$result" -eq 3 ]; then
+            skip_reason="$(node --input-type=module -e '
+              import { readFileSync } from "node:fs";
+              const output = readFileSync(process.argv[1], "utf8").trim().split("\n");
+              try {
+                const summary = JSON.parse(output.at(-1) ?? "");
+                if (typeof summary.reason !== "string") process.exitCode = 1;
+                else process.stdout.write(summary.reason);
+              } catch { process.exitCode = 1; }
+            ' "$action_output")" || exit 1
+            if [ "$skip_reason" = outside_schedule ]; then
+              echo 'No collection ran: the scheduled dispatch started after the permitted collection window (outside_schedule). No source requests were sent and no rates were refreshed. Review the dispatch delay and run a manual production refresh if needed.' >> "$GITHUB_STEP_SUMMARY"
+              echo '::error title=Orange rate dispatch delayed::No collection ran because the scheduled dispatch started outside the collection window; rates were not refreshed. Review the schedule and refresh manually if needed.'
+              exit 1
+            fi
             echo 'This attempt was skipped without a new source request; review the state and reason above.' >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi

@@ -98,9 +98,33 @@ test('production commit policy binds only the selected target and rejects invali
     await assert.rejects(openActionsTarget({alias:'production',targetsInput:config,env:{[PRODUCTION_COMMIT_ENV]:value},
       fetchImpl:async()=>assert.fail('unbound target must not fetch metadata'),getStoreImpl:()=>assert.fail('no store')}),/invalid_target_configuration/);
   }
-  for(const extra of [{commit:DEPLOY_SHA},{deployID:DEPLOY},{commitPolicy:'published-main'}]) {
+  for(const extra of [{commit:DEPLOY_SHA},{deployID:DEPLOY},{commitPolicy:'unreviewed'}]) {
     assert.throws(()=>resolveActionsTarget('production',{...config,targets:{production:{...policy,...extra}}},{[PRODUCTION_COMMIT_ENV]:DEPLOY_SHA}));
   }
+});
+
+test('the production target uses published-main and does not depend on a manually updated Environment SHA', async () => {
+  const targetsInput = JSON.parse(await readFile(new URL('../config/exchange-rates-1965-actions-targets.json', import.meta.url), 'utf8'));
+  assert.deepEqual(resolveActionsTarget('production', targetsInput), { alias: 'production', siteID: PROJECT_SITE_ID,
+    kind: 'production', branch: 'main', commitPolicy: 'published-main', context: 'production' });
+  const inspected = await runActionsCommand(['inspect', '--target', 'production'], {
+    env: { NETLIFY_SITE_ID: PROJECT_SITE_ID, NETLIFY_AUTH_TOKEN: 'PRIVATE_ADMIN_TOKEN', [PRODUCTION_COMMIT_ENV]: SHA },
+    targetsInput,
+    fetchImpl: async url => Response.json(String(url).includes('/sites/')
+      ? { id: PROJECT_SITE_ID, published_deploy: { id: DEPLOY } }
+      : { id: DEPLOY, site_id: PROJECT_SITE_ID, context: 'production', branch: 'main', state: 'ready', commit_ref: DEPLOY_SHA }),
+    openTargetImpl: async input => {
+      const opened = await openActionsTarget({ ...input, getStoreImpl: () => new FakeBlobStore(),
+        getDeployStoreImpl: () => assert.fail('production must not use a deploy store') });
+      assert.equal(opened.target.commit, DEPLOY_SHA);
+      return opened;
+    },
+    pythonFetchImpl: async () => assert.fail('inspect must not request the source'),
+  });
+  assert.equal(inspected.exitCode, 0);
+  assert.equal(inspected.summary.target.commit, DEPLOY_SHA);
+  assert.equal(inspected.summary.metadata.id, DEPLOY);
+  assert.equal(inspected.summary.sourceRequestCount, 0);
 });
 
 test('production metadata revalidation rejects a changed deployment and keeps credentials private', async () => {
@@ -114,6 +138,42 @@ test('production metadata revalidation rejects a changed deployment and keeps cr
   current='2'.repeat(24);assert.equal(await opened.verifyCurrent(),false);
   current=DEPLOY;commit=SHA;assert.equal(await opened.verifyCurrent(),false);
   assert.equal(JSON.stringify(opened).includes('PRIVATE_ADMIN_TOKEN'),false);
+});
+
+test('published-main pins the deployment before stores open and stops when it changes before source or publication', async t => {
+  for (const changedAt of ['before_source', 'before_publish']) {
+    const h = await harness(t);
+    let deployID = DEPLOY;
+    h.input.env = { ...ENV, NETLIFY_SITE_ID: PROJECT_SITE_ID, NETLIFY_AUTH_TOKEN: 'PRIVATE_ADMIN_TOKEN' };
+    h.input.targetsInput = { ...config, targets: { production: { ...policy, commitPolicy: 'published-main' } } };
+    h.input.fetchImpl = async url => Response.json(String(url).includes('/sites/')
+      ? { id: PROJECT_SITE_ID, published_deploy: { id: deployID } }
+      : { id: deployID, site_id: PROJECT_SITE_ID, context: 'production', branch: 'main', state: 'ready', commit_ref: DEPLOY_SHA });
+    h.input.openTargetImpl = async input => {
+      const opened = await openActionsTarget({ ...input, getStoreImpl: options => {
+        assert.equal(deployID, DEPLOY, 'the deployment is selected before stores open');
+        return options.name === 'exchange-rates-1965' ? h.store : h.sourceGuardStore;
+      }, getDeployStoreImpl: () => assert.fail('production must not use a deploy store') });
+      assert.equal(opened.target.commit, DEPLOY_SHA);
+      if (changedAt === 'before_source') deployID = '2'.repeat(24);
+      return opened;
+    };
+    const sourceFetch = h.input.pythonFetchImpl;
+    h.input.pythonFetchImpl = async (url, options) => {
+      const response = await sourceFetch(url, options);
+      if (!String(url).includes('oauth2/callback')) deployID = '2'.repeat(24);
+      return response;
+    };
+    const result = await h.run();
+    assert.equal(result.exitCode, 1);
+    assert.equal(result.summary.reason, changedAt === 'before_source' ? 'stale_target' : 'lease_lost');
+    assert.equal(result.summary.target.commit, DEPLOY_SHA);
+    assert.equal(result.summary.published, 0);
+    assert.equal(result.summary.sourceSucceeded, changedAt === 'before_source' ? 0 : 1);
+    assert.equal(h.http.length, changedAt === 'before_source' ? 0 : 2);
+    assert.equal(h.store.entries.has(branchCacheKey(FIRST_SLUG)), false);
+    assert.equal(h.sourceGuardStore.entries.get(SOURCE_GUARD_KEY).data.unresolvedAttempt, null);
+  }
 });
 
 test('a schedule event may only run the enabled full production publish',async()=>{
@@ -222,12 +282,14 @@ test('missing control or paused guard keeps production source untouched',async t
   }
 });
 
-test('workflow keeps manual runs and a variable-gated main-only production cron',async()=>{
+test('workflow keeps manual runs and accepts variable-gated main-only automatic dispatch without GitHub cron',async()=>{
   const workflow=await readFile(new URL('../.github/workflows/exchange-rates-1965.yml',import.meta.url),'utf8');
-  assert.match(workflow,/cron: '7,37 1-15 \* \* \*'/);assert.match(workflow,/github.event_name == 'workflow_dispatch'/);
-  assert.match(workflow,/github.event_name == 'schedule' && vars.EXCHANGE_RATES_1965_SCHEDULE_ENABLED == 'true'/);
-  assert.match(workflow,/ACTION_MODE: \$\{\{ github.event_name == 'schedule' && 'publish-all-python' \|\| inputs.action \}\}/);
-  assert.match(workflow,/ACTION_TARGET: \$\{\{ github.event_name == 'schedule' && 'production' \|\| inputs.target \}\}/);
+  assert.doesNotMatch(workflow,/\bcron\s*:/);assert.match(workflow,/github.event_name == 'workflow_dispatch'/);
+  assert.match(workflow,/scheduled:\s*\n\s+description:[^\n]*\n\s+type: boolean\s*\n\s+required: false\s*\n\s+default: false/);
+  assert.match(workflow,/vars.EXCHANGE_RATES_1965_SCHEDULE_ENABLED == 'true'/);
+  assert.match(workflow,/ACTION_MODE: \$\{\{ inputs.scheduled == true && 'publish-all-python' \|\| inputs.action \}\}/);
+  assert.match(workflow,/ACTION_TARGET: \$\{\{ inputs.scheduled == true && 'production' \|\| inputs.target \}\}/);
+  assert.match(workflow,/EXCHANGE_RATES_1965_SCHEDULED_DISPATCH: \$\{\{ inputs.scheduled == true && 'true' \|\| 'false' \}\}/);
   assert.match(workflow,/EXCHANGE_RATES_1965_SCHEDULE_ENABLED: \$\{\{ vars.EXCHANGE_RATES_1965_SCHEDULE_ENABLED \}\}/);
   assert.match(workflow,/group: exchange-rates-1965-source/);assert.match(workflow,/cancel-in-progress: false/);
   assert.match(workflow,/environment: superrich1965-preview/);assert.match(workflow,/github.ref == 'refs\/heads\/main'/);

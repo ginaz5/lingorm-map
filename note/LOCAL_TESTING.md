@@ -400,13 +400,14 @@ http://localhost:8888/api/config
 ## 橘標整合與維運
 
 橘標 38 家位置已發布，正式報價由 GitHub Actions 使用 Python 傳輸逐店發布至 Netlify Blobs。
-Cron `7,37 1-15 * * *` 排定泰國 08:07～22:37，每半小時一輪，並保留手動 workflow。
-排程實際開始時間須在 UTC 01:00 起、16:00 前；延遲超出時段以 `outside_schedule` 零來源略過。
-GitHub cron 可能延遲或漏跑，公開報價依原有效期到期。Netlify 保留只讀 API 與 Blobs，
-橘標 scheduler／worker、Python 建置打包與專用控制 CLI 已退役。
+Netlify 的 dispatch-only 定時函式以 `7,37 1-15 * * *` 派工，泰國 08:07～22:37 每半小時一輪；
+GitHub cron 已移除，手動 workflow 保留。自動派工與實際取價都須在 UTC 01:00 起、16:00 前，
+GitHub runner 延遲超出時段以 `outside_schedule` 零來源停止並讓 workflow 明確失敗。
+正式 target 每輪核對實際發布部署並固定 deploy ID／SHA，不再人工更新 SHA variable。
+公開報價依原有效期到期；舊橘標 Python collector／worker、建置打包與專用控制 CLI 維持退役。
 
-- [Actions 排程與維運](../docs/superrich1965-actions-runbook.zh-TW.md)：排程啟停、正式 SHA 綁定、手動取價及故障處理。
-- [Netlify 快取維運](../docs/superrich1965-netlify-runbook.zh-TW.md)：公開 API、Blobs、部署核對與舊 collector 退役。
+- [Actions 排程與維運](../docs/superrich1965-actions-runbook.zh-TW.md)：自動派工啟停、部署核對、手動取價及故障處理。
+- [Netlify 快取維運](../docs/superrich1965-netlify-runbook.zh-TW.md)：專用派工憑證、公開 API、Blobs 與部署驗收。
 - [匯率資料契約](../docs/exchange-rate-contract.zh-TW.md)：指定面額、只讀 API、控制版本、到期與排序。
 - [歷史文件](../docs/archive/README.md)：已退役的 browser transport、舊環境開關、bootstrap 與實驗驗收。
 
@@ -441,7 +442,9 @@ netlify functions:build --src netlify/functions --functions /private/tmp/lingorm
 ```
 
 本機測試與打包不代替部署驗收；正式驗收須核對 Actions 的實際 run、
-operation ledger、38 店有效 quote 與 production SHA 綁定，細節見 Actions 維運手冊。
+operation ledger、38 店有效 quote 與該輪固定的 production deploy／SHA，細節見 Actions 維運手冊。
+Dispatcher 的本機／Preview 驗證只確認零派工；使用 mock 測試固定 POST、錯誤處理與時段。
+正式定時派工須在合併發布並完成專用 token 設定後，再以實際 Netlify log／Actions run 驗收。
 有 snapshot 或 mapping 變更時，另跑位置、收藏相容性與兩品牌 mapping validators。
 
 ### 綠標／橘標 UI 本機驗收
@@ -462,6 +465,6 @@ operation ledger、38 店有效 quote 與 production SHA 綁定，細節見 Acti
 fixture 使用模擬報價與本機地點資料，不連來源或正式 Blobs；不修改 CSV。
 
 用模擬時鐘檢查背景、離線及 API 請求跨到期後撤價；Google／HERE 與列表均應一致。
-橘標 branch／cache API 只讀逐店報價，runtime API 只讀部署身分。來源工作由受 production SHA
-綁定與 source guard 保護的 Actions 執行。本機保留 quote control 與 source guard 管理工具，
+橘標 branch／cache API 只讀逐店報價，runtime API 只讀部署身分。來源工作由受已核對正式部署
+與 source guard 保護的 Actions 執行；Netlify timer 只派送工作。本機保留 quote control 與 source guard 管理工具，
 Netlify collector 專用 CLI 與舊完整快照取價 CLI 已退役。既有 Blobs 控制與來源保護歷史保留。

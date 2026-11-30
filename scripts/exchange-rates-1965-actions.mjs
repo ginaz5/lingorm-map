@@ -33,8 +33,9 @@ export function parseActionsArgs(argv) {
 }
 
 export const SCHEDULE_ENABLED_ENV = 'EXCHANGE_RATES_1965_SCHEDULE_ENABLED';
+export const SCHEDULED_DISPATCH_ENV = 'EXCHANGE_RATES_1965_SCHEDULED_DISPATCH';
 
-/** Return a slot only for cron starts from 08:00 until 23:00 Thailand time.
+/** Return a slot only for automatic starts from 08:00 until 23:00 Thailand time.
  * @param {number} nowMs
  */
 function scheduledSlot(nowMs) {
@@ -44,17 +45,28 @@ function scheduledSlot(nowMs) {
   return hour >= 1 && hour <= 15 ? slotMs : null;
 }
 
-/** Manual dispatch, or the workflow cron. A scheduled run may only publish all
+/** Legacy cron runs and timer dispatches share the automatic execution gates.
+ * @param {Record<string,string|undefined>} env
+ */
+function isScheduledExecution(env) {
+  const flag = env[SCHEDULED_DISPATCH_ENV];
+  if (flag !== undefined && flag !== 'true' && flag !== 'false') throw new Error('invalid_actions_identity');
+  return env.GITHUB_EVENT_NAME === 'schedule' ||
+    (env.GITHUB_EVENT_NAME === 'workflow_dispatch' && flag === 'true');
+}
+
+/** Manual dispatch, or the timer's scheduled dispatch. A scheduled run may only publish all
  * branches to production, and only while the repository variable is exactly true.
  * @param {Record<string,string|undefined>} env @param {string} mode @param {string} alias
  */
 function executionIdentity(env, mode, alias) {
   const event = env.GITHUB_EVENT_NAME;
-  const scheduled = event === 'schedule' && mode === ACTIONS_MODE && alias === 'production' &&
-    env[SCHEDULE_ENABLED_ENV] === 'true';
+  const scheduled = isScheduledExecution(env);
+  const allowedEvent = scheduled ? mode === ACTIONS_MODE && alias === 'production' && env[SCHEDULE_ENABLED_ENV] === 'true'
+    : event === 'workflow_dispatch';
   if (env.GITHUB_ACTIONS !== 'true' || env.GITHUB_REPOSITORY !== REPOSITORY ||
       !/^[1-9][0-9]{0,19}$/.test(env.GITHUB_RUN_ID ?? '') || !/^[a-f0-9]{40}$/.test(env.GITHUB_SHA ?? '') ||
-      env.GITHUB_REF !== 'refs/heads/main' || (event !== 'workflow_dispatch' && !scheduled)) {
+      env.GITHUB_REF !== 'refs/heads/main' || !allowedEvent) {
     throw new Error('invalid_actions_identity');
   }
   return { repository: REPOSITORY, runId: /** @type {string} */ (env.GITHUB_RUN_ID), commit: /** @type {string} */ (env.GITHUB_SHA) };
@@ -86,9 +98,10 @@ export async function runActionsCommand(argv, { env = process.env, openTargetImp
   try {
     const { mode, alias, scope } = parseActionsArgs(argv);
     // Scheduled inspect, Preview or disabled-schedule runs fail closed before any store opens.
-    const identity = mode === 'inspect' && env.GITHUB_EVENT_NAME !== 'schedule' ? null : executionIdentity(env, mode, alias);
-    // GitHub can start a delayed cron after the last collection slot closes.
-    if (env.GITHUB_EVENT_NAME === 'schedule' && scheduledSlot(nowImpl()) === null) {
+    const scheduled = isScheduledExecution(env);
+    const identity = mode === 'inspect' && !scheduled ? null : executionIdentity(env, mode, alias);
+    // GitHub can start a queued automatic dispatch after the last collection slot closes.
+    if (scheduled && scheduledSlot(nowImpl()) === null) {
       return { exitCode: 3, summary: { mode, outcome: 'skipped', reason: 'outside_schedule',
         sourceRequestCount: 0, published: 0, sourceValidated: false } };
     }

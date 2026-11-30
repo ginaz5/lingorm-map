@@ -1,30 +1,37 @@
-# SuperRich 1965：GitHub cron 取價與手動維運
+# SuperRich 1965：Netlify 派工、Actions 取價與手動維運
 
-更新：2026-11-28。橘標自動取價使用 GitHub Actions cron，保留 `workflow_dispatch` 手動維運。
+更新：2026-11-30。橘標自動取價由 Netlify 定時派送 GitHub Actions，保留 `workflow_dispatch` 手動維運。
 來源使用 Python／Safari 傳輸，發布到 Netlify Blobs；Netlify 提供只讀 API。
 
-- Cron 為 `7,37 1-15 * * *`，排定 UTC 01:07～15:37（泰國 08:07～22:37），每天 30 輪。
-  Repository variable `EXCHANGE_RATES_1965_SCHEDULE_ENABLED` 必須精確為 `true`，job 與 CLI 都會檢查，
-  排程固定執行 `publish-all-python --target production`。
-- GitHub cron 可能延遲或漏跑。2026-10-22／23 實測此 workflow 約 50 個預期輪次只建立 4 個 run，
-  最晚延遲 86 分鐘。使用者於 2026-11-28 選擇採用 GitHub cron；報價仍依原有效期到期。
+- Netlify 的 `exchange-rates-1965-dispatch` 以 `7,37 1-15 * * *` 派送，UTC 01:07～15:37
+  （泰國 08:07～22:37），每天 30 輪。GitHub workflow 已移除 cron，避免依賴其漏跑的 timer。
+- Netlify Functions 的 `EXCHANGE_RATES_1965_DISPATCH_ENABLED` 和 GitHub repository variable
+  `EXCHANGE_RATES_1965_SCHEDULE_ENABLED` 都必須精確為 `true`。
+  派送固定為 `ref=main / action=publish-all-python / target=production / scheduled=true`；job 與 CLI
+  再檢查啟用狀態與時段。專用憑證設定見 [Netlify 維運](superrich1965-netlify-runbook.zh-TW.md#定時派送設定)。
+- GitHub runner 仍可能排隊，來源也可能失敗；派送成功不等於發布報價成功，報價依原有效期到期。
 - 每輪逐店檢查時，當前 UTC 半小時內取得且仍可用的報價會重用。38 家都符合時，整輪為 cache hit、
   零來源請求；延遲跨過半小時邊界時，依實際執行時間重新判斷。
-- Netlify 橘標 scheduler／worker、Python 建置打包與專用控制 CLI 已退役。公開 API、Blobs 與舊控制資料
+- 舊 Netlify 橘標 Python collector／worker、建置打包與專用控制 CLI 已退役；新的 timer 只派送，不取價。
+  公開 API、Blobs 與舊控制資料
   的保留方式見 [Netlify 快取維運](superrich1965-netlify-runbook.zh-TW.md)。
 
 正常維運入口見[文件索引](README.md)，歷史 rollout 與失敗調查見[封存索引](archive/README.md)。
 
 ## 身分與執行邊界
 
-- Workflow：`.github/workflows/exchange-rates-1965.yml`，接受手動 `workflow_dispatch` 與受 variable 控制的 `schedule`，固定 repository 與 main。
-- `schedule` 以 CLI 實際開始執行的時間為準，允許 UTC 01:00 起、16:00 前
+- Workflow：`.github/workflows/exchange-rates-1965.yml`，只接受 `workflow_dispatch`，固定 repository 與 main。
+  Netlify 使用 `scheduled=true`；一般人工操作省略此參數，預設為 `false`。
+- 自動派送以 CLI 實際開始執行的時間為準，允許 UTC 01:00 起、16:00 前
   （泰國 08:00 起、23:00 前）。超出時段時，CLI 在開啟 store 或發出來源請求前回傳
-  exit 3（`outside_schedule`），workflow 摘要會記錄略過原因。`workflow_dispatch` 仍可在任何時間執行。
+  exit 3（`outside_schedule`），workflow 明確失敗並說明沒有取價。一般人工操作仍可在任何時間執行。
 - Environment 沿用 `superrich1965-preview` 名稱；Secret `NETLIFY_AUTH_TOKEN` 與 variable `NETLIFY_SITE_ID` 使用既有專用設定。名稱不代表 PAT 權限只限 Preview 或單一 store。
-- `preview-reviewed` 綁定已審閱的 immutable Preview；`production` 必須符合 site／main／production，並以 Environment variable `EXCHANGE_RATES_1965_PRODUCTION_COMMIT` 綁定目前已核對、實際發布的 40 字元 commit。
-- 不從目前 main 自動推導正式網站 SHA。網站換版後先核對 production metadata，再更新 GitHub binding；metadata 不符便停止。
-  **每次正式部署後都必須更新此 variable**，否則下一輪以 exit 2（`target_metadata_mismatch`）失敗、不取來源；舊報價依原時間到期。
+- `preview-reviewed` 綁定已審閱的 immutable Preview；`production` 使用 `published-main` policy，
+  從固定 Netlify site 的 published deploy 核對 ready／main／production 與完整 40 字元 SHA，開啟 store 前固定本輪身分。
+- 不使用目前 main 的 HEAD 或 `GITHUB_SHA` 推測網站版本。來源請求與發布前再次核對 published deploy；
+  執行中換版便停止，不跟隨新部署。每次部署後不再人工更新 SHA variable。
+  舊 `environment-reviewed` policy 仍相容，但只有明確採用它的設定才讀取
+  `EXCHANGE_RATES_1965_PRODUCTION_COMMIT`；目前正式設定忽略該 variable。
 - 舊 Netlify collector binding 保留 disabled。Actions 仍檢查這份舊控制，若它被啟用便以
   `netlify_collector_active` 零來源略過，避免舊部署同時取價。Source guard、epoch、冷卻、lease、
   unresolved marker 與 operation ledger 延續既有資料。
@@ -32,7 +39,7 @@
 
 ## 排程啟停與網站換版
 
-以 repository variable 啟用或暫停之後的 cron 工作。
+Netlify 的 dispatcher 以 Functions production 環境變數啟停；GitHub 再以 repository variable 控制自動取價。
 
 ```bash
 gh variable set EXCHANGE_RATES_1965_SCHEDULE_ENABLED --repo ginaz5/lingorm-map --body true
@@ -43,13 +50,13 @@ gh variable set EXCHANGE_RATES_1965_SCHEDULE_ENABLED --repo ginaz5/lingorm-map -
 並檢查 lease／unresolved 狀態。
 
 網站換版後，核對 Netlify 目前已發布的 ready／main／production deploy 與完整 commit，
-更新 Environment `superrich1965-preview` 的 `EXCHANGE_RATES_1965_PRODUCTION_COMMIT`，
-再執行 production inspect。綁定以實際發布版本為準；若部署失敗或仍在建置，不以新的 main SHA 取代它。
+執行 production inspect，確認回報的 deploy ID 與 SHA 相符。部署失敗或仍在建置時，
+取價仍綁定實際已發布版本，不使用新的 main HEAD。
 
 ## 手動取價
 
 1. 核對目前正式 deploy、quote control 與 source guard。確認沒有未結案來源、有效 lease 或尚未結束的冷卻。
-2. 核對正式網站的 ready／main／production／實際 SHA，更新 GitHub Environment 的 production binding。保持既有 quote control 與 source guard 歷史，不重新 bootstrap。
+2. 核對正式網站的 ready／main／production／實際 SHA。保持既有 quote control 與 source guard 歷史，不重新 bootstrap。
 3. 執行 production inspect，確認 target、control、guard 與部署相符；inspect 不取來源或寫入報價。
 4. 若 source guard 是 paused，完成停止／冷卻／unresolved 查核後，才以管理工具明確 source-resume。
 5. 執行全店發布。每輪完成後核對摘要、逐店結果、公開 cache 與保護狀態，再決定下一輪。
@@ -97,7 +104,7 @@ rate POST、HTTP 錯誤與 challenge 不重試。詳細例外與原因見
 403／429／challenge 即停止並保留跨 target 冷卻。unknown outcome 不因 lease 過期
 自動解鎖；先 source-pause 並檢查 source-status，無法確認時保持 paused。
 不刪 guard、換 epoch、清 breaker 或換 runner 來繞過保護。
-狀態查核可用專用 shell 的既有憑證；正式 target 另須已核對的 SHA 環境變數：
+狀態查核可用專用 shell 的既有 Netlify 憑證；目前 published-main policy 不需額外 SHA 環境變數：
 
 ```bash
 npm run fx:1965:actions:control -- status --target production
@@ -117,7 +124,8 @@ source-resume／人工 reconciliation，須先查明實際來源結果與精確 
 
 ## 回滾
 
-先將排程 variable 設為 `false`，等待執行中的 run 結束並核對 source guard。
-程式回滾使用經審閱的 Git revert 與 Deploy Preview，正式發布後重新核對 production SHA 綁定。
+先將 GitHub 排程 variable 設為 `false`，並停用 Netlify dispatcher，等待執行中的 run 結束並核對 source guard。
+程式回滾使用經審閱的 Git revert 與 Deploy Preview；若退回 environment-reviewed policy，
+先核對實際正式部署並重新設定其 SHA variable，避免再次因舊值阻斷取價。
 若要恢復已退役的 Netlify collector，須另行還原並審閱完整 scheduler／worker、打包與控制流程。
 舊 binding 維持 disabled。網站回滾不會還原 Blobs 或停止已開始的來源工作。

@@ -3,11 +3,12 @@ import { access, readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 import { config as greenSchedule } from '../netlify/functions/exchange-rates-fetch.mjs';
 
-test('Netlify deploys only the orange cache and runtime APIs', async () => {
+test('Netlify deploys orange cache APIs and a dispatch-only schedule', async () => {
   const names = await readdir(new URL('../netlify/functions/', import.meta.url));
   assert.deepEqual(names.filter(name => name.startsWith('exchange-rates-1965-')).sort(), [
     'exchange-rates-1965-branch.mjs',
     'exchange-rates-1965-cache.mjs',
+    'exchange-rates-1965-dispatch.mjs',
     'exchange-rates-1965-runtime.mjs',
   ]);
   assert.equal(greenSchedule.schedule, '0,30 1-15 * * *');
