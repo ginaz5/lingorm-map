@@ -24,6 +24,10 @@ import { buildPlaceDetailContent, renderExchangeRates, renderList, sortVisibleIn
 const START = Date.parse('2026-10-17T01:00:00.000Z');
 const greenSlugs = Object.keys(GREEN_MAPPING.branches);
 const orangeSlugs = Object.keys(ORANGE_BRANCHES);
+const schedules = {
+  zh: ['每日泰國時間 08:00～22:30，每半小時排程更新', '每日泰國時間 08:07～22:37，每半小時排程更新'],
+  en: ['Updates scheduled every half hour, daily 08:00–22:30 Thailand time.', 'Updates scheduled every half hour, daily 08:07–22:37 Thailand time.'],
+};
 
 function orangeQuote(slug = orangeSlugs[0], {
   now = START, usd = 33_040_000, twd = 1_020_000,
@@ -168,11 +172,47 @@ for (const language of ['zh', 'en']) {
       assert.ok(cardPanel.includes(`>${translate('fx_source_link')}</a>`));
       assert.ok(cardPanel.includes(`<span class="fx-disclaimer">${translate('fx_disclaimer')}</span>`));
       assert.match(cardPanel, /class="fx-checked"/);
+      assert.ok(cardPanel.includes(`<div class="fx-schedule">${schedules[language][index]}</div>`));
+      assert.ok(cardPanel.indexOf('class="fx-checked"') < cardPanel.indexOf('class="fx-schedule"'));
+      assert.ok(cardPanel.indexOf('class="fx-schedule"') < cardPanel.indexOf('class="fx-disclaimer"'));
       assert.doesNotMatch(cardPanel, /fx-query|data-orange-query|Company Limited|SuperRich 1965[:：]/);
     }
     assert.equal(fetch.mock.callCount(), 1, 'rendering never requests a manual branch refresh');
   });
 }
+
+test('both brands retain their bilingual schedules when rates are missing, expired, disabled or loading', t => {
+  harness(t);
+  const previousLanguage = lang;
+  const previousStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { setItem() {} } });
+  t.after(() => {
+    setLang(previousLanguage);
+    if (previousStorage) Object.defineProperty(globalThis, 'localStorage', previousStorage);
+    else delete globalThis.localStorage;
+  });
+
+  for (const language of ['zh', 'en']) {
+    setLang(language);
+    for (const mode of ['missing', 'expired', 'disabled', 'loading']) {
+      state.exchangeRatesEnabled = mode !== 'disabled';
+      state.exchangeHasUsableSnapshot = false;
+      state.exchangeRatesLoading = mode === 'loading';
+      state.exchangeCompletedAt = new Date(START).toISOString();
+      state.exchange1965Branches = { [orangeSlugs[0]]: {
+        quote: mode === 'expired' ? orangeQuote() : null,
+        expiresAtMs: START - 1, loading: mode === 'loading',
+        reason: mode === 'disabled' ? 'disabled' : null, retryAtMs: null,
+      } };
+      for (const [index, slug] of [greenSlugs[0], orangeSlugs[0]].entries()) {
+        const html = renderExchangeRates({ id: slug, nameEn: 'Fixture branch' });
+        assert.ok(html.includes(translate('fx_unavailable')), `${language} ${mode} ${slug}`);
+        assert.ok(html.includes(`<div class="fx-schedule">${schedules[language][index]}</div>`));
+        assert.doesNotMatch(html, /class="fx-checked"/);
+      }
+    }
+  }
+});
 
 for (const unavailableState of ['missing', 'expired', 'disabled', 'loading']) {
   test(`orange ${unavailableState} state keeps the common panel without manual refresh controls`, t => {

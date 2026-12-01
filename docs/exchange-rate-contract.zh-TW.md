@@ -1,6 +1,6 @@
 # 換匯資料與公開 API 契約
 
-更新：2026-11-28。這份文件整理目前程式共用的資料邊界；部署操作見
+更新：2026-11-30。這份文件整理目前程式共用的資料邊界；部署操作見
 [綠標維運](../note/LOCAL_TESTING.md#換匯功能上線與維運手冊)、
 [橘標 Actions 維運](superrich1965-actions-runbook.zh-TW.md)、
 [橘標 Netlify 快取維運](superrich1965-netlify-runbook.zh-TW.md)。
@@ -85,12 +85,16 @@ Notion 仍是位置系統來源；匯率與營業時間不寫入位置 snapshot�
 
 ## 來源工作與驗證
 
-綠標由獨立 Netlify collector 更新快照。橘標由 GitHub Actions 逐店發布，使用受 repository
-variable 控制的 cron `7,37 1-15 * * *`，保留 `workflow_dispatch` 手動操作。
-排程以實際開始時間檢查 UTC `[01:00, 16:00)`；延遲超出時段時以 `outside_schedule` 零來源略過。
-橘標 Netlify scheduler／worker、Python 建置打包與專用控制 CLI 已退役，Netlify 保留只讀 API 與 Blobs。
-橘標沿用共同 source guard、冷卻、lease、CAS 與 operation ledger；正式部署更換後
-必須核對並更新 Actions 的 production SHA 綁定，不清除來源保護歷史。單店報價發布成功只清除連續失敗計數，
+綠標由獨立 Netlify collector 更新快照。橘標由 Netlify 定時函式以
+`7,37 1-15 * * *` 派送 main-only GitHub Actions，Python 取價及逐店發布仍在 GitHub 執行。
+派送函式使用專用 GitHub 憑證，不讀寫報價或存取來源；GitHub cron 已移除。
+自動派送與 Actions 都檢查 UTC `[01:00, 16:00)`；Actions 排隊後超出時段以
+`outside_schedule` 零來源停止，workflow 明確失敗。手動 `workflow_dispatch` 保留任何時段的維運入口。
+舊橘標 Netlify Python worker、建置打包與專用控制 CLI 維持退役。
+每輪 Actions 先驗證固定 site 實際發布的 ready／main／production 部署與完整 SHA，
+固定 deploy ID 與 SHA，來源請求及發布前再次核對；網站換版不再依賴人工更新 SHA variable。
+橘標沿用共同 source guard、冷卻、lease、CAS 與 operation ledger，不清除來源保護歷史。
+單店報價發布成功只清除連續失敗計數，
 封鎖等級與未到期封鎖時間不變。目標 breaker 的清理僅以該次來源工作前讀取的版本做一次
 CAS；遇到衝突便保留較新紀錄，不影響已發布的報價。操作及 token 逾時重試的明確例外見
 [Actions 維運手冊](superrich1965-actions-runbook.zh-TW.md)。

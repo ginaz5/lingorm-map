@@ -4,6 +4,7 @@ import { parseCSV } from '../data/csv-parser.js';
 import { doNetlifySubmit, resetFeedback } from '../services/submit.js';
 
 const LOCATIONS_API = '/api/locations';
+let locationLoadPending = false;
 
 /** @param {string} id @returns {HTMLElement} */
 function requiredElement(id) {
@@ -61,14 +62,24 @@ export async function submitIssueReport() {
 
 /** @param {() => void} rebuild @returns {Promise<void>} */
 export async function loadLocations(rebuild) {
+  if (locationLoadPending) return;
+  locationLoadPending = true;
+  state.isLoading = true;
+  state.locationLoadFailed = false;
   const bar = document.createElement('div'); bar.className = 'loading-bar'; document.body.appendChild(bar);
   try {
     const resp = await fetch(LOCATIONS_API); if (!resp.ok) throw new Error();
     const parsed = parseCSV(await resp.text());
-    if (parsed && parsed.length) {
-      state.data = parsed;
-      state.locationsLoaded = true;
-    }
-  } catch (e) { console.warn('Location snapshot load failed', e); }
-  state.isLoading = false; bar.remove(); rebuild();
+    if (!parsed?.length) throw new Error('Empty location snapshot');
+    state.data = parsed;
+    state.locationsLoaded = true;
+  } catch (e) {
+    state.locationLoadFailed = true;
+    console.warn('Location snapshot load failed', e);
+  } finally {
+    locationLoadPending = false;
+    state.isLoading = false;
+    bar.remove();
+    rebuild();
+  }
 }

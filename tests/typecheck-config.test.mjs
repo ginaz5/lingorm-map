@@ -24,6 +24,7 @@ test('configures strict JavaScript type checking', async () => {
     'netlify/functions/exchange-rates-1965-branch.mjs',
     'netlify/functions/exchange-rates-1965-cache.mjs',
     'netlify/functions/exchange-rates-1965-runtime.mjs',
+    'netlify/functions/exchange-rates-1965-dispatch.mjs',
     'scripts/exchange-rates-1965-control.mjs',
     'scripts/exchange-rates-1965-actions.mjs',
     'scripts/exchange-rates-1965-actions-control.mjs',

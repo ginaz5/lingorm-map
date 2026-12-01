@@ -8,6 +8,7 @@ import {
   isExchangeSortAvailable,
   isExchangeLocation,
   isSupportedLocation,
+  syncExchangeControls,
 } from '../features/exchange-rates.js';
 import { DENOMS } from '../data/exchange-rates.js';
 import { getBranchQueryState, getExchangeRateCell1965 } from '../features/exchange-rates-1965-branch.js';
@@ -22,6 +23,7 @@ import { focusWhenReady } from '../map/viewport.js';
 import { showSelectedMarker } from '../map/map.js';
 import { renderActiveFilters } from '../features/filter-sheet.js';
 import { renderFilterChips } from '../features/filter-chips.js';
+import { locationCategoryLabel } from '../data/location-categories.js';
 
 // ISO commit time of data/locations.csv, injected by Vite (see vite.config.js).
 // Guarded so non-Vite contexts (Node tests) don't throw a ReferenceError.
@@ -147,10 +149,26 @@ export function formatExchangeCheckedAt(iso) {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Bangkok',
     month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   }).formatToParts(date).map(part => [part.type, part.value]));
   const datePart = lang === 'zh' ? `${parts.month}/${parts.day}` : `${parts.day}/${parts.month}`;
   return `${datePart} ${parts.hour}:${parts.minute}`;
+}
+
+/** Explain only known availability state; the clock describes the schedule,
+ * not the cause of a missing quote or a promised next successful update.
+ * @param {boolean|null} enabled @param {boolean} expired @param {boolean} orange
+ */
+function unavailableExchangeMessage(enabled, expired, orange) {
+  if (enabled === false) return t('fx_status_disabled');
+  if (expired) return t('fx_status_expired');
+  const minuteOfDay = ((Math.floor(Date.now() / 60_000) + 7 * 60) % (24 * 60) + 24 * 60) % (24 * 60);
+  const offset = orange ? 7 : 0;
+  if (minuteOfDay < 8 * 60 + offset || minuteOfDay > 22 * 60 + 30 + offset) {
+    return t('fx_status_outside_schedule');
+  }
+  return t('fx_status_missing');
 }
 
 /** @param {string} sort @returns {'green'|'orange'|null} */
@@ -186,7 +204,7 @@ export function renderExchangeRates(row) {
   const orange = brand === 'orange';
   const queried = orange ? getBranchQueryState(row.id) : undefined;
   const brandState = orange ? {
-    enabled: !!queried?.quote, completedAt: queried?.quote?.completedAt ?? null,
+    enabled: queried?.quote ? true : state.exchange1965Enabled, completedAt: queried?.quote?.completedAt ?? null,
     ratesLoading: queried?.loading ?? false, hasUsableSnapshot: !!queried?.quote,
   } : {
     enabled: state.exchangeRatesEnabled,
@@ -200,9 +218,11 @@ export function renderExchangeRates(row) {
   const activeSort = brandState.enabled === true && brandForSort(state.exchangeSort) === brand
     ? state.exchangeSort : null;
   const best = activeSort ? bestVisibleRate(activeSort, brand) : null;
+  let hasValidRate = false;
   const rows = denoms.map(denom => {
     const cell = brandState.hasUsableSnapshot ? exchangeRateCell(row.id, denom, brand) : null;
     const valid = Number.isSafeInteger(cell?.rateScaledE6) && Number.isInteger(cell?.displayDecimals);
+    hasValidRate ||= valid;
     const value = valid
       ? (cell.rateScaledE6 / 1_000_000).toFixed(cell.displayDecimals)
       : t('fx_unavailable');
@@ -217,16 +237,22 @@ export function renderExchangeRates(row) {
   }).join('');
   const loading = brandState.ratesLoading && !brandState.hasUsableSnapshot
     ? `<div class="fx-loading">${t('fx_loading')}</div>` : '';
+  const unavailable = !hasValidRate && !loading
+    ? `<p class="fx-status">${unavailableExchangeMessage(brandState.enabled,
+      orange ? queried?.reason === 'expired' : state.exchangeRatesExpired, orange)}</p>` : '';
   return `<section class="fx-panel${orange ? ' is-exchange-orange' : ''}" aria-label="${t('fx_panel_label')}">
     <div class="fx-brand">${t(orange ? 'fx_brand_orange' : 'fx_brand_green')}</div>
     ${loading}
     <div class="fx-rates${loading ? ' is-loading' : ''}">${rows}</div>
-    <div class="fx-meta">
+    ${unavailable}
+    <div class="fx-update-info">
       ${checked && brandState.hasUsableSnapshot ? `<time class="fx-checked" datetime="${escapeAttribute(brandState.completedAt || '')}">${t('fx_checked', checked)}</time>` : ''}
+      <div class="fx-schedule">${t(orange ? 'fx_schedule_1965' : 'fx_schedule')}</div>
+    </div>
+    <div class="fx-meta">
       <span class="fx-disclaimer">${t('fx_disclaimer')}</span>
       <a href="${OFFICIAL_EXCHANGE_URLS[brand]}" target="_blank" rel="noopener" aria-label="${t(orange ? 'fx_source_note_1965' : 'fx_source_note')}" onclick="event.stopPropagation()">${t('fx_source_link')}</a>
     </div>
-    <div class="fx-branch-hint">${t('fx_branch_hint', escapeAttribute(row.nameEn))}</div>
   </section>`;
 }
 
@@ -276,7 +302,7 @@ function renderLocationActions(i, row, source) {
     <button class="fav-btn${state.favorites.has(row.id) ? ' fav-active' : ''}"
       data-fav-id="${row.id}"
       aria-pressed="${state.favorites.has(row.id)}"
-      aria-label="${state.favorites.has(row.id) ? '移除最愛' : '加入最愛'}"
+      aria-label="${t(state.favorites.has(row.id) ? 'favorite_remove' : 'favorite_add')}"
       onclick="toggleFavorite('${row.id}', event, '${source}')">
       ${heartSVG(state.favorites.has(row.id))}
     </button>
@@ -396,6 +422,14 @@ export function renderList() {
     setListContent(list, `<div class="empty"><div class="loading-spinner"></div>${t('sheet_loading')}</div>`);
     return;
   }
+  if (state.locationLoadFailed && !state.locationsLoaded) {
+    setListContent(list, `<div class="empty" role="status">
+      <div class="empty-title">${t('locations_load_failed')}</div>
+      <p class="empty-hint">${t('locations_load_hint')}</p>
+      <button type="button" id="locations-retry" class="empty-action" data-empty-action="retry-load">${t('locations_retry')}</button>
+    </div>`);
+    return;
+  }
   if (!state.visIdx.length) {
     const noFavorites = state.favFilterOn && state.favorites.size === 0;
     const hasNarrowingFilters = !!(
@@ -496,8 +530,7 @@ export function matchesLocationFilters(row, query, category, type) {
     row.notesEn,
     row.notesZh,
   ].some(value => normalizeSearchText(value).includes(normalizedQuery));
-  const categoryValue = lang === 'zh' ? row.catZh : row.catEn;
-  const categoryHit = !category || categoryValue === category;
+  const categoryHit = !category || row.catEn === category;
   const typeHit = !type || row.type === type;
   const destinationHit =
     state.selectedDestinations.size === 0 ||
@@ -517,13 +550,15 @@ export function applyFilters() {
   if (isExchangeSortAvailable(state.exchangeSort)) {
     state.visIdx = sortVisibleIndexes(state.visIdx, state.exchangeSort);
   }
+  syncExchangeControls();
   renderList();
   const publicTotal = state.data.filter(isPublicLocation).length;
-  requiredElement('result-info').textContent = state.isLoading ? '' : t('count', state.visIdx.length, publicTotal);
+  const unavailable = state.isLoading || (state.locationLoadFailed && !state.locationsLoaded);
+  requiredElement('result-info').textContent = unavailable ? '' : t('count', state.visIdx.length, publicTotal);
   const updatedEl = document.getElementById('last-updated');
   if (updatedEl) {
     const updated = formatUpdated(DATA_UPDATED_ISO);
-    updatedEl.textContent = state.isLoading || !updated ? '' : t('updated', updated);
+    updatedEl.textContent = unavailable || !updated ? '' : t('updated', updated);
   }
   renderActiveFilters();
   renderFilterChips();
@@ -563,7 +598,7 @@ export function buildCatFilter() {
   state.data
     .filter(isPublicLocation)
     .forEach(row => {
-      const category = lang === 'zh' ? row.catZh : row.catEn;
+      const category = row.catEn;
       if (category) categoryCounts.set(category, (categoryCounts.get(category) ?? 0) + 1);
     });
   const catFilter = /** @type {HTMLSelectElement|null} */ (document.getElementById('cat-filter'));
@@ -571,8 +606,8 @@ export function buildCatFilter() {
   rebuildSelect(
     catFilter,
     `<option value="">${t('all_cat')}</option>` +
-    [...categoryCounts.keys()].sort().map(category =>
-      `<option value="${category}">${t('filter_option_count', category, categoryCounts.get(category) ?? 0)}</option>`
+    [...categoryCounts.keys()].sort((a, b) => locationCategoryLabel(a, lang).localeCompare(locationCategoryLabel(b, lang))).map(category =>
+      `<option value="${category}">${t('filter_option_count', locationCategoryLabel(category, lang), categoryCounts.get(category) ?? 0)}</option>`
     ).join('')
   );
 }

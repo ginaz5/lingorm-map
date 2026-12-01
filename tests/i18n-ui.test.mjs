@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 import { T } from '../src/core/i18n.js';
+import { locationCategoryLabel } from '../src/data/location-categories.js';
 
 async function loadUiHelpers(deps) {
   const src = await readFile(new URL('../src/ui/render.js', import.meta.url), 'utf8');
@@ -21,6 +22,7 @@ async function loadUiHelpers(deps) {
     'lang',
     'isPublicLocation',
     'isExchangeLocation',
+    'locationCategoryLabel',
     `${code}; return { rebuildSelect, updateLangUI, buildCatFilter };`,
   )(
     deps.document,
@@ -29,6 +31,7 @@ async function loadUiHelpers(deps) {
     deps.lang,
     deps.isPublicLocation ?? ((row) => row.status === 'Published'),
     deps.isExchangeLocation ?? (() => false),
+    locationCategoryLabel,
   );
 }
 
@@ -90,7 +93,7 @@ test('search placeholders explain that names and notes are searchable', () => {
 
 test('type filter label is available in both supported languages', () => {
   assert.equal(T.zh.label_filter, '標籤');
-  assert.equal(T.en.label_filter, 'label');
+  assert.equal(T.en.label_filter, 'Labels');
 });
 
 test('currency exchange category has bilingual labels', () => {
@@ -123,10 +126,8 @@ test('currency exchange rate panel notices are bilingual', () => {
   assert.equal(T.zh.fx_rate_value('USD', '32.83'), '1 USD = 32.83 THB');
   assert.equal(T.zh.fx_disclaimer, '非即時匯率，以櫃檯為準');
   assert.equal(T.en.fx_disclaimer, 'Not real-time. Counter rates apply.');
-  assert.equal(T.zh.fx_checked('9/9 18:30'), '更新 9/9 18:30');
-  assert.equal(T.en.fx_checked('09/09 10:30'), 'Updated 09/09 10:30');
-  assert.equal(T.zh.fx_branch_hint('Airport'), '官網分店 · Airport');
-  assert.equal(T.en.fx_branch_hint('Airport'), 'Official branch · Airport');
+  assert.equal(T.zh.fx_checked('9/9 18:30'), '更新 9/9 18:30（泰國時間）');
+  assert.equal(T.en.fx_checked('09/09 10:30'), 'Updated 09/09 10:30 (Thailand time)');
 });
 
 test('exchange-rate sort menu exposes both brands without a separate toggle', async () => {
@@ -182,7 +183,7 @@ test('unrestricted filters show their category and label prompts', () => {
   assert.equal(T.zh.all_cat, '所有類別');
   assert.equal(T.en.all_cat, 'All categories');
   assert.equal(T.zh.all_labels, '所有標籤');
-  assert.equal(T.en.all_labels, 'All label');
+  assert.equal(T.en.all_labels, 'All labels');
 });
 
 test('label guide explains every label in both supported languages', () => {

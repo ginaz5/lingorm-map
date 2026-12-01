@@ -4,6 +4,9 @@ import { state } from '../src/core/state.js';
 import { applyFiltersAndSyncMap, showListFromTop } from '../src/app/app-coordinator.js';
 import { initBottomSheet, getSheetSnap, setSheetSnap } from '../src/ui/bottom-sheet.js';
 import { element, makeMapFirstDom } from './helpers/map-first-dom.mjs';
+import { initSidePanel, setPanelCollapsed, isPanelCollapsed } from '../src/ui/side-panel.js';
+import GREEN from '../data/superrich-branches.json' with { type: 'json' };
+import ORANGE from '../data/superrich1965-branches.json' with { type: 'json' };
 
 const original = { ...state };
 afterEach(() => {
@@ -11,8 +14,8 @@ afterEach(() => {
   delete globalThis.document;
   delete globalThis.window;
 });
-function setup() {
-  const dom = makeMapFirstDom();
+function setup(width = 390) {
+  const dom = makeMapFirstDom({ width });
   Object.assign(dom.elements, {
     search: element({ value: '' }),
     'cat-filter': element({ value: '' }),
@@ -34,7 +37,60 @@ function setup() {
   dom.elements.panel.dataset.view = 'place';
   dom.elements['place-detail-body'].scrollTop = 135;
   initBottomSheet({ documentRoot: dom.documentRoot });
+  initSidePanel({ documentRoot: dom.documentRoot });
+  setPanelCollapsed(false);
   return dom;
+}
+
+function addExchangeQuotes() {
+  const green = Object.keys(GREEN.branches)[0];
+  const orange = Object.keys(ORANGE.branches)[0];
+  state.data.push(...[green, orange].map(id => ({ ...state.data[0], id, catEn: '', catZh: '', type: 'Currency Exchange' })));
+  state.exchangeRatesEnabled = true;
+  state.exchangeHasUsableSnapshot = true;
+  const rate = { rateScaledE6: 33_000_000, displayDecimals: 2 };
+  state.exchangeRatesBySlug = { [green]: { rates: { USD_100: rate, USD_50: rate, TWD: rate } } };
+  state.exchange1965Branches = { [orange]: { quote: { branch: { rates: { USD_1965: rate, TWD_1965: rate } } },
+    expiresAtMs: Date.now() + 60_000, loading: false, reason: null, retryAtMs: null } };
+}
+
+for (const width of [390, 1280]) {
+  for (const sort of ['USD_100', 'USD_50', 'TWD', 'USD_1965', 'TWD_1965', 'default']) {
+    test(`${width}px explicit ${sort} sorting reveals results at the top`, () => {
+      const dom = setup(width);
+      addExchangeQuotes();
+      state.exchangeSort = sort;
+      dom.elements['loc-list'].scrollTop = 480;
+      setSheetSnap('peek');
+      if (width > 700) setPanelCollapsed(true);
+      applyFiltersAndSyncMap({ exchangeSortChanged: true });
+      assert.equal(state.activeIdx, -1);
+      assert.equal(dom.elements['place-detail'].hidden, true);
+      assert.equal(dom.elements['panel-results'].hidden, false);
+      assert.equal(dom.elements['loc-list'].scrollTop, 0);
+      if (width <= 700) assert.equal(getSheetSnap(), 'half');
+      else assert.equal(isPanelCollapsed(), false);
+      assert.equal(state.visIdx[0], sort === 'default' ? 0 : sort.endsWith('_1965') ? 2 : 1);
+    });
+  }
+
+  for (const sort of ['USD_100', 'USD_1965']) {
+    test(`${width}px ${sort} background refresh preserves place, scroll and panel state`, () => {
+      const dom = setup(width);
+      addExchangeQuotes();
+      state.exchangeSort = sort;
+      dom.elements['loc-list'].scrollTop = 480;
+      setSheetSnap('peek');
+      if (width > 700) setPanelCollapsed(true);
+      applyFiltersAndSyncMap();
+      assert.equal(state.activeIdx, 0);
+      assert.equal(dom.elements['place-detail'].hidden, false);
+      assert.equal(dom.elements['loc-list'].scrollTop, 480);
+      assert.equal(dom.elements['place-detail-body'].scrollTop, 135);
+      if (width <= 700) assert.equal(getSheetSnap(), 'peek');
+      else assert.equal(isPanelCollapsed(), true);
+    });
+  }
 }
 
 test('a user filter excludes and clears an open place without stealing focus', () => {

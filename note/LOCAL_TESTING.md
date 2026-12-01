@@ -150,8 +150,8 @@ http://localhost:8888
 - 卡片名稱、類別、說明正常顯示，且不顯示審核狀態
 - 沒有空白卡片
 - 地圖填滿整個視窗；搜尋列與篩選 chip 浮在上方；Google／HERE 的 logo 與條款連結在預設狀態可見（手機開啟時 sheet 在 peek；桌機面板展開或收合時）
-- 語言切換正常
-- 篩選順序為「類別／標籤／目的地」；預設選項為「所有標籤／All label」，中文標籤顯示 LingOrm、JKR 推薦、JKR 應援、留友看，英文維持正式 Type 值
+- 語言切換正常；選取「餐廳」後切 English 再切回中文，類別值持續為 `Restaurant`，搜尋、標籤、目的地、僅看收藏及結果集合不變；快捷與已套用條件 chip 只翻譯顯示文字，仍可正確取消。
+- 篩選順序為「類別／標籤／目的地」；預設選項為「所有標籤／All labels」，中文標籤顯示 LingOrm、JKR 推薦、JKR 應援、留友看，英文維持正式 Type 值
 - 標籤旁的資訊按鈕可透過桌機 hover／focus 或點擊開啟分類說明，並能以點擊外部、再次點擊或 Escape 關閉；手機點擊可正常操作
 - 標籤可與搜尋、類別、目的地及收藏條件正確交集篩選
 - 點 marker 或卡片會在面板開啟地點詳細資訊（不再出現 InfoWindow／InfoBubble），同時顯示類別與 Type badge；「返回清單」或 Escape 回到原本的清單位置。Google Maps 與 HERE 都要確認
@@ -172,8 +172,11 @@ http://localhost:8888
 - 零結果：「清除搜尋與篩選」保留收藏及僅看收藏設定；「瀏覽所有地點」另外取消僅看收藏，但不刪收藏。未收藏時顯示收藏引導。
 - 鍵盤：收合桌機面板後 Tab 不進隱藏內容，展開鍵仍可用；手機 Tab 進清單內容會展開；進入地點聚焦標題，返回回到原卡片或清單，且不捲動整個頁面。
 - 背景更新：在列表／地點中聚焦收藏或導航，再讓模擬匯率刷新；焦點、捲動與面板高度保持，使用者改篩選／排序才切換畫面。
+- 匯率排序：在手機地點頁／peek，以及桌機收合面板中，手動選綠標或橘標的 USD／TWD、或切回一般排序，皆返回清單頂端並顯示面板；背景報價更新不觸發這些畫面切換。
 - 返回與收藏：清單→地點 A→地點 B，修改收藏後上一頁／下一頁／重新整理，收藏不會還原成舊值；「返回清單」保留原清單位置，首頁重設不產生導覽迴圈。分享地點不符合既有篩選時會提示，返回清單保留條件。
-- 分享載入失敗：帶 `?place=<slug>` 開啟時，模擬 `/api/locations` 失敗；網址保留地點，恢復 API 後重新整理仍可開啟。只有成功載入快照後，才判斷連結是否為無效／未發布地點。
+- 分享載入失敗：帶 `?place=<slug>` 開啟時，模擬 `/api/locations` 失敗；顯示獨立載入錯誤與「重新載入」，手機展開至 half。重試保留網址、搜尋、篩選與收藏；成功後仍可開啟分享地點。只有成功載入快照後，才判斷連結是否為無效／未發布地點。
+- 手機清單收藏／導航／Maps 按鈕可點範圍至少 44×44px；英文模式的收藏無障礙名稱也切換成英文。頁面允許使用者自行縮放。
+- 快捷篩選列溢出時顯示「更多」箭頭，點擊向右捲動；到達尾端或不再溢出時隱藏，縮放與語言切換後重新判斷。鍵盤操作箭頭到尾端時，焦點移至最後一個 chip；沒有動態 chip 時回到目的地或篩選按鈕，不掉回頁面。
 - 地圖 fallback：開啟東京等曼谷以外地點後，觸發 Google 授權／quota fallback；HERE 應保留該地點與縮放。腳本載入期間改選或取消地點，以最新操作為準。HERE 桌機於 740px／1000px 收合面板後選 marker，面板展開後圖釘仍在可見地圖中央。
 - 安裝：Android Chrome「安裝應用程式」與 iOS Safari「加入主畫面」後以全螢幕開啟；已安裝開啟時選單不顯示「加到主畫面」；DevTools → Application → Manifest 無錯誤
 - 問題回報可開啟、驗證必填欄位並完成本機 mock 送出
@@ -344,8 +347,8 @@ Deploy Preview 與 branch deploy **不會自動排程**，只能手動觸發；�
 - 免責文字、官網連結、Google Maps 營業時間連結：正常顯示，不受影響。
 - 類別／標籤、搜尋、目的地、收藏依交集篩選換匯點；換匯點的類別為空，
   可透過「換匯」標籤選取。
-- 最佳匯率排序：沒有可用報價時隱藏排序控制，三個排序選項變成 disabled，
-  並自動退回一般排序；有部分報價時，只停用缺少報價的幣別選項。
+- 最佳匯率排序：選取換匯標籤或清單包含換匯分店時，沒有可用報價仍保留停用的排序控制，
+  提示目前無有效報價並自動退回一般排序；有部分報價時，只停用缺少報價的幣別選項。
 - 訪客端每 60 秒仍會照常向 `/api/exchange-rates` 確認一次；沒有因為故
   障就停止確認或需要重新整理頁面才能恢復。
 
@@ -398,13 +401,14 @@ http://localhost:8888/api/config
 ## 橘標整合與維運
 
 橘標 38 家位置已發布，正式報價由 GitHub Actions 使用 Python 傳輸逐店發布至 Netlify Blobs。
-Cron `7,37 1-15 * * *` 排定泰國 08:07～22:37，每半小時一輪，並保留手動 workflow。
-排程實際開始時間須在 UTC 01:00 起、16:00 前；延遲超出時段以 `outside_schedule` 零來源略過。
-GitHub cron 可能延遲或漏跑，公開報價依原有效期到期。Netlify 保留只讀 API 與 Blobs，
-橘標 scheduler／worker、Python 建置打包與專用控制 CLI 已退役。
+Netlify 的 dispatch-only 定時函式以 `7,37 1-15 * * *` 派工，泰國 08:07～22:37 每半小時一輪；
+GitHub cron 已移除，手動 workflow 保留。自動派工與實際取價都須在 UTC 01:00 起、16:00 前，
+GitHub runner 延遲超出時段以 `outside_schedule` 零來源停止並讓 workflow 明確失敗。
+正式 target 每輪核對實際發布部署並固定 deploy ID／SHA，不再人工更新 SHA variable。
+公開報價依原有效期到期；舊橘標 Python collector／worker、建置打包與專用控制 CLI 維持退役。
 
-- [Actions 排程與維運](../docs/superrich1965-actions-runbook.zh-TW.md)：排程啟停、正式 SHA 綁定、手動取價及故障處理。
-- [Netlify 快取維運](../docs/superrich1965-netlify-runbook.zh-TW.md)：公開 API、Blobs、部署核對與舊 collector 退役。
+- [Actions 排程與維運](../docs/superrich1965-actions-runbook.zh-TW.md)：自動派工啟停、部署核對、手動取價及故障處理。
+- [Netlify 快取維運](../docs/superrich1965-netlify-runbook.zh-TW.md)：專用派工憑證、公開 API、Blobs 與部署驗收。
 - [匯率資料契約](../docs/exchange-rate-contract.zh-TW.md)：指定面額、只讀 API、控制版本、到期與排序。
 - [歷史文件](../docs/archive/README.md)：已退役的 browser transport、舊環境開關、bootstrap 與實驗驗收。
 
@@ -439,7 +443,9 @@ netlify functions:build --src netlify/functions --functions /private/tmp/lingorm
 ```
 
 本機測試與打包不代替部署驗收；正式驗收須核對 Actions 的實際 run、
-operation ledger、38 店有效 quote 與 production SHA 綁定，細節見 Actions 維運手冊。
+operation ledger、38 店有效 quote 與該輪固定的 production deploy／SHA，細節見 Actions 維運手冊。
+Dispatcher 的本機／Preview 驗證只確認零派工；使用 mock 測試固定 POST、錯誤處理與時段。
+正式定時派工須在合併發布並完成專用 token 設定後，再以實際 Netlify log／Actions run 驗收。
 有 snapshot 或 mapping 變更時，另跑位置、收藏相容性與兩品牌 mapping validators。
 
 ### 綠標／橘標 UI 本機驗收
@@ -448,7 +454,9 @@ operation ledger、38 店有效 quote 與 production SHA 綁定，細節見 Acti
 確認兩品牌使用相同資訊順序與精簡底部資訊；預設 USD 同價時，兩品牌都顯示 USD 50/100 與 TWD 兩列。
 橘標品牌名為 SuperRich 1965（橘標），面額不再重複品牌前綴。
 卡片與地點詳細資訊均不顯示刷新按鈕、重試時間或重複的排序提示。
-排序選單旁僅有一份有效報價範圍提示，所有報價不可用時一起隱藏。
+排序選單旁僅有一份有效報價範圍提示；換匯情境下所有報價不可用時，保留停用的選單並顯示原因。
+匯率更新時間固定以泰國時間顯示並標示時區；依品牌顯示每日排程時段。缺價區分已知停用、
+過期與尚無有效報價；未掌握具體原因時，不把排程時間推測成來源故障原因，也不承諾下一輪一定更新成功。
 
 - `lang=en` 測英文，`theme=dark` 測深色模式。
 - `usd=split` 測綠標異價；`usd=missing50`、`usd=missing100` 測單一面額缺價。三種情況皆恢復綠標 USD 100／USD 50 分開顯示與排序；缺價幣別停用。預設同價時選單只保留綠標 USD 50/100，`sort=USD_50` 應轉到合併選項，排名不變。
@@ -458,6 +466,6 @@ operation ledger、38 店有效 quote 與 production SHA 綁定，細節見 Acti
 fixture 使用模擬報價與本機地點資料，不連來源或正式 Blobs；不修改 CSV。
 
 用模擬時鐘檢查背景、離線及 API 請求跨到期後撤價；Google／HERE 與列表均應一致。
-橘標 branch／cache API 只讀逐店報價，runtime API 只讀部署身分。來源工作由受 production SHA
-綁定與 source guard 保護的 Actions 執行。本機保留 quote control 與 source guard 管理工具，
+橘標 branch／cache API 只讀逐店報價，runtime API 只讀部署身分。來源工作由受已核對正式部署
+與 source guard 保護的 Actions 執行；Netlify timer 只派送工作。本機保留 quote control 與 source guard 管理工具，
 Netlify collector 專用 CLI 與舊完整快照取價 CLI 已退役。既有 Blobs 控制與來源保護歷史保留。

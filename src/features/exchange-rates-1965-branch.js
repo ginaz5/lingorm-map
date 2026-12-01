@@ -31,6 +31,7 @@ function observeControl(payload) {
   const observedAtMs = Date.parse(payload.checkedAt);
   if (observedAtMs < state.exchange1965BranchObservedAtMs && payload.controlVersion !== state.exchange1965BranchControlVersion) return false;
   state.exchange1965BranchObservedAtMs = Math.max(state.exchange1965BranchObservedAtMs, observedAtMs);
+  state.exchange1965Enabled = payload.enabled;
   if (payload.enabled === false || (payload.controlVersion && payload.controlVersion !== state.exchange1965BranchControlVersion)) {
     for (const entry of Object.values(state.exchange1965Branches)) { entry.quote = null; entry.expiresAtMs = null; }
     state.exchange1965BranchControlVersion = payload.controlVersion;
@@ -44,7 +45,9 @@ export function getBranchQueryState(slug) {
   if (!entry) return undefined;
   // Render paths independently guard time, including a suspended tab that has
   // not processed its expiry callback yet.
-  return { ...entry, quote: entry.expiresAtMs !== null && entry.expiresAtMs > Date.now() ? entry.quote : null };
+  const expired = entry.expiresAtMs !== null && entry.expiresAtMs <= Date.now();
+  return { ...entry, quote: !expired && entry.expiresAtMs !== null ? entry.quote : null,
+    reason: expired && entry.quote ? 'expired' : entry.reason };
 }
 
 /** @param {string} slug @param {'USD_1965'|'TWD_1965'} denom */
@@ -59,6 +62,7 @@ export function expireBranchQueries() {
   let changed = false;
   for (const entry of Object.values(state.exchange1965Branches)) {
     if (entry.expiresAtMs !== null && entry.expiresAtMs <= now) {
+      if (entry.quote) entry.reason = 'expired';
       entry.quote = null;
       entry.expiresAtMs = null;
       changed = true;

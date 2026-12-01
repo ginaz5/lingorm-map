@@ -30,12 +30,17 @@ USD／TWD 指定面額買入價、橘色 marker／群聚，以及地點資訊面
 兩品牌 TWD 各自保留指定面額。頁面自動只讀快取，不會向官網取價；
 卡片不提供單店刷新按鈕。有效期與綠標相同，排序選單旁統一說明只比較所選品牌
 已有有效報價的分店。38 家橘標位置由 Notion 管理；報價由 GitHub Actions
-（Python 傳輸，寫入 Netlify Blobs）的 cron `7,37 1-15 * * *` 排程更新，
-排定時間為泰國 08:07～22:37，每半小時一輪。GitHub cron 可能延遲或漏跑，報價依原有效期到期。
-2026-11-28 起採用 GitHub cron，並保留 `workflow_dispatch` 手動維運。
-Netlify 保留橘標只讀 API 與 Blobs；橘標 scheduler／worker、Python 建置與專用控制 CLI 已退役。
+（Python 傳輸，寫入 Netlify Blobs）更新。Netlify 的輕量定時函式以
+`7,37 1-15 * * *` 派送 GitHub workflow，泰國 08:07～22:37 每半小時一輪；
+不再依賴 GitHub cron。GitHub runner 仍可能排隊或取價失敗，報價依原有效期到期。
+`workflow_dispatch` 保留手動維運。
+匯率更新時間固定標示泰國時間；缺價時顯示已知狀態與每日排程時段。換匯情境中無有效報價時，
+排序選單保留並說明暫時不可用。地點載入失敗提供保留搜尋與篩選的重試入口；
+快捷篩選列提供更多選項箭頭，清單操作按鈕至少 44×44px，並允許頁面縮放。
+Netlify 提供派送、橘標只讀 API 與 Blobs；舊 Python collector／worker、建置與專用控制 CLI 已退役。
 2026-10-24 的 Netlify 正式驗收保留在[歷史上線紀錄](docs/superrich1965-netlify-pr18-release-2026-10-24.zh-TW.md)。
-網站換版後須更新 GitHub Environment 的 `EXCHANGE_RATES_1965_PRODUCTION_COMMIT`。
+每輪取價先驗證實際發布的 ready／main／production 部署，固定該輪 deploy 與 SHA；
+網站換版不再需要人工更新 GitHub SHA variable，執行中換版則停止來源工作與發布。
 橘標目前只使用逐店快取；舊完整快照 API、輪詢與本機取價 CLI 已退役。綠標仍使用完整快照。
 
 維護入口：[文件索引](docs/README.md)、[匯率資料契約](docs/exchange-rate-contract.zh-TW.md)、
@@ -50,10 +55,12 @@ The app is a static site with Netlify Functions for map configuration, the locat
 snapshot, and cached exchange rates. Browser state holds filters and displayed
 quotes; Netlify Blobs persist rate controls and quotes. SuperRich Thailand uses its
 Netlify collector. SuperRich 1965 is collected by a main-only GitHub Actions workflow
-(Python transport, writes Netlify Blobs), scheduled by the variable-gated cron
-`7,37 1-15 * * *`, with `workflow_dispatch` for manual operations. GitHub may delay
-or miss cron runs. Netlify hosts the orange cache APIs and persistent Blobs;
-the orange scheduled dispatcher, background collector and Python build packaging are retired.
+(Python transport, writes Netlify Blobs), dispatched by a Netlify Scheduled Function
+at `7,37 1-15 * * *`, with `workflow_dispatch` for manual operations. The dispatcher
+uses a dedicated repository-scoped GitHub credential and never contacts the rate source.
+Each run pins the verified published main/production deploy and stops if it changes.
+Netlify also hosts the orange cache APIs and persistent Blobs; the old Python
+background collector and Python build packaging remain retired.
 Public orange-rate APIs only read cached data; they never dispatch source work.
 The [documentation index](docs/README.md) separates current operations from archived rollout records.
 

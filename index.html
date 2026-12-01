@@ -2,7 +2,7 @@
 <html lang="zh-TW">
 <head>
 <meta charset="UTF-8"/>
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
 <meta name="mobile-web-app-capable" content="yes"/>
 <meta name="apple-mobile-web-app-capable" content="yes"/>
 <meta name="apple-mobile-web-app-title" content="LingOrm Map"/>
@@ -79,10 +79,11 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         data-i18n-aria="search_clear" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
       </button>
-      <button class="search-bar-btn fav-filter-btn" id="fav-filter-btn" aria-pressed="false" aria-label="我的最愛">
+      <button class="search-bar-btn fav-filter-btn" id="fav-filter-btn" aria-pressed="false" data-i18n-aria="favorites_filter" aria-label="我的最愛">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
       </button>
     </div>
+    <div class="chip-scroll-wrap">
     <div class="chip-row" id="chip-row">
       <button class="chip filter-open-btn" id="filter-open-btn" type="button"
         aria-haspopup="dialog" aria-controls="filter-sheet" aria-expanded="false">
@@ -97,6 +98,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       </button>
       <!-- Collection and category chips, rendered by src/features/filter-chips.js -->
       <div class="chip-list" id="filter-chips" role="group" data-i18n-aria="quick_filters"></div>
+    </div>
+    <button type="button" class="chip-more-btn" id="chip-more-btn" data-i18n-aria="quick_filters_more" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+    </button>
     </div>
   </div>
 

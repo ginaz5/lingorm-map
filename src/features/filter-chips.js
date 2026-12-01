@@ -11,6 +11,7 @@ import { lang, t } from '../core/i18n.js';
 import { state } from '../core/state.js';
 import { LOCATION_TYPES, locationTypeLabel } from '../data/location-types.js';
 import { isPublicLocation } from '../ui/render.js';
+import { locationCategoryLabel } from '../data/location-categories.js';
 
 /** @typedef {import('../data/csv-parser.js').LocationRow} LocationRow */
 /** @typedef {'type'|'category'} ChipFilter */
@@ -42,7 +43,7 @@ export function listFilterChips(rows, language, selected) {
   /** @type {Map<string, number>} */
   const types = new Map();
   for (const row of rows) {
-    const category = language === 'zh' ? row.catZh : row.catEn;
+    const category = row.catEn;
     if (category) {
       const entry = categories.get(category) ?? { count: 0, icons: new Map() };
       entry.count += 1;
@@ -55,14 +56,14 @@ export function listFilterChips(rows, language, selected) {
   /** @type {FilterChip[]} */
   const categoryChips = [...categories.entries()]
     .sort(([leftLabel, left], [rightLabel, right]) =>
-      right.count - left.count || leftLabel.localeCompare(rightLabel))
-    .map(([label, entry]) => ({
+      right.count - left.count || locationCategoryLabel(leftLabel, language).localeCompare(locationCategoryLabel(rightLabel, language)))
+    .map(([value, entry]) => ({
       filter: /** @type {const} */ ('category'),
-      value: label,
-      label,
+      value,
+      label: locationCategoryLabel(value, language),
       icon: [...entry.icons.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '',
       count: entry.count,
-      selected: selected.category === label,
+      selected: selected.category === value,
     }));
   const categoryLabels = new Set(categoryChips.map(chip => chip.label.toLowerCase()));
 
@@ -110,6 +111,22 @@ function createChipButton(documentRoot, chip) {
 
 let lastSignature = '';
 
+/** @param {Document} [documentRoot] */
+export function syncChipOverflow(documentRoot = document) {
+  const row = documentRoot.getElementById('chip-row');
+  const more = documentRoot.getElementById('chip-more-btn');
+  if (row && more) {
+    // Hiding the focused control can synchronously return focus to the body.
+    const moreWasFocused = documentRoot.activeElement === more;
+    more.hidden = row.scrollWidth - row.clientWidth - row.scrollLeft <= 2;
+    if (more.hidden && moreWasFocused) {
+      const target = /** @type {HTMLElement|null} */ (row.querySelector('.chip-list .chip:last-child'))
+        ?? documentRoot.getElementById('dest-chip') ?? documentRoot.getElementById('filter-open-btn');
+      target?.focus({ preventScroll: true });
+    }
+  }
+}
+
 /**
  * Sync the chip row (and the destination chip label) with the selects and
  * loaded data. Cheap to call on every filter pass: it skips unchanged rows.
@@ -135,7 +152,10 @@ export function renderFilterChips(documentRoot = document) {
     type: type.value || '',
   });
   const signature = JSON.stringify(chips);
-  if (signature === lastSignature && container.childElementCount > 0) return;
+  if (signature === lastSignature && container.childElementCount > 0) {
+    syncChipOverflow(documentRoot);
+    return;
+  }
   lastSignature = signature;
 
   // Keep keyboard focus on the same chip across the re-render.
@@ -154,6 +174,7 @@ export function renderFilterChips(documentRoot = document) {
     nodes.splice(firstCategory, 0, divider);
   }
   container.replaceChildren(...nodes);
+  syncChipOverflow(documentRoot);
 
   if (focusKey) {
     buttons.find(button => `${button.dataset.filter}|${button.dataset.value}` === focusKey)?.focus();
@@ -166,6 +187,20 @@ export function renderFilterChips(documentRoot = document) {
 export function initFilterChips({ documentRoot = document, onDestinationClick } = {}) {
   const container = documentRoot.getElementById('filter-chips');
   if (!container) return null;
+  const row = documentRoot.getElementById('chip-row');
+  const syncOverflow = () => syncChipOverflow(documentRoot);
+  row?.addEventListener('scroll', syncOverflow, { passive: true });
+  documentRoot.defaultView?.addEventListener('resize', syncOverflow);
+  if (typeof ResizeObserver !== 'undefined' && row) {
+    const observer = new ResizeObserver(syncOverflow);
+    observer.observe(row);
+    observer.observe(container);
+  }
+  documentRoot.getElementById('chip-more-btn')?.addEventListener('click', () => {
+    const reducedMotion = documentRoot.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    row?.scrollBy({ left: Math.max(160, row.clientWidth * 0.7), behavior: reducedMotion ? 'auto' : 'smooth' });
+  });
+  syncOverflow();
 
   container.addEventListener('click', event => {
     const target = /** @type {Element|null} */ (event.target);

@@ -2,6 +2,7 @@ import { lang, t } from '../core/i18n.js';
 import { state } from '../core/state.js';
 import { DESTINATIONS, destinationLabel } from '../data/destinations.js';
 import { locationTypeLabel } from '../data/location-types.js';
+import { locationCategoryLabel } from '../data/location-categories.js';
 
 /** @typedef {'zh'|'en'} Language */
 /** @typedef {{ filter: 'category'|'type'|'destination', value: string, label: string }} ActiveFilter */
@@ -17,7 +18,7 @@ import { locationTypeLabel } from '../data/location-types.js';
 export function listActiveFilters({ category, type, destinations }, language) {
   /** @type {ActiveFilter[]} */
   const filters = [];
-  if (category) filters.push({ filter: 'category', value: category, label: category });
+  if (category) filters.push({ filter: 'category', value: category, label: locationCategoryLabel(category, language) });
   if (type) filters.push({ filter: 'type', value: type, label: locationTypeLabel(type, language) });
   const selected = new Set(destinations);
   for (const destination of DESTINATIONS) {

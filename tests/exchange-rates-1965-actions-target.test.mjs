@@ -9,6 +9,7 @@ const COMMIT = 'a'.repeat(40);
 const ENV = { NETLIFY_SITE_ID: PROJECT_SITE_ID, NETLIFY_AUTH_TOKEN: 'mock-only-personal-token' };
 const preview = () => ({ kind: 'preview', deployID: DEPLOY, branch: 'codex/actions-test', commit: COMMIT, context: 'deploy-preview' });
 const production = () => ({ kind: 'production', branch: 'main', commit: COMMIT, context: 'production' });
+const publishedProduction = () => ({ kind: 'production', branch: 'main', commitPolicy: 'published-main', context: 'production' });
 const config = (targets = { 'preview-reviewed': preview() }) => ({ schemaVersion: 1, siteID: PROJECT_SITE_ID, targets });
 const metadata = (extra = {}) => ({ id: DEPLOY, site_id: PROJECT_SITE_ID, branch: 'codex/actions-test',
   commit_ref: COMMIT, context: 'deploy-preview', state: 'ready', ...extra });
@@ -33,6 +34,10 @@ test('targets reject fallback, unknown fields, invalid identity, production depl
     config({ 'preview-reviewed': { ...preview(), context: 'production' } }),
     config({ production: { ...production(), deployID: DEPLOY } }),
     config({ production: { ...production(), branch: 'feature' } }),
+    config({ production: { ...publishedProduction(), commit: COMMIT } }),
+    config({ production: { ...publishedProduction(), deployID: DEPLOY } }),
+    config({ production: { ...publishedProduction(), branch: 'feature' } }),
+    config({ 'preview-reviewed': { ...preview(), commitPolicy: 'published-main' } }),
   ];
   for (const input of cases) assert.throws(() => resolveActionsTarget('preview-reviewed', input), /invalid_target_configuration/);
   assert.throws(() => resolveActionsTarget('https://example.test', config()), /invalid_target_configuration/);
@@ -107,6 +112,56 @@ test('production explicitly verifies published deploy metadata before opening on
   assert.equal(opened.metadata.id, DEPLOY);
   assert.deepEqual(stores.map(store => store.name), ['exchange-rates-1965', SOURCE_GUARD_STORE_NAME]);
   assert.equal(stores.some(store => Object.hasOwn(store, 'deployID')), false);
+});
+
+test('published-main production binds the published commit without an Environment SHA and pins its deployment', async () => {
+  for (const configuredCommit of [undefined, 'stale-invalid-value', 'b'.repeat(40)]) {
+    let deployID = DEPLOY, commit = COMMIT;
+    const stores = [];
+    const opened = await openActionsTarget({ alias: 'production', targetsInput: config({ production: publishedProduction() }),
+      env: { ...ENV, EXCHANGE_RATES_1965_PRODUCTION_COMMIT: configuredCommit },
+      fetchImpl: async url => Response.json(String(url).includes('/sites/')
+        ? { id: PROJECT_SITE_ID, published_deploy: { id: deployID } }
+        : metadata({ id: deployID, context: 'production', branch: 'main', commit_ref: commit })),
+      getDeployStoreImpl: () => assert.fail('production must not open a deploy store'),
+      getStoreImpl: options => { stores.push(options); return {}; },
+    });
+    assert.deepEqual(opened.target, { alias: 'production', siteID: PROJECT_SITE_ID, kind: 'production', branch: 'main',
+      commit: COMMIT, context: 'production' });
+    assert.equal(Object.isFrozen(opened.target), true);
+    assert.equal(Object.isFrozen(opened.metadata), true);
+    assert.deepEqual(stores.map(store => store.name), ['exchange-rates-1965', SOURCE_GUARD_STORE_NAME]);
+    assert.equal(await opened.verifyCurrent(), true);
+    deployID = '2'.repeat(24);
+    assert.equal(await opened.verifyCurrent(), false, 'the same commit in another deploy must stop this run');
+    deployID = DEPLOY;
+    commit = 'c'.repeat(40);
+    assert.equal(await opened.verifyCurrent(), false, 'a changed commit must stop this run');
+  }
+});
+
+test('published-main refuses invalid production metadata before constructing any store', async () => {
+  for (const site of [{ id: PROJECT_SITE_ID }, { id: 'another-site', published_deploy: { id: DEPLOY } },
+    { id: PROJECT_SITE_ID, published_deploy: { id: '../../arbitrary' } }]) {
+    await assert.rejects(openActionsTarget({ alias: 'production', targetsInput: config({ production: publishedProduction() }), env: ENV,
+      fetchImpl: async () => Response.json(site),
+      getStoreImpl: () => assert.fail('invalid site metadata must not open a store'),
+      getDeployStoreImpl: () => assert.fail('invalid site metadata must not open a store'),
+    }), /^Error: target_metadata_mismatch$/);
+  }
+  for (const overrides of [
+    { id: '2'.repeat(24) }, { site_id: 'another-site' }, { context: 'deploy-preview' }, { branch: 'feature' },
+    { state: 'building' }, { commit_ref: undefined }, { commit_ref: 'main' }, { commit_ref: 'a'.repeat(39) },
+    { commit_ref: 'A'.repeat(40) }, { commit_ref: COMMIT + '\n' },
+  ]) {
+    await assert.rejects(openActionsTarget({ alias: 'production', targetsInput: config({ production: publishedProduction() }), env: ENV,
+      fetchImpl: async url => Response.json(String(url).includes('/sites/')
+        ? { id: PROJECT_SITE_ID, published_deploy: { id: DEPLOY } }
+        : metadata({ context: 'production', branch: 'main', ...overrides })),
+      getStoreImpl: () => assert.fail('invalid production metadata must not open a store'),
+      getDeployStoreImpl: () => assert.fail('invalid production metadata must not open a store'),
+    }), /^Error: target_metadata_mismatch$/);
+  }
 });
 
 test('a mismatched deploy never opens any store, even when the API returns ready', async () => {

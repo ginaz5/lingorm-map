@@ -782,3 +782,32 @@ Actions 繼續檢查舊 binding，若它被啟用便以 `netlify_collector_activ
 網站換版後仍須核對 published deploy，再更新 GitHub Environment 的 production SHA。
 需要恢復已退役程式時，使用經審閱的 Git revert、Deploy Preview 與正式部署流程，
 舊 binding 維持 disabled，另依還原後的部署核對來源控制。歷史驗收與封存證據保留原內容。
+
+### 2026-11-30：Netlify 定時派工與實際正式部署綁定
+
+正式站橘標缺價查核確認兩個獨立問題：GitHub cron 嚴重漏跑，最後一輪還因延遲至
+UTC 17:09 而 `outside_schedule` 零取價；網站已換版，但 Environment 的 production SHA
+仍停在舊版本。使用者選擇改由 Netlify timer 派送 GitHub 取價，並把修正放入 PR #26。
+
+- Netlify Scheduled Function 每日 `7,37 1-15 * * *` 只送固定 main workflow，
+  不執行 Python、不讀寫報價，也不恢復舊 collector。GitHub cron 移除，保留人工派工。
+- 專用 fine-grained GitHub token 限此 repository 的 Actions read/write，只放在 Netlify
+  Functions／Production secret；不使用日常 gh token。派送與 Actions 分別檢查啟用旗標及
+  實際 UTC `[01:00,16:00)`，POST 結果不明不重送；GitHub runner 排隊仍可能造成缺價。
+- 正式 target 改為 `published-main`：以固定 Netlify site 的實際 published deploy 驗證
+  ready／main／production 與完整 SHA，開啟 store 前固定該輪身分。來源與發布前維持
+  同一 deploy／SHA 核對；不依 main HEAD，不跟隨執行中換版，不再人工維護 SHA variable。
+  `environment-reviewed` 與 immutable Preview 相容模式保留。
+- `outside_schedule` 仍零來源停止，但 workflow 明確失敗，摘要不再把略過當作成功更新。
+  既有 source guard、epoch、冷卻、lease、ledger、控制與有效期全部延續。
+
+啟用需先設定專用 token 與兩端旗標，再發布包含 dispatcher／workflow 的版本。
+PR Preview 不會派送正式工作；正式 timer 須在合併發布後驗收。操作見兩份現行維運手冊。
+
+### 2026-12-01：派送憑證的 Netlify scope 方案限制
+
+實際設定時確認目前 Netlify 方案無法選取 granular scopes，UI 顯示「Upgrade to unlock」。
+Production secret 的可用範圍是 Builds／Functions／Runtime，不能描述為 Functions-only。
+維運文件改為優先 Functions-only；方案不支援時，須明確核准較廣的 scope，其他 deploy contexts 保持空白。
+以合成 canary 執行乾淨版本的 build.sh 與 Vite build，公開 dist 不含 canary 或 token 變數名稱；
+這只驗證目前建置不輸出憑證，不代表建置程式無權讀取它，也不代替 scope 的明確核准。

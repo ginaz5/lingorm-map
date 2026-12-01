@@ -264,6 +264,7 @@ function notify(change = {}) {
 }
 
 export function expireExchangeRates() {
+  state.exchangeRatesExpired = true;
   state.exchangeRatesBySlug = {};
   state.exchangeCompletedAt = null;
   state.exchangeExpiresAtMs = null;
@@ -287,6 +288,7 @@ export function applyExchangeRatesPayload(payload, timing) {
   const previousControlVersion = state.exchangeControlVersion;
   state.exchangeRatesLoading = false;
   state.exchangeRatesEnabled = payload.enabled;
+  if (!payload.enabled) state.exchangeRatesExpired = false;
   state.exchangeControlVersion = payload.controlVersion;
 
   if (!payload.enabled) {
@@ -329,6 +331,7 @@ export function applyExchangeRatesPayload(payload, timing) {
     state.exchangeNextUpdateAtMs = timing.requestStartedAtMs + nextDelta + deterministicJitter(snapshot.runId);
     state.exchangeExpiresAtMs = timing.requestStartedAtMs + expiryDelta;
     state.exchangeHasUsableSnapshot = timing.responseReceivedAtMs < state.exchangeExpiresAtMs;
+    state.exchangeRatesExpired = !state.exchangeHasUsableSnapshot;
     state.exchangeUpdateCheckPending = true;
     state.exchangeRetryLevel = 0;
     state.exchangeLastAttemptAtMs = timing.requestStartedAtMs;
@@ -442,10 +445,19 @@ export function syncExchangeControls() {
   const sortLabel = document.getElementById('exchange-sort-label');
   const sortHint = document.getElementById('exchange-sort-hint');
   if (!sort) return;
-  const sortHidden = !EXCHANGE_SORT_VALUES.some(isExchangeSortAvailable);
+  const hasRates = EXCHANGE_SORT_VALUES.some(isExchangeSortAvailable);
+  const exchangeContext = /** @type {HTMLSelectElement|null} */ (document.getElementById('label-filter'))?.value === EXCHANGE_TYPE ||
+    state.visIdx.some(index => isExchangeLocation(state.data[index]));
+  const sortHidden = !hasRates && !exchangeContext;
   sort.hidden = sortHidden;
+  sort.disabled = !hasRates;
   if (sortLabel) sortLabel.hidden = sortHidden;
-  if (sortHint) sortHint.hidden = sortHidden;
+  if (sortHint) {
+    sortHint.hidden = sortHidden;
+    const hintKey = hasRates ? 'fx_sort_scope' : 'fx_sort_unavailable';
+    if (sortHint.dataset) sortHint.dataset.i18n = hintKey;
+    sortHint.textContent = t(hintKey);
+  }
   const usd50 = Array.from(sort.options).find(option => option.value === 'USD_50');
   if (combinedUsd) {
     usd50?.remove();
