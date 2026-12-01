@@ -78,9 +78,9 @@ const SUMMARY_IDS = [
 ];
 
 test('active filters follow control order and localize labels', () => {
-  const input = { category: '餐廳', type: 'Admin Picks', destinations: ['chiang-mai', 'bangkok'] };
+  const input = { category: 'Restaurant', type: 'Admin Picks', destinations: ['chiang-mai', 'bangkok'] };
   assert.deepEqual(listActiveFilters(input, 'zh'), [
-    { filter: 'category', value: '餐廳', label: '餐廳' },
+    { filter: 'category', value: 'Restaurant', label: '餐廳' },
     { filter: 'type', value: 'Admin Picks', label: '留友看' },
     { filter: 'destination', value: 'bangkok', label: '曼谷' },
     { filter: 'destination', value: 'chiang-mai', label: '清邁' },
@@ -90,7 +90,7 @@ test('active filters follow control order and localize labels', () => {
 
 test('summary renders the Filters chip badge and result count from current controls', () => {
   const { documentRoot, elements } = makeDocument(SUMMARY_IDS);
-  elements.get('cat-filter').value = '餐廳';
+  elements.get('cat-filter').value = 'Restaurant';
   state.selectedDestinations = new Set(['bangkok']);
   state.visIdx = [1, 2, 3];
   state.isLoading = false;

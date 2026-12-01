@@ -216,10 +216,10 @@ test('exchange rows are filtered by category and type like any other location', 
     type: 'LingOrm', destinationKey: 'bangkok', nameZh: '咖啡店', nameEn: 'Cafe', alt: '', notesZh: '', notesEn: '',
   };
   assert.equal(matchesLocationFilters(exchange, '', '', ''), true);
-  assert.equal(matchesLocationFilters(exchange, '', '換匯', ''), true);
-  assert.equal(matchesLocationFilters(exchange, '', '咖啡廳', ''), false);
+  assert.equal(matchesLocationFilters(exchange, '', 'Currency Exchange', ''), true);
+  assert.equal(matchesLocationFilters(exchange, '', 'Cafe', ''), false);
   assert.equal(matchesLocationFilters(exchange, '', '', 'LingOrm'), false);
-  assert.equal(matchesLocationFilters(cafe, '', '換匯', ''), false);
+  assert.equal(matchesLocationFilters(cafe, '', 'Currency Exchange', ''), false);
   assert.equal(matchesLocationFilters(exchange, '不存在', '', ''), false);
 });
 

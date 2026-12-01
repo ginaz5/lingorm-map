@@ -174,15 +174,6 @@ function handleFavoriteClick(id, event, source = 'unknown') {
   }
 }
 
-/** @param {string} value @returns {string} */
-function canonicalCategory(value) {
-  if (!value) return 'all';
-  const row = state.data.find(location =>
-    location.catEn === value || location.catZh === value
-  );
-  return row?.catEn || value;
-}
-
 /** @type {ReturnType<typeof setTimeout>|null} */
 let searchAnalyticsTimer = null;
 
@@ -219,9 +210,7 @@ function syncSearchClear() {
 /** @param {'category'|'type'} filterType @param {HTMLSelectElement} select */
 function handleSelectFilter(filterType, select) {
   applyFiltersAndSyncMap({ userInitiated: true });
-  const value = filterType === 'category'
-    ? canonicalCategory(select.value)
-    : select.value || 'all';
+  const value = select.value || 'all';
   trackFilterApply(
     filterType,
     value,

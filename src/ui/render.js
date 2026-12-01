@@ -23,6 +23,7 @@ import { focusWhenReady } from '../map/viewport.js';
 import { showSelectedMarker } from '../map/map.js';
 import { renderActiveFilters } from '../features/filter-sheet.js';
 import { renderFilterChips } from '../features/filter-chips.js';
+import { locationCategoryLabel } from '../data/location-categories.js';
 
 // ISO commit time of data/locations.csv, injected by Vite (see vite.config.js).
 // Guarded so non-Vite contexts (Node tests) don't throw a ReferenceError.
@@ -529,8 +530,7 @@ export function matchesLocationFilters(row, query, category, type) {
     row.notesEn,
     row.notesZh,
   ].some(value => normalizeSearchText(value).includes(normalizedQuery));
-  const categoryValue = lang === 'zh' ? row.catZh : row.catEn;
-  const categoryHit = !category || categoryValue === category;
+  const categoryHit = !category || row.catEn === category;
   const typeHit = !type || row.type === type;
   const destinationHit =
     state.selectedDestinations.size === 0 ||
@@ -598,7 +598,7 @@ export function buildCatFilter() {
   state.data
     .filter(isPublicLocation)
     .forEach(row => {
-      const category = lang === 'zh' ? row.catZh : row.catEn;
+      const category = row.catEn;
       if (category) categoryCounts.set(category, (categoryCounts.get(category) ?? 0) + 1);
     });
   const catFilter = /** @type {HTMLSelectElement|null} */ (document.getElementById('cat-filter'));
@@ -606,8 +606,8 @@ export function buildCatFilter() {
   rebuildSelect(
     catFilter,
     `<option value="">${t('all_cat')}</option>` +
-    [...categoryCounts.keys()].sort().map(category =>
-      `<option value="${category}">${t('filter_option_count', category, categoryCounts.get(category) ?? 0)}</option>`
+    [...categoryCounts.keys()].sort((a, b) => locationCategoryLabel(a, lang).localeCompare(locationCategoryLabel(b, lang))).map(category =>
+      `<option value="${category}">${t('filter_option_count', locationCategoryLabel(category, lang), categoryCounts.get(category) ?? 0)}</option>`
     ).join('')
   );
 }

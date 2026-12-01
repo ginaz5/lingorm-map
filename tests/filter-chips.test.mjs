@@ -21,24 +21,27 @@ const previousState = { ...state };
 afterEach(() => Object.assign(state, previousState));
 
 test('collections come first in canonical order, then categories by size', () => {
-  const chips = listFilterChips(ROWS, 'zh', { category: '餐廳', type: '' });
+  const chips = listFilterChips(ROWS, 'zh', { category: 'Restaurant', type: '' });
   assert.deepEqual(chips.map(chip => [chip.filter, chip.value, chip.label, chip.count]), [
     ['type', 'LingOrm', 'LingOrm', 3],
     ['type', 'JKR Picks', 'JKR 推薦', 1],
     // The "Currency Exchange" collection repeats the 換匯 category label, so
     // only the category chip is shown.
-    ['category', '咖啡廳', '咖啡廳', 3],
-    ['category', '換匯', '換匯', 1],
-    ['category', '餐廳', '餐廳', 1],
+    ['category', 'Cafe', '咖啡廳', 3],
+    ['category', 'Currency Exchange', '換匯', 1],
+    ['category', 'Restaurant', '餐廳', 1],
   ]);
-  assert.equal(chips.find(chip => chip.value === '咖啡廳')?.icon, '☕', 'most common icon');
-  assert.deepEqual(chips.filter(chip => chip.selected).map(chip => chip.value), ['餐廳']);
+  assert.equal(chips.find(chip => chip.value === 'Cafe')?.icon, '☕', 'most common icon');
+  assert.deepEqual(chips.filter(chip => chip.selected).map(chip => chip.value), ['Restaurant']);
 });
 
-test('category chip values follow the UI language like the category select', () => {
+test('category chip values stay stable while their labels follow the UI language', () => {
   const chips = listFilterChips(ROWS, 'en', { category: '', type: 'JKR Picks' });
   assert.ok(chips.some(chip => chip.filter === 'category' && chip.value === 'Cafe'));
   assert.deepEqual(chips.filter(chip => chip.selected).map(chip => chip.value), ['JKR Picks']);
+  const zhCafe = listFilterChips(ROWS, 'zh', { category: 'Cafe', type: '' }).find(chip => chip.value === 'Cafe');
+  assert.equal(zhCafe.label, '咖啡廳');
+  assert.equal(zhCafe.selected, true);
 });
 
 function makeChipDocument() {
@@ -81,21 +84,21 @@ test('chips mirror the selects and a tap toggles the select through a change eve
 
   const changes = [];
   elements['cat-filter'].addEventListener('change', () => changes.push(elements['cat-filter'].value));
-  const cafe = chips.find(chip => chip.dataset.value === '咖啡廳');
+  const cafe = chips.find(chip => chip.dataset.value === 'Cafe');
   const tap = target => {
     const click = new Event('click');
     Object.defineProperty(click, 'target', { value: { closest: () => target } });
     elements['filter-chips'].dispatchEvent(click);
   };
   tap(cafe);
-  assert.deepEqual(changes, ['咖啡廳']);
+  assert.deepEqual(changes, ['Cafe']);
 
   // Re-render shows it selected; tapping a selected chip clears the filter.
   renderFilterChips(documentRoot);
-  const selected = nodes.find(node => node.dataset.value === '咖啡廳');
+  const selected = nodes.find(node => node.dataset.value === 'Cafe');
   assert.equal(selected.getAttribute('aria-pressed'), 'true');
   tap(selected);
-  assert.deepEqual(changes, ['咖啡廳', '']);
+  assert.deepEqual(changes, ['Cafe', '']);
 });
 
 test('rendering is a no-op without the chip row markup', () => {

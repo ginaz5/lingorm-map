@@ -11,6 +11,7 @@ import { lang, t } from '../core/i18n.js';
 import { state } from '../core/state.js';
 import { LOCATION_TYPES, locationTypeLabel } from '../data/location-types.js';
 import { isPublicLocation } from '../ui/render.js';
+import { locationCategoryLabel } from '../data/location-categories.js';
 
 /** @typedef {import('../data/csv-parser.js').LocationRow} LocationRow */
 /** @typedef {'type'|'category'} ChipFilter */
@@ -42,7 +43,7 @@ export function listFilterChips(rows, language, selected) {
   /** @type {Map<string, number>} */
   const types = new Map();
   for (const row of rows) {
-    const category = language === 'zh' ? row.catZh : row.catEn;
+    const category = row.catEn;
     if (category) {
       const entry = categories.get(category) ?? { count: 0, icons: new Map() };
       entry.count += 1;
@@ -55,14 +56,14 @@ export function listFilterChips(rows, language, selected) {
   /** @type {FilterChip[]} */
   const categoryChips = [...categories.entries()]
     .sort(([leftLabel, left], [rightLabel, right]) =>
-      right.count - left.count || leftLabel.localeCompare(rightLabel))
-    .map(([label, entry]) => ({
+      right.count - left.count || locationCategoryLabel(leftLabel, language).localeCompare(locationCategoryLabel(rightLabel, language)))
+    .map(([value, entry]) => ({
       filter: /** @type {const} */ ('category'),
-      value: label,
-      label,
+      value,
+      label: locationCategoryLabel(value, language),
       icon: [...entry.icons.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '',
       count: entry.count,
-      selected: selected.category === label,
+      selected: selected.category === value,
     }));
   const categoryLabels = new Set(categoryChips.map(chip => chip.label.toLowerCase()));
 

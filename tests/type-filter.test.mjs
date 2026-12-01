@@ -136,7 +136,7 @@ test('buildTypeFilter localizes labels, preserves values, and hides unavailable 
 test('theme combines with category and destination filters using AND', () => {
   const elements = {
     search: { value: '' },
-    'cat-filter': { value: '咖啡廳' },
+    'cat-filter': { value: 'Cafe' },
     'label-filter': { value: 'JKR Picks' },
     'loc-list': { innerHTML: '' },
     'result-info': { textContent: '' },

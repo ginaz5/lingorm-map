@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 import { T } from '../src/core/i18n.js';
+import { locationCategoryLabel } from '../src/data/location-categories.js';
 
 async function loadUiHelpers(deps) {
   const src = await readFile(new URL('../src/ui/render.js', import.meta.url), 'utf8');
@@ -21,6 +22,7 @@ async function loadUiHelpers(deps) {
     'lang',
     'isPublicLocation',
     'isExchangeLocation',
+    'locationCategoryLabel',
     `${code}; return { rebuildSelect, updateLangUI, buildCatFilter };`,
   )(
     deps.document,
@@ -29,6 +31,7 @@ async function loadUiHelpers(deps) {
     deps.lang,
     deps.isPublicLocation ?? ((row) => row.status === 'Published'),
     deps.isExchangeLocation ?? (() => false),
+    locationCategoryLabel,
   );
 }
 

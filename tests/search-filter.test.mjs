@@ -168,7 +168,7 @@ test('notes search combines with category, favorites, and public status', () => 
       }),
     ];
     browser.elements.search.value = '共同關鍵字';
-    browser.elements['cat-filter'].value = '咖啡廳';
+    browser.elements['cat-filter'].value = 'Cafe';
 
     applyFilters();
     assert.deepEqual(state.visIdx, [0, 1]);
@@ -206,7 +206,7 @@ test('multiple destinations use OR and combine with category using AND', () => {
     applyFilters();
     assert.deepEqual(state.visIdx, [0, 2]);
 
-    browser.elements['cat-filter'].value = '咖啡廳';
+    browser.elements['cat-filter'].value = 'Cafe';
     applyFilters();
     assert.deepEqual(state.visIdx, [0]);
 
