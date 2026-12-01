@@ -165,6 +165,50 @@ test('the more-filters control advances the row and disappears at its end or wit
   assert.equal(nodes['chip-more-btn'].hidden, true);
 });
 
+test('hiding the focused more-filters control preserves keyboard focus after native blur', t => {
+  const { nodes, documentRoot } = setup(t);
+  const lastChip = element();
+  lastChip.focus = options => { documentRoot.activeElement = lastChip; lastChip.focusOptions = options; };
+  nodes['chip-row'].querySelector = () => lastChip;
+  let hidden = false;
+  Object.defineProperty(nodes['chip-more-btn'], 'hidden', {
+    get: () => hidden,
+    set(value) {
+      hidden = value;
+      // Chrome drops focus as soon as the currently focused button is hidden.
+      if (value && documentRoot.activeElement === this) documentRoot.activeElement = documentRoot.body;
+    },
+  });
+  documentRoot.activeElement = nodes['chip-more-btn'];
+  nodes['chip-row'].scrollLeft = 580;
+  syncChipOverflow(documentRoot);
+  assert.equal(nodes['chip-more-btn'].hidden, true);
+  assert.equal(documentRoot.activeElement, lastChip);
+  assert.deepEqual(lastChip.focusOptions, { preventScroll: true });
+
+  // Background overflow checks must not move focus from another control.
+  documentRoot.activeElement = nodes.search;
+  syncChipOverflow(documentRoot);
+  assert.equal(documentRoot.activeElement, nodes.search);
+});
+
+test('more-filters focus falls back to a static filter control when generated chips are absent', t => {
+  const { nodes, documentRoot } = setup(t);
+  nodes['chip-row'].querySelector = () => null;
+  nodes['chip-row'].scrollWidth = 300;
+  for (const id of ['dest-chip', 'filter-open-btn']) {
+    nodes[id] = element();
+    nodes[id].focus = () => { documentRoot.activeElement = nodes[id]; };
+  }
+  documentRoot.activeElement = nodes['chip-more-btn'];
+  syncChipOverflow(documentRoot);
+  assert.equal(documentRoot.activeElement, nodes['dest-chip']);
+  delete nodes['dest-chip'];
+  documentRoot.activeElement = nodes['chip-more-btn'];
+  syncChipOverflow(documentRoot);
+  assert.equal(documentRoot.activeElement, nodes['filter-open-btn']);
+});
+
 test('favorite controls expose translated add/remove labels, and page zoom stays available', async t => {
   const { nodes } = setup(t);
   const row = { id: green, nameEn: 'Fixture', nameZh: '測試', notesEn: '', notesZh: '', icon: '💱', lat: '13.7', lng: '100.5' };

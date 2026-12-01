@@ -116,9 +116,13 @@ export function syncChipOverflow(documentRoot = document) {
   const row = documentRoot.getElementById('chip-row');
   const more = documentRoot.getElementById('chip-more-btn');
   if (row && more) {
+    // Hiding the focused control can synchronously return focus to the body.
+    const moreWasFocused = documentRoot.activeElement === more;
     more.hidden = row.scrollWidth - row.clientWidth - row.scrollLeft <= 2;
-    if (more.hidden && documentRoot.activeElement === more) {
-      /** @type {HTMLElement|null} */ (row.querySelector('.chip-list .chip:last-child'))?.focus({ preventScroll: true });
+    if (more.hidden && moreWasFocused) {
+      const target = /** @type {HTMLElement|null} */ (row.querySelector('.chip-list .chip:last-child'))
+        ?? documentRoot.getElementById('dest-chip') ?? documentRoot.getElementById('filter-open-btn');
+      target?.focus({ preventScroll: true });
     }
   }
 }
