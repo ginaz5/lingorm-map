@@ -803,3 +803,11 @@ UTC 17:09 而 `outside_schedule` 零取價；網站已換版，但 Environment �
 
 啟用需先設定專用 token 與兩端旗標，再發布包含 dispatcher／workflow 的版本。
 PR Preview 不會派送正式工作；正式 timer 須在合併發布後驗收。操作見兩份現行維運手冊。
+
+### 2026-12-01：派送憑證的 Netlify scope 方案限制
+
+實際設定時確認目前 Netlify 方案無法選取 granular scopes，UI 顯示「Upgrade to unlock」。
+Production secret 的可用範圍是 Builds／Functions／Runtime，不能描述為 Functions-only。
+維運文件改為優先 Functions-only；方案不支援時，須明確核准較廣的 scope，其他 deploy contexts 保持空白。
+以合成 canary 執行乾淨版本的 build.sh 與 Vite build，公開 dist 不含 canary 或 token 變數名稱；
+這只驗證目前建置不輸出憑證，不代表建置程式無權讀取它，也不代替 scope 的明確核准。

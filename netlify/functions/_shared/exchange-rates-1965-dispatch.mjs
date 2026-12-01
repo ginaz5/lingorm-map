@@ -5,7 +5,8 @@ export const DISPATCH_TIMEOUT_MS = 8_000;
 
 /** Dispatch one fixed production job. An ambiguous POST is never retried here:
  * the workflow's concurrency and current-half-hour cache handle duplicate runs.
- * The dedicated fine-grained token belongs only in production Functions scope.
+ * The dedicated fine-grained token is a production-only secret. Prefer Functions
+ * scope; plans without granular scopes need approval for their default scopes.
  * @param {{env?:Record<string,string|undefined>,context?:any,fetchImpl?:typeof fetch,nowImpl?:()=>number}} input
  */
 export async function dispatchExchangeRates1965({ env = process.env, context, fetchImpl = fetch, nowImpl = Date.now } = {}) {

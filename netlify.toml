@@ -25,8 +25,9 @@
   # Blobs; day-to-day on/off is `npm run fx:control -- enable|disable` (takes
   # effect immediately, no redeploy). Changing this variable needs a redeploy.
   # Orange dispatcher: set EXCHANGE_RATES_1965_DISPATCH_ENABLED=true and the
-  # dedicated EXCHANGE_RATES_1965_GITHUB_TOKEN in Functions scope, production
-  # context only. Never put the token in this file or client build variables.
+  # dedicated EXCHANGE_RATES_1965_GITHUB_TOKEN as a production-only secret.
+  # Prefer Functions-only scope; plans without granular scopes require explicit
+  # approval for Builds/Functions/Runtime access. Never put the token in this file.
 
 # Web app manifest (public/manifest.webmanifest): installable, no service worker.
 [[headers]]

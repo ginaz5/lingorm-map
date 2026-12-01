@@ -1,6 +1,6 @@
 # SuperRich 1965：Netlify 快取與部署維運
 
-更新：2026-11-30。橘標來源工作由 Netlify 定時派送 GitHub Actions，手動取價也使用同一 workflow。
+更新：2026-12-01。橘標來源工作由 Netlify 定時派送 GitHub Actions，手動取價也使用同一 workflow。
 Netlify 提供輕量 dispatcher、網站、只讀橘標 API 與 Blobs 儲存。取價、排程啟停及來源故障處理見
 [Actions 維運手冊](superrich1965-actions-runbook.zh-TW.md)。
 
@@ -17,9 +17,12 @@ GitHub workflow 本身沒有 cron。舊 Python collector／worker 維持退役�
    repository permission 只增加 **Actions: read and write**（Metadata read 為必要預設）。
    設定有限有效期並記錄輪替日期；不要使用日常 `gh` 登入 token。
 2. 在 Netlify site 的環境變數新增 `EXCHANGE_RATES_1965_GITHUB_TOKEN`，
-   標記為 secret，scope 只選 **Functions**、context 只選 **Production**。
-   不放入 repo、CLI 參數、前端 build scope、Preview 或 log。
-3. 同樣以 Functions／Production 設定 `EXCHANGE_RATES_1965_DISPATCH_ENABLED=true`。
+   標記為 secret，context 只選 **Production**。方案支援 granular scopes 時，scope 只選 **Functions**。
+   目前站台方案的 scopes 控制為停用狀態並顯示「Upgrade to unlock」；若不升級，secret 使用
+   **Builds／Functions／Runtime**。這會讓正式建置程式也可讀取憑證，必須先取得明確核准，
+   不能把它描述成 Functions-only。其他 deploy contexts 保持空白。
+   不放入 repo、CLI 參數、前端輸出、Preview 或 log，也不使用 `VITE_` 前綴。
+3. 同樣只在 Production 設定 `EXCHANGE_RATES_1965_DISPATCH_ENABLED=true`，並確保 scope 包含 Functions。
    GitHub repository variable `EXCHANGE_RATES_1965_SCHEDULE_ENABLED` 也必須為 `true`。
 4. 合併並發布包含 dispatcher 與新版 workflow 的 PR；網站部署完成前不使用新參數派送。
    核對 Netlify Functions 清單出現 Scheduled badge 與下一輪時間。
@@ -28,7 +31,9 @@ GitHub workflow 本身沒有 cron。舊 Python collector／worker 維持退役�
    38 店發布結果與公開 cache。至少再核對下一次真正 timer 輪次，人工派送不等於排程驗收。
 
 GitHub Actions:write 亦可管理該 repo 的其他 Actions，故憑證須限定 repository，
-並只交給 production Functions。憑證到期或撤銷後輪替，再部署以更新 Function 的環境變數。
+並使用 production-only secret。若採用方案預設 scope，正式 build、Functions 與 Runtime 均可讀取，
+不得宣稱有 Functions-only 隔離；建置程式須避免把它寫入靜態資產或輸出至 log。
+憑證到期或撤銷後輪替，再部署以更新 Function 的環境變數。
 此 token 不具有 contents 寫入權，不能修改網站程式；Netlify 取價 PAT 仍只留在 GitHub Environment。
 
 Dispatcher 驗證實際 production site／context、啟用旗標及執行時段；Preview、branch deploy
