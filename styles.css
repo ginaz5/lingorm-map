@@ -346,6 +346,16 @@ header {
 .exchange-sort[hidden]{display:none}
 .exchange-sort-hint{margin:0;font-size:11px;line-height:1.4;color:var(--text-muted)}
 .exchange-sort-hint[hidden]{display:none}
+.fx-cost-field{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.fx-cost-field[hidden]{display:none}
+.fx-usd-cost{width:100%;height:44px;padding:7px 10px;border:1px solid var(--border);border-radius:8px;
+  background:var(--canvas);color:var(--primary);font-size:16px;font-variant-numeric:tabular-nums;outline:none;
+  transition:border-color .15s, box-shadow .15s}
+.fx-usd-cost:hover{border-color:var(--primary)}
+.fx-usd-cost:focus{border-color:var(--primary);box-shadow:0 0 0 1px var(--primary)}
+.fx-usd-cost[aria-invalid="true"]{border-color:#c2410c;box-shadow:0 0 0 1px #c2410c}
+.exchange-sort-hint.is-invalid{color:#c2410c}
+:root[data-theme="dark"] .exchange-sort-hint.is-invalid{color:#fb923c}
 .filter-sel{flex:1;min-width:0;height:44px;background:var(--canvas);border:1px solid var(--border);
   border-radius:8px;padding:7px 28px 7px 10px;color:var(--primary);font-size:16px;outline:none;cursor:pointer;
   appearance:none;-webkit-appearance:none;
@@ -528,6 +538,12 @@ header {
 .fx-meta>*+*::before{content:"·";margin-right:6px;color:var(--text-muted)}
 .fx-meta a{color:var(--brand-accent);text-decoration:none}
 .fx-meta a:hover{text-decoration:underline}
+.fx-compare{margin-top:8px;padding-top:8px;border-top:1px dashed rgba(22,131,91,.25);font-size:12px;line-height:1.5}
+.fx-panel.is-exchange-orange .fx-compare{border-top-color:rgba(235,121,35,.3)}
+.fx-compare-label{color:var(--text-muted)}
+.fx-compare-verdict{font-size:13px;font-weight:600;color:var(--primary)}
+.fx-compare-verdict.is-usd,.fx-compare-verdict.is-twd{color:var(--fx-status-color)}
+.fx-compare-detail{color:var(--text-muted)}
 /* No vertical padding: overflow clips at the padding edge, so a padded clamp would leak a third line. */
 .card-notes{font-size:13px;color:var(--text-muted);margin-top:8px;line-height:1.5;padding:0 0 0 10px;
   border-left:3px solid var(--border);white-space:pre-line;

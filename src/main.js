@@ -53,6 +53,7 @@ import { initCollectionInfo } from './features/collection-info.js';
 import { initFanResources } from './features/fan-resources.js';
 import { initExchangeRates, syncExchangeControls } from './features/exchange-rates.js';
 import { initBranchQueries } from './features/exchange-rates-1965-branch.js';
+import { initUsdCostInput } from './features/fx-route-compare.js';
 import { initFilterChips } from './features/filter-chips.js';
 import { initInstallApp } from './features/install-app.js';
 import { initBottomSheet, setSheetSnap } from './ui/bottom-sheet.js';
@@ -380,6 +381,7 @@ const handleExchangeChange = change => {
   applyFiltersAndSyncMap({ exchangeSortChanged: change.sortChanged });
   refreshPlaceDetail();
 };
+initUsdCostInput(() => handleExchangeChange({}));
 initExchangeRates(handleExchangeChange);
 initBranchQueries(() => {
   syncExchangeControls();

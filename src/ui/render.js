@@ -13,6 +13,7 @@ import {
 import { DENOMS } from '../data/exchange-rates.js';
 import { getBranchQueryState, getExchangeRateCell1965 } from '../features/exchange-rates-1965-branch.js';
 import { DENOMS_1965 } from '../data/exchange-rates-1965.js';
+import { compareUsdTwdRoutes, formatCents, formatUsdCost } from '../data/fx-route-compare.js';
 import {
   LOCATION_TYPES,
   locationTypeLabel,
@@ -197,6 +198,42 @@ function bestVisibleRate(denom, brand) {
   return best;
 }
 
+/** USD note compared against TWD per brand: green USD 100 (the note people
+ * bring; USD 50 is not substituted when it is missing), orange USD 50/100. */
+const ROUTE_COMPARE_DENOMS = Object.freeze({
+  green: Object.freeze({ usd: 'USD_100', twd: 'TWD' }),
+  orange: Object.freeze({ usd: 'USD_1965', twd: 'TWD_1965' }),
+});
+
+/**
+ * "Bring USD or TWD?" for one branch. Without a saved USD cost it shows the
+ * break-even cost; with one it names the better route and the THB gained.
+ * Renders nothing unless both the USD and TWD quotes are valid.
+ * @param {string} slug @param {'green'|'orange'} brand
+ */
+export function renderRouteCompare(slug, brand) {
+  const denoms = ROUTE_COMPARE_DENOMS[brand];
+  const comparison = compareUsdTwdRoutes({
+    usdRateScaledE6: exchangeRateCell(slug, denoms.usd, brand)?.rateScaledE6,
+    twdRateScaledE6: exchangeRateCell(slug, denoms.twd, brand)?.rateScaledE6,
+    usdCostScaledE6: state.fxUsdCost?.rateScaledE6 ?? null,
+  });
+  if (!comparison) return '';
+  const breakeven = formatCents(comparison.breakevenScaledE6);
+  const cost = state.fxUsdCost && comparison.verdict ? formatUsdCost(state.fxUsdCost) : null;
+  const amount = (comparison.extraThbPer10kTwd ?? 0).toLocaleString('en-US');
+  const verdict = comparison.verdict === 'usd' ? t('fx_compare_usd', amount)
+    : comparison.verdict === 'twd' ? t('fx_compare_twd', amount)
+    : comparison.verdict === 'even' ? t('fx_compare_even')
+    : t('fx_compare_breakeven', breakeven);
+  const detail = cost ? t('fx_compare_your_cost', cost, breakeven) : t('fx_compare_set_cost');
+  return `<div class="fx-compare">
+      <div class="fx-compare-label">${t('fx_compare_label')}</div>
+      <div class="fx-compare-verdict${comparison.verdict ? ` is-${comparison.verdict}` : ''}">${verdict}</div>
+      <div class="fx-compare-detail">${detail}</div>
+    </div>`;
+}
+
 /** @param {LocationRow} row */
 export function renderExchangeRates(row) {
   const brand = getExchangeBrand(row);
@@ -245,6 +282,7 @@ export function renderExchangeRates(row) {
     ${loading}
     <div class="fx-rates${loading ? ' is-loading' : ''}">${rows}</div>
     ${unavailable}
+    ${brandState.hasUsableSnapshot ? renderRouteCompare(row.id, brand) : ''}
     <div class="fx-update-info">
       ${checked && brandState.hasUsableSnapshot ? `<time class="fx-checked" datetime="${escapeAttribute(brandState.completedAt || '')}">${t('fx_checked', checked)}</time>` : ''}
       <div class="fx-schedule">${t(orange ? 'fx_schedule_1965' : 'fx_schedule')}</div>

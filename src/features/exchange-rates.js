@@ -452,6 +452,9 @@ export function syncExchangeControls() {
   sort.hidden = sortHidden;
   sort.disabled = !hasRates;
   if (sortLabel) sortLabel.hidden = sortHidden;
+  // The USD-vs-TWD cost setting belongs to the same exchange context.
+  const costField = document.getElementById('fx-usd-cost-field');
+  if (costField) costField.hidden = sortHidden;
   if (sortHint) {
     sortHint.hidden = sortHidden;
     const hintKey = hasRates ? 'fx_sort_scope' : 'fx_sort_unavailable';
