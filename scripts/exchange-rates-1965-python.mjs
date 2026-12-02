@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ORANGE_BRANCHES } from '../src/data/exchange-rates-1965-branch.js';
+import { recordTransportTimeout } from '../netlify/functions/_shared/exchange-rates-1965-source-telemetry.mjs';
 
 const HELPER = fileURLToPath(new URL('./exchange-rates-1965-python-http.py', import.meta.url));
 const TOKEN_URL = 'https://api.superrich1965.com/front/exchange-rate/oauth2/callback';
@@ -62,11 +63,18 @@ export function createPythonSafariFetch({ spawnImpl = spawn } = {}) {
         finished = true;
         clearTimeout(timer);
         signal?.removeEventListener('abort', stop);
-        if (!headers) { reject(new Error(timedOut ? 'python_source_timeout' : 'python_source_failed')); return; }
+        if (!headers) {
+          const error = new Error(timedOut ? 'python_source_timeout' : 'python_source_failed');
+          reject(timedOut && !signal?.aborted ? recordTransportTimeout(error, 'headers') : error);
+          return;
+        }
         // Retain known HTTP/challenge metadata even if cancellation or a body
         // failure follows headers. Existing telemetry decides known vs unknown.
         const responseBody = ok && !failed && body !== null ? body : new ReadableStream({
-          start(controller) { controller.error(new Error('python_source_failed')); },
+          start(controller) {
+            const error = new Error('python_source_failed');
+            controller.error(timedOut && !signal?.aborted ? recordTransportTimeout(error, 'body') : error);
+          },
         });
         resolve(new Response([204, 205, 304].includes(headers.status) ? null : responseBody, headers));
       };

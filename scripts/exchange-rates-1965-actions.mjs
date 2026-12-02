@@ -5,17 +5,24 @@ import { createPythonSafariFetch } from './exchange-rates-1965-python.mjs';
 import { HALF_HOUR_MS } from '../src/data/exchange-rate-timing.js';
 
 import { openActionsTarget } from '../netlify/functions/_shared/exchange-rates-1965-actions-target.mjs';
-import { actionsOperationKey, runActionsCollector, ACTIONS_MODE, ACTIONS_SCOPE } from '../netlify/functions/_shared/exchange-rates-1965-actions-runner.mjs';
+import { actionsOperationKey, runActionsCollector, ACTIONS_MODE, ACTIONS_SCOPE, ACTIONS_JOB_KEY } from '../netlify/functions/_shared/exchange-rates-1965-actions-runner.mjs';
+import { createBoundedActionsStore, inspectActionsQuotes } from './exchange-rates-1965-actions-quotes.mjs';
 import { createAnonymousApiSource, ANONYMOUS_SOURCE_PROFILE } from '../netlify/functions/_shared/exchange-rates-1965-anonymous.mjs';
 import { readEffectiveControl } from '../netlify/functions/_shared/exchange-rates-1965-control.mjs';
 import { EXCHANGE_KEYS, isValidBreaker } from '../netlify/functions/_shared/exchange-rates-1965-contract.mjs';
-import { queryBranchRates } from '../netlify/functions/_shared/exchange-rates-1965-on-demand.mjs';
+import { queryBranchRates, BRANCH_GATE_KEY } from '../netlify/functions/_shared/exchange-rates-1965-on-demand.mjs';
+import { breakerBlocks } from '../netlify/functions/_shared/exchange-rates-1965-breaker.mjs';
 import { readSourceGuard } from '../netlify/functions/_shared/exchange-rates-1965-source-guard.mjs';
 import { readEntry } from '../netlify/functions/_shared/exchange-rates-1965-storage.mjs';
 import { TOKEN_FAILURE_REASONS } from '../netlify/functions/_shared/exchange-rates-1965-source-telemetry.mjs';
 import { NETLIFY_CONTROL_KEY, validNetlifyControl } from '../netlify/functions/_shared/exchange-rates-1965-netlify.mjs';
 
 const REPOSITORY = 'ginaz5/lingorm-map';
+// Three HTTP calls at most (25s each), plus three bounded live authorization
+// checks (8s each). The anonymous transport's generic profile stays unchanged.
+export const ACTIONS_SOURCE_PROFILE = Object.freeze({ ...ANONYMOUS_SOURCE_PROFILE,
+  name: 'anonymous-python-safari', requestTimeoutMs: 100_000, deadlineMs: 105_000 });
+const REQUEST_CHECK_TIMEOUT_MS = 8_000;
 const SETTINGS_ERRORS = new Set(['invalid_actions_arguments', 'invalid_actions_identity', 'invalid_target_configuration',
   'target_not_configured', 'target_configuration_unavailable', 'missing_credentials', 'invalid_credentials',
   'invalid_actions_environment', 'target_metadata_mismatch', 'target_metadata_unavailable', 'target_store_unavailable']);
@@ -106,7 +113,12 @@ export async function runActionsCommand(argv, { env = process.env, openTargetImp
         sourceRequestCount: 0, published: 0, sourceValidated: false } };
     }
     const opened = await openTargetImpl({ alias, targetsInput, env, fetchImpl });
-    const { target, metadata, store, sourceGuardStore, verifyCurrent } = opened;
+    const { target, metadata, verifyCurrent } = opened;
+    // Bound the complete SDK operation, including its internal retries/body read.
+    // An ambiguous timed-out write poisons this wrapper; it can never authorize
+    // another source attempt even if the underlying SDK later completes.
+    const store = createBoundedActionsStore(opened.store);
+    const sourceGuardStore = createBoundedActionsStore(opened.sourceGuardStore);
     const netlifyControl = (await readEntry(store, NETLIFY_CONTROL_KEY))?.data;
     if (netlifyControl && !validNetlifyControl(netlifyControl)) throw new Error('invalid_target_configuration');
     if (mode !== 'inspect' && netlifyControl?.enabled) return { exitCode: 3,
@@ -141,25 +153,84 @@ export async function runActionsCommand(argv, { env = process.env, openTargetImp
         sourceValidated: false, reason: guardError ? guard.reason : signal?.aborted ? 'cancelled' : !effective.control ? 'missing_control' : !effective.enabled ? 'disabled' : guard.reason,
         sourceGuard: guardSummary(guard) } };
     }
-    source = createAnonymousApiSource({ fetchImpl: pythonFetchImpl ?? createPythonSafariFetch(), nowImpl });
-    const sourceFetch = source.fetchImpl;
-    const session = source;
+    const sourceEpoch = guard.state.sourceEpoch;
+    const previousJob = (await readEntry(store, ACTIONS_JOB_KEY))?.data;
+    const previousOperation = typeof previousJob?.operationKey === 'string' &&
+      /^exchange-rates-1965\/actions\/operations\/ginaz5\/lingorm-map\/[1-9][0-9]{0,19}$/.test(previousJob.operationKey)
+      ? (await readEntry(store, previousJob.operationKey))?.data : null;
+    const { branchOrder } = await inspectActionsQuotes({ store, control: effective.control, nowImpl,
+      previousResults: previousOperation?.identity?.controlVersion === effective.control.controlVersion
+        ? previousOperation.results : undefined });
+    /** @type {{check:((budgetMs?:number)=>Promise<boolean>)|null}} */
+    const requestGate = { check: null };
+    const newSource = () => createAnonymousApiSource({ fetchImpl: pythonFetchImpl ?? createPythonSafariFetch(), nowImpl,
+      beforeRequest: async ({ signal }) => {
+        const check = requestGate.check;
+        if (signal?.aborted || store.timedOut || sourceGuardStore.timedOut || !check) return false;
+        let timer;
+        try {
+          return await Promise.race([
+            (async () => {
+              if (target.kind === 'production' && !await verifyCurrent()) return false;
+              return !signal?.aborted && await check(25_000);
+            })(),
+            new Promise(resolve => { timer = setTimeout(() => resolve(false), REQUEST_CHECK_TIMEOUT_MS); }),
+          ]);
+        } catch { return false; }
+        finally { clearTimeout(timer); }
+      } });
+    source = newSource();
     const waitImpl = sleepImpl ?? (async (/** @type {number} */ ms, /** @type {AbortSignal} */ signal) => { await delay(ms, undefined, { signal }); });
     const result = await runCollectorImpl({ ...runnerBase,
-      controlVersion: effective.control.controlVersion,
+      controlVersion: effective.control.controlVersion, branchOrder,
+      retryCheckImpl: async (/** @type {any} */ retry) => {
+        if (retry.signal?.aborted) return { ok: false, reason: 'cancelled' };
+        if (retry.sourceEpoch !== sourceEpoch) return { ok: false, reason: 'source_epoch_mismatch' };
+        if (target.kind === 'production' && !await verifyCurrent()) return { ok: false, reason: 'stale_target' };
+        const latest = await readEffectiveControl(store, 'false');
+        if (!latest.enabled || latest.control?.controlVersion !== effective.control.controlVersion) {
+          return { ok: false, reason: latest.enabled ? 'stale_control' : 'disabled' };
+        }
+        const current = await readSourceGuard({ store: sourceGuardStore, expectedEpoch: sourceEpoch, nowMs: nowImpl() });
+        const state = current.state;
+        if (!state || current.reason === 'source_epoch_mismatch') return { ok: false, reason: current.reason ?? 'source_guard_unavailable' };
+        if (state.unresolvedAttempt) return { ok: false, reason: 'unknown_outcome' };
+        if (state.paused) return { ok: false, reason: 'paused' };
+        if (state.leaseId !== null || state.leaseUntilMs !== 0) return { ok: false, reason: 'busy' };
+        // The ordinary post-failure gap is waitable; an open breaker is not.
+        if (breakerBlocks(state.breaker, sourceEpoch, nowImpl())) return { ok: false, reason: 'cooldown' };
+        const breaker = (await readEntry(store, EXCHANGE_KEYS.breaker))?.data;
+        if (breaker && (!isValidBreaker(breaker) || breaker.controlVersion !== effective.control.controlVersion)) {
+          return { ok: false, reason: 'invalid_control' };
+        }
+        if (breakerBlocks(breaker, effective.control.controlVersion, nowImpl())) return { ok: false, reason: 'cooldown' };
+        const gate = (await readEntry(store, BRANCH_GATE_KEY))?.data;
+        if (!gate || gate.leaseId !== null || gate.leaseUntilMs !== 0 ||
+          !Number.isSafeInteger(gate.nextRequestAtMs) || gate.nextRequestAtMs < 0) return { ok: false, reason: 'busy' };
+        if (retry.signal?.aborted) return { ok: false, reason: 'cancelled' };
+        return { ok: true, retryAtMs: Math.max(nowImpl(), Date.parse(retry.retryAt ?? '') || 0,
+          state.nextRequestAtMs, gate.nextRequestAtMs) };
+      },
       collectorImpl: async (/** @type {any} */ options) => {
+        if (options.attempt === 2) {
+          await source?.close();
+          source = newSource();
+        }
+        const session = /** @type {ReturnType<typeof createAnonymousApiSource>} */ (source);
         if (target.kind === 'production' && !await verifyCurrent()) {
           const stopped = { status: 'not_attempted', sourceSucceeded: false, sourceRequestCount: 0, reason: 'stale_target' };
           options.onResult?.(stopped);
           return stopped;
         }
-        return queryImpl({ ...options, store, sourceGuardStore,
-        expectedControlVersion: effective.control.controlVersion, nowImpl, fetchImpl: sourceFetch, sourceProfile: { ...ANONYMOUS_SOURCE_PROFILE, name: 'anonymous-python-safari' },
+        const attemptSignal = /** @type {AbortSignal} */ (options.signal);
+        return queryImpl({ ...options, signal: attemptSignal, store, sourceGuardStore, requestGate,
+        expectedControlVersion: effective.control.controlVersion, expectedSourceEpoch: sourceEpoch,
+        nowImpl, fetchImpl: session.fetchImpl, sourceProfile: ACTIONS_SOURCE_PROFILE,
         prepareSource: async () => {
           const readyAtMs = session.getReadyAtMs();
           if (readyAtMs <= nowImpl()) return null;
-          const stoppedReason = () => options.signal?.aborted
-            ? options.signal.reason === 'deadline' ? 'deadline' : 'cancelled'
+          const stoppedReason = () => attemptSignal.aborted
+            ? attemptSignal.reason === 'deadline' ? 'deadline' : 'cancelled'
             : options.canContinue?.() === false ? 'deadline' : 'lease_lost';
           const guard = await readSourceGuard({ store: sourceGuardStore, nowMs: nowImpl() });
           if (!guard.ok) return { reason: guard.reason ?? 'source_guard_unavailable', retryAtMs: guard.retryAtMs };
@@ -168,11 +239,11 @@ export async function runActionsCommand(argv, { env = process.env, openTargetImp
           // No token GET is attempted during this wait. Every source and target
           // gate is still checked by queryBranchRates after preparation ends.
           while (nowImpl() < readyAtMs) {
-            if (!await options.beforeSource()) return { reason: stoppedReason() };
-            try { await waitImpl(Math.min(1_000, readyAtMs - nowImpl()), options.signal); }
-            catch (error) { if (options.signal?.aborted) return { reason: stoppedReason() }; throw error; }
+            if (!await options.beforeSource(0)) return { reason: stoppedReason() };
+            try { await waitImpl(Math.min(1_000, readyAtMs - nowImpl()), attemptSignal); }
+            catch (error) { if (attemptSignal.aborted) return { reason: stoppedReason() }; throw error; }
           }
-          if (!await options.beforeSource()) return { reason: stoppedReason() };
+          if (!await options.beforeSource(ACTIONS_SOURCE_PROFILE.deadlineMs)) return { reason: stoppedReason() };
           if (target.kind === 'production' && !await verifyCurrent()) return { reason: 'stale_target' };
           return null;
         },
@@ -182,7 +253,23 @@ export async function runActionsCommand(argv, { env = process.env, openTargetImp
         ...(randomUUIDImpl ? { randomUUIDImpl } : {}) });
       },
     });
-    return { exitCode: result.exitCode, summary: result };
+    try {
+      const latest = await readEffectiveControl(store, 'false');
+      if (!latest.enabled || latest.control?.controlVersion !== effective.control.controlVersion) {
+        return { exitCode: result.exitCode, summary: { ...result, coverage: { checkedAt: new Date(nowImpl()).toISOString(),
+          total: 38, valid: 0, expiringSoon: 0, earliestExpiresAt: null, reason: latest.enabled ? 'stale_control' : 'disabled' } } };
+      }
+      const { coverage } = await inspectActionsQuotes({ store, control: latest.control, nowImpl });
+      const checked = await readEffectiveControl(store, 'false');
+      if (!checked.enabled || checked.control?.controlVersion !== latest.control.controlVersion) {
+        return { exitCode: result.exitCode, summary: { ...result, coverage: { checkedAt: new Date(nowImpl()).toISOString(),
+          total: 38, valid: 0, expiringSoon: 0, earliestExpiresAt: null, reason: checked.enabled ? 'stale_control' : 'disabled' } } };
+      }
+      return { exitCode: result.exitCode, summary: { ...result, coverage } };
+    } catch {
+      return { exitCode: result.exitCode, summary: { ...result, coverage: { checkedAt: new Date(nowImpl()).toISOString(),
+        total: 38, valid: null, expiringSoon: null, earliestExpiresAt: null, reason: 'storage_unavailable' } } };
+    }
   } catch (error) {
     const code = error instanceof Error && SETTINGS_ERRORS.has(error.message) ? error.message : 'actions_unavailable';
     return { exitCode: SETTINGS_ERRORS.has(code) ? 2 : 1,
@@ -201,6 +288,12 @@ export function renderActionsSummary(summary) {
   const stopped = stoppedSlug && Array.isArray(summary.results)
     ? summary.results.find((/** @type {any} */ result) => result?.slug === stoppedSlug) : null;
   const last = Array.isArray(stopped?.diagnostics) ? stopped.diagnostics.at(-1) : null;
+  const retries = summary.retries ?? {};
+  const coverage = summary.coverage;
+  const availableCount = (/** @type {unknown} */ value) => Number.isSafeInteger(value) && Number(value) >= 0 ? count(value) : 'unavailable';
+  const coverageDetail = coverage ? `\nValid cached quotes: ${availableCount(coverage.valid)} / ${count(coverage.total)}\n\n` +
+    `Quotes expiring within five minutes: ${availableCount(coverage.expiringSoon)}\n\n` +
+    `Coverage status: ${text(coverage.reason ?? 'checked')}\n` : '';
   const detail = last && ['token', 'rate'].includes(last.stage)
     ? `\nStopped branch: ${stoppedSlug}\n\nSource stage: ${last.stage}\n\nHTTP status: ${Number.isInteger(last.status) && last.status >= 100 && last.status <= 599 ? last.status : 'unavailable'}\n\n` +
       `Diagnostic: ${[...TOKEN_FAILURE_REASONS, 'invalid', 'timeout', 'http_error'].includes(last.reason) ? last.reason : 'unavailable'}\n` +
@@ -211,9 +304,11 @@ export function renderActionsSummary(summary) {
     : '';
   return `## SuperRich 1965\n\nOutcome: ${text(summary.outcome ?? summary.status)}\n\n` +
     `| Metric | Count |\n| --- | ---: |\n| Requested | ${count(summary.requested)} |\n| Cache hit | ${count(summary.cacheHit)} |\n` +
-    `| Source succeeded | ${count(summary.sourceSucceeded)} |\n| Published | ${count(summary.published)} |\n| Failed | ${count(summary.failed)} |\n| Not attempted | ${count(summary.notAttempted)} |\n| Source HTTP requests | ${count(summary.sourceRequestCount)} |\n\n` +
+    `| Source succeeded | ${count(summary.sourceSucceeded)} |\n| Published | ${count(summary.published)} |\n| Failed | ${count(summary.failed)} |\n| Failed attempts | ${count(summary.failedAttempts)} |\n| Not attempted | ${count(summary.notAttempted)} |\n| Source HTTP requests | ${count(summary.sourceRequestCount)} |\n\n` +
+    `| Retry metric | Count |\n| --- | ---: |\n| Reserved | ${count(retries.reserved)} |\n| Sent | ${count(retries.sent)} |\n` +
+    `| Recovered | ${count(retries.recovered)} |\n| Exhausted | ${count(retries.exhausted)} |\n| Budget skipped | ${count(retries.budgetSkipped)} |\n\n` +
     `Source validated this run: ${summary.sourceValidated === true && !summary.replayed ? 'yes' : 'no'}\n\n` +
-    `Mode: ${text(summary.mode)}\n\nReason: ${text(summary.reason ?? 'none')}\n` + detail;
+    `Mode: ${text(summary.mode)}\n\nReason: ${text(summary.reason ?? 'none')}\n` + detail + coverageDetail;
 }
 
 async function main() {

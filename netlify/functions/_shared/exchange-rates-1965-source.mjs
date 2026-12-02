@@ -1,6 +1,6 @@
 import { branchQuoteFailure1965, DENOMS_1965, parseBranchExchange1965 } from '../../../src/data/exchange-rates-1965.js';
 import { parseRetryAfter } from './exchange-rates-1965-breaker.mjs';
-import { readSourceRequests, TOKEN_FAILURE_REASONS } from './exchange-rates-1965-source-telemetry.mjs';
+import { readSourceRequests, readTransportTimeout, TOKEN_FAILURE_REASONS } from './exchange-rates-1965-source-telemetry.mjs';
 
 export const SOURCE_BASE_URL = 'https://www.superrich1965.com/spr/front/exchange-rate';
 export const SOURCE_TIMEOUT_MS = 5_000;
@@ -147,7 +147,14 @@ function createPacedRequester({ fetchImpl, nowImpl, sleepImpl, functionStartedAt
       return { kind: 'ok', payload };
     } catch (error) {
       if (!requestStarted) return { kind: 'deadline', reason: 'timeout' };
-      const reason = timeoutController.signal.aborted ? 'timeout' : 'http_error';
+      const timeoutPhase = readTransportTimeout(error);
+      const reason = timeoutController.signal.aborted || timeoutPhase ? 'timeout' : 'http_error';
+      // Headers may already have been counted before a timed-out body stream
+      // fails. Annotate that observation without inventing another HTTP call.
+      if (observed && timeoutPhase && !signal.aborted) {
+        const last = diagnostics.at(-1);
+        if (last) { last.reason = 'timeout'; last.timeoutPhase = timeoutPhase; }
+      }
       const entries = observed ? [] : observe(error, { status: null, reason });
       const challenge = entries.find(entry => entry.status === 403 || entry.status === 429 || entry.cfMitigated === 'challenge');
       if (challenge) {

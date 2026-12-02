@@ -7,11 +7,13 @@ import { BRANCH_QUOTE_TTL_MS, ORANGE_BRANCHES, isValidBranchQuote, parseBranchQu
 import { EXCHANGE_KEYS, createBreaker, createControl } from '../netlify/functions/_shared/exchange-rates-1965-contract.mjs';
 import { clearFailedRuns } from '../netlify/functions/_shared/exchange-rates-1965-breaker.mjs';
 import { SOURCE_GUARD_KEY, bootstrapSourceGuard, setSourceGuardPaused } from '../netlify/functions/_shared/exchange-rates-1965-source-guard.mjs';
-import { ANONYMOUS_SOURCE_PROFILE } from '../netlify/functions/_shared/exchange-rates-1965-anonymous.mjs';
+import { ANONYMOUS_SOURCE_PROFILE, createAnonymousApiSource } from '../netlify/functions/_shared/exchange-rates-1965-anonymous.mjs';
+import { recordTransportTimeout } from '../netlify/functions/_shared/exchange-rates-1965-source-telemetry.mjs';
 import { FakeBlobStore, uuid } from './helpers/exchange-rates-store.mjs';
 
 const START = Date.parse('2026-10-17T01:00:00.000Z');
 const [slug, otherSlug] = Object.keys(ORANGE_BRANCHES);
+const TOKEN_URL = 'https://api.superrich1965.com/front/exchange-rate/oauth2/callback';
 // Every collector call carries an existing control version, the shared source guard
 // and an operation/owner identity, exactly as the Netlify worker and Actions fallback do.
 async function harness() {
@@ -35,6 +37,148 @@ async function fetchBody(input) {
   const response = await queryBranchRates(input);
   return { response, body: await response.json() };
 }
+
+async function timeoutHarness(t, phase = 'headers') {
+  t.mock.method(console, 'info', () => {});
+  const h = await harness();
+  h.input.sourceProfile = ANONYMOUS_SOURCE_PROFILE;
+  const source = createAnonymousApiSource({ nowImpl: h.input.nowImpl, fetchImpl: async url => {
+    h.calls.push({ url });
+    if (url === TOKEN_URL) return Response.json({ accessToken: 'synthetic-token', expires_in: 3600 });
+    if (phase === 'headers') throw recordTransportTimeout(new Error('python_source_timeout'), 'headers');
+    if (phase === 'plain_message') throw new Error('python_source_timeout');
+    return new Response(new ReadableStream({ start(controller) {
+      controller.error(recordTransportTimeout(new Error('python_source_failed'), 'body'));
+    } }), { status: 200 });
+  } });
+  h.input.fetchImpl = source.fetchImpl;
+  let observed;
+  h.input.onResult = result => { observed = result; };
+  return { ...h, source, observed: () => observed };
+}
+
+test('only a settled pre-headers Python rate timeout with both locks released is retry eligible', async t => {
+  const h = await timeoutHarness(t);
+  await fetchBody(h.input);
+  const result = h.observed();
+  assert.equal(result.status, 'source_failed');
+  assert.equal(result.retryEligible, true);
+  assert.equal(result.cleanupSucceeded, true);
+  assert.equal(result.sourceEpoch, uuid(90));
+  assert.equal(result.sourceRequestCount, 2);
+  assert.equal(result.diagnostics.at(-1).timeoutPhase, 'headers');
+  assert.equal(h.sourceGuardStore.entries.get(SOURCE_GUARD_KEY).data.unresolvedAttempt, null);
+  assert.equal(h.sourceGuardStore.entries.get(SOURCE_GUARD_KEY).data.leaseId, null);
+  assert.equal(h.store.entries.get(BRANCH_GATE_KEY).data.leaseId, null);
+  await h.source.close();
+});
+
+for (const phase of ['body', 'plain_message']) {
+  test(`${phase} failure is observable but never authorizes the narrow rate retry`, async t => {
+    const h = await timeoutHarness(t, phase);
+    await fetchBody(h.input);
+    const result = h.observed();
+    assert.equal(result.retryEligible, false);
+    assert.equal(result.cleanupSucceeded, true);
+    assert.equal(result.sourceRequestCount, 2);
+    if (phase === 'body') {
+      assert.equal(result.diagnostics.at(-1).status, 200);
+      assert.equal(result.diagnostics.at(-1).reason, 'timeout');
+      assert.equal(result.diagnostics.at(-1).timeoutPhase, 'body');
+    }
+    await h.source.close();
+  });
+}
+
+for (const failedRelease of ['source', 'branch']) {
+  test(`${failedRelease} release CAS failure never authorizes retry or hides the resolved result as unknown`, async t => {
+    const h = await timeoutHarness(t);
+    const affected = failedRelease === 'source' ? h.sourceGuardStore : h.store;
+    const write = affected.setJSON.bind(affected);
+    affected.setJSON = (key, data, options) => data.leaseId === null
+      ? Promise.resolve({ modified: false, etag: null }) : write(key, data, options);
+    await fetchBody(h.input);
+    const result = h.observed();
+    assert.equal(result.status, 'cleanup_failed');
+    assert.equal(result.retryEligible, false);
+    assert.equal(result.cleanupSucceeded, false);
+    assert.equal(result.sourceSucceeded, false);
+    assert.equal(h.sourceGuardStore.entries.get(SOURCE_GUARD_KEY).data.unresolvedAttempt, null);
+    await h.source.close();
+  });
+}
+
+test('a published quote followed by failed release is reported as cleanup failure and remains cached', async t => {
+  t.mock.method(console, 'info', () => {});
+  const h = await harness();
+  const write = h.store.setJSON.bind(h.store);
+  h.store.setJSON = (key, data, options) => key === BRANCH_GATE_KEY && data.leaseId === null
+    ? Promise.resolve({ modified: false, etag: null }) : write(key, data, options);
+  let result;
+  await queryBranchRates({ ...h.input, onResult: value => { result = value; } });
+  assert.equal(result.status, 'cleanup_failed');
+  assert.equal(result.sourceSucceeded, true);
+  assert.equal(result.retryEligible, false);
+  assert.ok(h.store.entries.has(branchCacheKey(slug)));
+});
+
+test('a changed source epoch is rejected before any HTTP', async t => {
+  t.mock.method(console, 'info', () => {});
+  const h = await harness();
+  const result = await fetchBody({ ...h.input, expectedSourceEpoch: uuid(99) });
+  assert.equal(result.body.reason, 'source_epoch_mismatch');
+  assert.equal(h.calls.length, 0);
+});
+
+test('the active per-request gate prevents POST after a pause between token and rate', async t => {
+  t.mock.method(console, 'info', () => {});
+  const h = await harness();
+  const requestGate = { check: null };
+  const calls = [];
+  const source = createAnonymousApiSource({ nowImpl: h.input.nowImpl,
+    beforeRequest: async ({ stage }) => {
+      if (stage === 'rate') await setSourceGuardPaused({ store: h.sourceGuardStore, paused: true, nowMs: START });
+      return requestGate.check !== null && await requestGate.check();
+    }, fetchImpl: async url => { calls.push(url); return Response.json({ accessToken: 'synthetic-token', expires_in: 3600 }); } });
+  let result;
+  await queryBranchRates({ ...h.input, sourceProfile: ANONYMOUS_SOURCE_PROFILE,
+    fetchImpl: source.fetchImpl, requestGate, onResult: value => { result = value; } });
+  assert.deepEqual(calls, [TOKEN_URL]);
+  assert.equal(result.sourceRequestCount, 1);
+  assert.equal(result.retryEligible, false);
+  assert.equal(requestGate.check, null);
+  await source.close();
+});
+
+test('two slow token calls leave the rate request its own HTTP budget instead of reserving another whole quote', async t => {
+  t.mock.method(console, 'info', () => {});
+  const h = await harness();
+  const requestGate = { check: null };
+  const budgets = [], calls = [];
+  let tokenCalls = 0;
+  const source = createAnonymousApiSource({ nowImpl: h.input.nowImpl,
+    beforeRequest: async () => requestGate.check !== null && await requestGate.check(25_000),
+    fetchImpl: async url => {
+      calls.push(url);
+      if (url === TOKEN_URL) {
+        h.advance(25_000);
+        if (++tokenCalls === 1) throw recordTransportTimeout(new Error('python_source_timeout'), 'headers');
+        return Response.json({ accessToken: 'synthetic-token', expires_in: 3600 });
+      }
+      return Response.json(FIXTURE);
+    } });
+  const result = await fetchBody({ ...h.input, sourceProfile: ANONYMOUS_SOURCE_PROFILE,
+    fetchImpl: source.fetchImpl, requestGate, beforeSource: async budgetMs => {
+      budgets.push(budgetMs);
+      return h.input.nowImpl() + budgetMs <= START + 100_000;
+    } });
+  assert.equal(result.response.status, 200);
+  assert.equal(calls.length, 3);
+  assert.equal(tokenCalls, 2);
+  assert.ok(budgets.slice(0, 2).every(budget => budget === ANONYMOUS_SOURCE_PROFILE.deadlineMs));
+  assert.ok(budgets.slice(2).every(budget => budget === 25_000));
+  await source.close();
+});
 
 for (const status of [403, 429, 200]) {
   test(`private diagnostics distinguish upstream ${status} from our cooldown response without exposing source data`, async t => {

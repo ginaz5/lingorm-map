@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createPythonSafariFetch, PYTHON_REQUEST_TIMEOUT_MS } from '../scripts/exchange-rates-1965-python.mjs';
 import { ORANGE_BRANCHES } from '../src/data/exchange-rates-1965-branch.js';
+import { readTransportTimeout } from '../netlify/functions/_shared/exchange-rates-1965-source-telemetry.mjs';
 
 const TOKEN_URL = 'https://api.superrich1965.com/front/exchange-rate/oauth2/callback';
 const RATE_URL = 'https://www.superrich1965.com/api/exchange-rate-service/v1/external-app-exchange-rate/get';
@@ -295,11 +296,47 @@ test('a call gets 25 seconds, then the child is killed and a distinct fixed time
   const fetchImpl = createPythonSafariFetch({ spawnImpl });
   assert.equal(PYTHON_REQUEST_TIMEOUT_MS, 25_000);
   const pending = tokenRequest(fetchImpl);
-  const outcome = assert.rejects(pending, error => fixedError(error, 'python_source_timeout'));
+  const outcome = assert.rejects(pending, error => {
+    assert.equal(readTransportTimeout(error), 'headers');
+    return fixedError(error, 'python_source_timeout');
+  });
   t.mock.timers.tick(PYTHON_REQUEST_TIMEOUT_MS - 1);
   assert.deepEqual(children[0].kills, []);
   t.mock.timers.tick(1);
   assert.deepEqual(children[0].kills, ['SIGKILL']);
   children[0].close(1);
   await outcome;
+});
+
+test('a body timeout preserves HTTP headers and carries distinct private timeout evidence', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const fake = fakeSpawner();
+  const fetchImpl = createPythonSafariFetch({ spawnImpl: fake.spawnImpl });
+  const pending = rateRequest(fetchImpl);
+  headers(fake.children[0]);
+  t.mock.timers.tick(PYTHON_REQUEST_TIMEOUT_MS);
+  fake.children[0].close(1);
+  const response = await pending;
+  assert.equal(response.status, 200);
+  await assert.rejects(response.text(), error => {
+    assert.equal(readTransportTimeout(error), 'body');
+    return fixedError(error);
+  });
+});
+
+test('caller cancellation after headers is never classified as a transport timeout', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const fake = fakeSpawner();
+  const controller = new AbortController();
+  const fetchImpl = createPythonSafariFetch({ spawnImpl: fake.spawnImpl });
+  const pending = rateRequest(fetchImpl, { signal: controller.signal });
+  headers(fake.children[0]);
+  controller.abort();
+  t.mock.timers.tick(PYTHON_REQUEST_TIMEOUT_MS);
+  fake.children[0].close(1);
+  const response = await pending;
+  await assert.rejects(response.text(), error => {
+    assert.equal(readTransportTimeout(error), undefined);
+    return fixedError(error);
+  });
 });

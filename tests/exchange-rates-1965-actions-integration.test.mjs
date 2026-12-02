@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import FIXTURE from './fixtures/superrich1965/exchange-rate-00.json' with { type: 'json' };
-import { parseActionsArgs, renderActionsSummary, runActionsCommand } from '../scripts/exchange-rates-1965-actions.mjs';
+import { parseActionsArgs, renderActionsSummary, runActionsCommand, ACTIONS_SOURCE_PROFILE } from '../scripts/exchange-rates-1965-actions.mjs';
 import { PROJECT_SITE_ID } from '../netlify/functions/_shared/exchange-rates-1965-actions-target.mjs';
-import { actionsSlugs } from '../netlify/functions/_shared/exchange-rates-1965-actions-runner.mjs';
+import { actionsSlugs, ACTIONS_JOB_KEY } from '../netlify/functions/_shared/exchange-rates-1965-actions-runner.mjs';
 import { SOURCE_GUARD_KEY, bootstrapSourceGuard, setSourceGuardPaused } from '../netlify/functions/_shared/exchange-rates-1965-source-guard.mjs';
 import { EXCHANGE_KEYS, createControl } from '../netlify/functions/_shared/exchange-rates-1965-contract.mjs';
 import { branchCacheKey, queryBranchRates } from '../netlify/functions/_shared/exchange-rates-1965-on-demand.mjs';
 import { readBranchRates } from '../netlify/functions/_shared/exchange-rates-1965-branch-cache.mjs';
 import { ORANGE_BRANCHES, isValidBranchQuote } from '../src/data/exchange-rates-1965-branch.js';
+import { quoteExpiryMs } from '../src/data/exchange-rate-timing.js';
+import { recordTransportTimeout } from '../netlify/functions/_shared/exchange-rates-1965-source-telemetry.mjs';
 import { FakeBlobStore, uuid } from './helpers/exchange-rates-store.mjs';
 
 const START = Date.parse('2026-10-20T01:00:00Z');
@@ -546,7 +548,7 @@ test('guard outcome write failure survives lease expiry and a new deployment wit
   assert.equal(first.exitCode, 1);
   assert.equal(first.summary.sourceRequestCount, 1);
   h.sourceGuardStore.beforeSet = null;
-  h.advance(90_000); // past the 89s source lease (80s profile deadline + 9s)
+  h.advance(ACTIONS_SOURCE_PROFILE.deadlineMs + 10_000); // past the Actions source lease
   h.target.deployID = '2'.repeat(24);
   h.input.env.GITHUB_RUN_ID = '1235';
   const second = await h.run();
@@ -658,11 +660,18 @@ test('invalid or unreadable common protection stays a failure, not a neutral ski
 test('a late final control read cannot start publication after the source lease expires', async t => {
   const h = await harness(t);
   const read = h.store.getWithMetadata.bind(h.store);
-  let controlReads = 0;
+  let publishing = false;
+  h.input.queryImpl = options => queryBranchRates({ ...options, beforePublish: async () => {
+    const allowed = await options.beforePublish();
+    publishing = allowed;
+    return allowed;
+  } });
   h.store.getWithMetadata = async (key, options) => {
     const result = await read(key, options);
-    // CLI preflight adds one control read before the five collector reads.
-    if (key === EXCHANGE_KEYS.control && ++controlReads === 6) h.advance(90_000); // past the 89s source lease
+    if (key === EXCHANGE_KEYS.control && publishing) {
+      publishing = false;
+      h.advance(ACTIONS_SOURCE_PROFILE.deadlineMs + 10_000);
+    }
     return result;
   };
   const result = await h.run();
@@ -703,4 +712,139 @@ test('cancellation immediately before requester startup does not leave an unknow
   const guard = h.sourceGuardStore.entries.get(SOURCE_GUARD_KEY).data;
   assert.equal(guard.unresolvedAttempt, null);
   assert.equal(guard.paused, false);
+});
+
+const rateTimeout = () => recordTransportTimeout(new Error('python_source_timeout'), 'headers');
+
+test('a rate timeout settles, waits, opens a new session and recovers all remaining branches', async t => {
+  const h = await harness(t);
+  let posts = 0;
+  h.rateResponse = () => {
+    if (++posts === 16) { h.advance(25_000); throw rateTimeout(); }
+    return Response.json(FIXTURE);
+  };
+  const result = await h.run();
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.summary.published, 38);
+  assert.equal(result.summary.failed, 0);
+  assert.equal(result.summary.sourceValidated, true);
+  assert.equal(result.summary.sourceRequestCount, 41);
+  assert.equal(result.summary.retries.sent, 1);
+  assert.equal(result.summary.retries.recovered, 1);
+  const failedCall = h.calls.filter(call => !call.url.includes('oauth2/callback'))[15];
+  const tokens = h.calls.filter(call => call.url.includes('oauth2/callback'));
+  assert.equal(tokens.length, 2);
+  assert.ok(tokens[1].at - failedCall.at >= 85_000, '25s timeout followed by at least the 60s protection gap');
+  assert.equal(result.summary.results[15].sourceRequestCount, 3);
+  assert.equal(result.summary.coverage.valid, 38);
+  const requests = h.calls.length;
+  const replay = await h.run();
+  assert.equal(replay.summary.replayed, true);
+  assert.equal(replay.summary.sourceRequestCount, 0);
+  assert.equal(h.calls.length, requests);
+  assert.doesNotMatch(JSON.stringify(result), /PRIVATE_SOURCE_TOKEN/);
+});
+
+test('a second rate timeout stops and the next round starts with previously untouched branches', async t => {
+  const h = await harness(t);
+  let posts = 0;
+  h.rateResponse = () => {
+    if (++posts >= 16) { h.advance(25_000); throw rateTimeout(); }
+    return Response.json(FIXTURE);
+  };
+  const first = await h.run();
+  assert.equal(first.exitCode, 1);
+  assert.equal(first.summary.published, 15);
+  assert.equal(first.summary.failed, 1);
+  assert.equal(first.summary.notAttempted, 22);
+  assert.equal(first.summary.retries.sent, 1);
+  assert.equal(first.summary.retries.exhausted, 1);
+  assert.equal(first.summary.coverage.valid, 15);
+  h.advance(120_000);
+  h.input.env.GITHUB_RUN_ID = '1235';
+  h.rateResponse = () => Response.json(FIXTURE);
+  const offset = h.calls.length;
+  const second = await h.run();
+  assert.equal(second.exitCode, 0);
+  assert.equal(second.summary.coverage.valid, 38);
+  const firstPost = h.calls.slice(offset).find(call => !call.url.includes('oauth2/callback'));
+  assert.equal(JSON.parse(firstPost.options.body).filters[1].value, ORANGE_BRANCHES[SLUGS[16]].branchNo);
+  assert.deepEqual(second.summary.results.map(entry => entry.slug), SLUGS, 'ledger results retain canonical order');
+});
+
+test('a pause during retry waiting sends no second request and retains the first attempt count', async t => {
+  const h = await harness(t);
+  h.rateResponse = () => { throw rateTimeout(); };
+  h.input.sleepImpl = async ms => {
+    h.advance(ms);
+    await setSourceGuardPaused({ store: h.sourceGuardStore, paused: true, nowMs: h.input.nowImpl() });
+  };
+  const result = await h.run();
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.summary.sourceRequestCount, 2);
+  assert.equal(h.calls.length, 2);
+  assert.equal(result.summary.retries.reserved, 1);
+  assert.equal(result.summary.retries.sent, 0);
+  assert.equal(h.sourceGuardStore.entries.get(SOURCE_GUARD_KEY).data.unresolvedAttempt, null);
+});
+
+test('retry can recover from a cache filled during waiting without miscounting source validation', async t => {
+  const h = await harness(t);
+  let posts = 0;
+  h.rateResponse = () => {
+    if (++posts === 1) throw rateTimeout();
+    return Response.json(FIXTURE);
+  };
+  h.input.sleepImpl = async ms => {
+    h.advance(ms);
+    if (ms < 60_000) return;
+    const now = h.input.nowImpl();
+    h.store.seed(branchCacheKey(SLUG), { schemaVersion: 1, slug: SLUG, controlVersion: uuid(1),
+      attemptedAt: new Date(now).toISOString(), completedAt: new Date(now).toISOString(),
+      expiresAt: new Date(quoteExpiryMs(now)).toISOString(), branch: { slug: SLUG, ...ORANGE_BRANCHES[SLUG], status: 'ok',
+        rates: { USD_1965: { denom: 'USD_1965', rateScaledE6: 33_000_000, displayDecimals: 2, unavailableReason: null },
+          TWD_1965: { denom: 'TWD_1965', rateScaledE6: 1_000_000, displayDecimals: 3, unavailableReason: null } } } });
+  };
+  const result = await h.run();
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.summary.cacheHit, 1);
+  assert.equal(result.summary.published, 37);
+  assert.equal(result.summary.retries.recovered, 1);
+  assert.equal(result.summary.results[0].sourceRequestCount, 2);
+  assert.equal(result.summary.sourceRequestCount, h.calls.length);
+  assert.equal(result.summary.sourceValidated, false, 'cache recovery was not source-validated by this run');
+  assert.equal(result.summary.coverage.valid, 38);
+});
+
+test('an existing third-failure breaker prevents retry despite unused retry quota', async t => {
+  const h = await harness(t);
+  const guard = h.sourceGuardStore.entries.get(SOURCE_GUARD_KEY).data;
+  guard.breaker.consecutiveFailedRuns = 2;
+  h.sourceGuardStore.seed(SOURCE_GUARD_KEY, guard);
+  h.rateResponse = () => { throw rateTimeout(); };
+  const result = await h.run();
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.summary.retries.sent, 0);
+  assert.equal(h.calls.length, 2);
+  assert.ok(Date.parse(h.sourceGuardStore.entries.get(SOURCE_GUARD_KEY).data.breaker.blockedUntil) > h.input.nowImpl());
+});
+
+test('coverage does not report old-control quotes as available if disabled during its reads', async t => {
+  const h = await harness(t);
+  const read = h.store.getWithMetadata.bind(h.store);
+  let disabled = false;
+  h.store.getWithMetadata = async (key, options) => {
+    if (!disabled && key === branchCacheKey(SLUG) && h.store.entries.get(ACTIONS_JOB_KEY)?.data.status === 'complete') {
+      disabled = true;
+      h.store.seed(EXCHANGE_KEYS.control, createControl({ enabled: false, controlVersion: uuid(999),
+        nowMs: h.input.nowImpl(), updatedBy: 'manual', disabledReason: 'manual' }));
+    }
+    return read(key, options);
+  };
+  const result = await h.run();
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.summary.published, 38, 'historical publication counts remain intact');
+  assert.equal(result.summary.coverage.valid, 0);
+  assert.equal(result.summary.coverage.reason, 'disabled');
+  assert.equal(h.calls.length, 39);
 });

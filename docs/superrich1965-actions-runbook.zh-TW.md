@@ -1,7 +1,10 @@
 # SuperRich 1965：Netlify 派工、Actions 取價與手動維運
 
-更新：2026-11-30。橘標自動取價由 Netlify 定時派送 GitHub Actions，保留 `workflow_dispatch` 手動維運。
+更新：2026-12-02。橘標自動取價由 Netlify 定時派送 GitHub Actions，保留 `workflow_dispatch` 手動維運。
 來源使用 Python／Safari 傳輸，發布到 Netlify Blobs；Netlify 提供只讀 API。
+
+2026-12-02 的單店逾時 retry 與更新優先順序為本機程式變更；部署與真正定時輪次的驗收尚待執行，
+不得以本機 mock 測試推定正式站已採用新行為。
 
 - Netlify 的 `exchange-rates-1965-dispatch` 以 `7,37 1-15 * * *` 派送，UTC 01:07～15:37
   （泰國 08:07～22:37），每天 30 輪。GitHub workflow 已移除 cron，避免依賴其漏跑的 timer。
@@ -12,6 +15,8 @@
 - GitHub runner 仍可能排隊，來源也可能失敗；派送成功不等於發布報價成功，報價依原有效期到期。
 - 每輪逐店檢查時，當前 UTC 半小時內取得且仍可用的報價會重用。38 家都符合時，整輪為 cache hit、
   零來源請求；延遲跨過半小時邊界時，依實際執行時間重新判斷。
+- 每輪依既有快取的缺漏、到期與取得時間安排執行順序，優先補上較久未更新的分店；
+  ledger 的逐店結果仍維持正式 mapping 的固定順序。單店反覆失敗不應讓相同的後半分店每輪都未嘗試。
 - 舊 Netlify 橘標 Python collector／worker、建置打包與專用控制 CLI 已退役；新的 timer 只派送，不取價。
   公開 API、Blobs 與舊控制資料
   的保留方式見 [Netlify 快取維運](superrich1965-netlify-runbook.zh-TW.md)。
@@ -25,6 +30,7 @@
 - 自動派送以 CLI 實際開始執行的時間為準，允許 UTC 01:00 起、16:00 前
   （泰國 08:00 起、23:00 前）。超出時段時，CLI 在開啟 store 或發出來源請求前回傳
   exit 3（`outside_schedule`），workflow 明確失敗並說明沒有取價。一般人工操作仍可在任何時間執行。
+  這是整輪的開始時段；合法開始的工作可在 UTC 16:00 後完成或重試，但仍受同一份 12 分鐘預算限制。
 - Environment 沿用 `superrich1965-preview` 名稱；Secret `NETLIFY_AUTH_TOKEN` 與 variable `NETLIFY_SITE_ID` 使用既有專用設定。名稱不代表 PAT 權限只限 Preview 或單一 store。
 - `preview-reviewed` 綁定已審閱的 immutable Preview；`production` 使用 `published-main` policy，
   從固定 Netlify site 的 published deploy 核對 ready／main／production 與完整 40 字元 SHA，開啟 store 前固定本輪身分。
@@ -84,7 +90,7 @@ gh workflow run exchange-rates-1965.yml --repo ginaz5/lingorm-map --ref main -f 
 ## 結果與故障處理
 
 核對 requested／published／sourceSucceeded／cacheHit／failed／notAttempted、
-sourceValidated 與 replayed。只有完成發布的逐店結果及有效 quote 才代表對外可用；
+sourceValidated 與 replayed，並核對 `retries` 與 `coverage`。只有完成發布的逐店結果及有效 quote 才代表對外可用；
 部分成功不能寫成全店成功。cache hit 或歷史 replay 不算新的來源驗收。
 公開 API 的方法、控制版本與時間檢查見[匯率資料契約](exchange-rate-contract.zh-TW.md)。
 
@@ -97,9 +103,44 @@ sourceValidated 與 replayed。只有完成發布的逐店結果及有效 quote 
 
 串行逐店間隔 2～5 秒，整輪應用預算 12 分鐘、workflow job 20 分鐘。
 Token 更新會保留 30 秒安全邊界；已知 token 接近到期時先在無來源 lease 下等待。
-token GET 的 Python 逾時可在同一 quote 內重試一次，來源請求與診斷上限為 3；
-rate POST、HTTP 錯誤與 challenge 不重試。詳細例外與原因見
-[技術決策](../note/TECH_DECISIONS.md#2026-10-23橘標來源逾時放寬與-token-逾時單次重試)。
+每個 HTTP 呼叫維持 25 秒上限。Actions 在每次 token GET（含其 retry）與 rate POST 前，
+以最多 8 秒核對部署、control 與 lease；Actions 的 quote request 預算為 100 秒、deadline 為 105 秒，
+來源 lease 為 114 秒。這包含最壞 75 秒來源 HTTP 與 24 秒請求前檢查；其他 caller 的 base anonymous profile
+仍為 75／80 秒，沒有連帶放寬。
+啟動新嘗試前保留 180 秒完整單店路徑及 30 秒收尾，包含 token 到期前最多約 47 秒的準備等待。
+先前設計的 120＋15 秒未完整計入這些準備與每次請求前的檢查，因此不作為實作預算；
+不能只因還剩一次 HTTP 的時間便開始取價。
+
+### 單店逾時重試
+
+token GET 的 Python 逾時保留同一 quote 內的一次重試；每個 quote 最多 3 次來源 HTTP。
+新增的 rate retry 位於 Actions 的逐店協調層，每店最多 2 次 quote 嘗試、整輪最多 2 次額外嘗試。
+只有 Python 在收到 rate headers 前發生的明確傳輸逾時符合資格；任意網路、body、JSON 或 HTTP 錯誤
+不能推定為可重試逾時。來源 HTTP 次數包含 token GET、token retry 與 rate POST，不能只計 quote 次數。
+
+第一次失敗須已完成持久結案、成功釋放來源與分店 lease，且沒有未知結果或取消，才可保留 retry 名額。
+第一次結果與 retry 名額先寫入 operation ledger，再等待既有失敗間隔（通常至少 60 秒）加 0～5 秒隨機延遲。
+單次 retry 等待最多 120 秒；超過上限或無法保留完整嘗試與收尾預算便停止，不等待較長的 breaker 冷卻。
+等待時不持有來源 lease，結束後重新核對 control、原本固定的 deploy／SHA、source epoch、source guard
+與剩餘預算，再建立新的 anonymous session。不得解除舊 session 的 failed 狀態來略過保護。
+
+403／429／challenge、HTTP 錯誤、token／資料驗證失敗、storage／發布失敗、清理不明、取消、
+lease 遺失、換版或 control／epoch 變更均不觸發新的 rate retry。breaker 按失敗嘗試累計；
+即使還有 retry 名額，只要已進入冷卻或 paused 就停止。第二次仍失敗時停止本輪，保留已發布與其他原有效報價。
+
+ledger 分開保存嘗試歷史與分店最終結果；第一次失敗後由合法快取恢復，不算本輪新的來源驗證。
+同一 run 的終止結果只能重播，不再發出來源請求；中途未結案的嘗試也不自動接續。
+既有 v1 紀錄保留，讀取與逾期 running 的收尾須依原格式處理，不重設 guard、epoch 或 breaker。
+詳細背景見[技術決策](../note/TECH_DECISIONS.md#2026-12-02橘標單店逾時的受控重試與更新順序)。
+
+摘要的 `retries` 分別列出 reserved／sent／recovered／exhausted／budgetSkipped，區分已保留名額、
+已發出來源重試、重試恢復、第二次嘗試仍失敗及預算不足；重試命中快取時可 recovered 而 sent 為 0。
+`failedAttempts` 保留已恢復的首次失敗次數，與最終失敗分店數分開。`coverage` 列出檢查時間、有效家數／總家數、
+即將到期家數與最早到期時間。兩者是不同指標，不能將有效舊價算成此次發布，也不能把首次失敗歷史抹去。
+
+維運須同時核對本輪取價結果與目前有效報價覆蓋：job 失敗時仍可能有有效舊快取，job 成功的 cache hit
+也不代表本輪重新查價。另記錄派工至 CLI 開始的延遲、逐店完成時間與到期前剩餘時間。
+目前 timer 仍為 07／37 分，報價有效期維持原規則；未以提前 timer 或延長舊價代替 retry 與實際覆蓋驗收。
 
 403／429／challenge 即停止並保留跨 target 冷卻。unknown outcome 不因 lease 過期
 自動解鎖；先 source-pause 並檢查 source-status，無法確認時保持 paused。
@@ -125,6 +166,10 @@ source-resume／人工 reconciliation，須先查明實際來源結果與精確 
 ## 回滾
 
 先將 GitHub 排程 variable 設為 `false`，並停用 Netlify dispatcher，等待執行中的 run 結束並核對 source guard。
+若要退回只支援 v1 ledger 的 Actions runner，須先確認 v2 工作已正常結案。v2 工作若被強制中止，
+active-job pointer 可能仍指向 v2 running 紀錄；舊 runner 即使等到逾期，也無法驗證並自動回收它。
+此時先使用支援 v2 的版本完成 ledger 與 source guard 查核及安全收尾，再回滾；未知來源結果仍依
+source-pause／人工 reconciliation 流程處理，不刪除 ledger、guard 或重設 epoch 來繞過保護。
 程式回滾使用經審閱的 Git revert 與 Deploy Preview；若退回 environment-reviewed policy，
 先核對實際正式部署並重新設定其 SHA variable，避免再次因舊值阻斷取價。
 若要恢復已退役的 Netlify collector，須另行還原並審閱完整 scheduler／worker、打包與控制流程。

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAnonymousApiSource, ANONYMOUS_SOURCE_PROFILE } from '../netlify/functions/_shared/exchange-rates-1965-anonymous.mjs';
-import { readSourceRequests } from '../netlify/functions/_shared/exchange-rates-1965-source-telemetry.mjs';
+import { readSourceRequests, recordTransportTimeout } from '../netlify/functions/_shared/exchange-rates-1965-source-telemetry.mjs';
 import { SOURCE_BASE_URL, SOURCE_USER_AGENT } from '../netlify/functions/_shared/exchange-rates-1965-source.mjs';
 import { ORANGE_BRANCHES } from '../src/data/exchange-rates-1965-branch.js';
 
@@ -432,4 +432,50 @@ test('a longer request budget does not make fresh tokens wait for expiry', async
   await request(source);
   assert.equal(source.getReadyAtMs(), START);
   await source.close();
+});
+
+test('each real HTTP call, including a token retry, checks the live request gate', async () => {
+  const checks = [], calls = [];
+  const source = createAnonymousApiSource({ nowImpl: () => START,
+    beforeRequest: async ({ stage }) => { checks.push(stage); return true; },
+    fetchImpl: async url => {
+      calls.push(url);
+      if (calls.length === 1) throw recordTransportTimeout(timeoutError(), 'headers');
+      return url === TOKEN_URL ? tokenResponse() : Response.json({ ok: true });
+    } });
+  const response = await request(source);
+  assert.deepEqual(checks, ['token', 'token', 'rate']);
+  assert.deepEqual(calls, [TOKEN_URL, TOKEN_URL, RATE_URL]);
+  assert.equal(readSourceRequests(response)[0].timeoutPhase, 'headers');
+  await source.close();
+});
+
+test('a denied token retry counts only the first timed-out request', async () => {
+  let checks = 0, calls = 0;
+  const source = createAnonymousApiSource({ beforeRequest: async () => ++checks === 1,
+    fetchImpl: async () => { calls++; throw recordTransportTimeout(timeoutError(), 'headers'); } });
+  await assert.rejects(request(source), error => {
+    assert.deepEqual(readSourceRequests(error).map(d => [d.stage, d.reason, d.timeoutPhase]), [['token', 'timeout', 'headers']]);
+    return true;
+  });
+  assert.equal(calls, 1);
+  assert.equal(checks, 2);
+  await source.close();
+});
+
+test('denying before token or rate never invents source HTTP observations', async () => {
+  for (const deniedStage of ['token', 'rate']) {
+    const calls = [];
+    const source = createAnonymousApiSource({ nowImpl: () => START,
+      beforeRequest: async ({ stage }) => stage !== deniedStage,
+      fetchImpl: async url => { calls.push(url); return tokenResponse(); } });
+    await assert.rejects(request(source), error => {
+      const diagnostics = readSourceRequests(error);
+      assert.equal(diagnostics.length, deniedStage === 'token' ? 0 : 1);
+      if (deniedStage === 'rate') assert.equal(diagnostics[0].reason, null);
+      return true;
+    });
+    assert.deepEqual(calls, deniedStage === 'token' ? [] : [TOKEN_URL]);
+    await source.close();
+  }
 });

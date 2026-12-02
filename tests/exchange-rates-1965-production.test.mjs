@@ -10,6 +10,7 @@ import { branchCacheKey } from '../netlify/functions/_shared/exchange-rates-1965
 import { FakeBlobStore, uuid } from './helpers/exchange-rates-store.mjs';
 import { NETLIFY_CONTROL_KEY } from '../netlify/functions/_shared/exchange-rates-1965-netlify.mjs';
 import { ORANGE_BRANCHES } from '../src/data/exchange-rates-1965-branch.js';
+import { recordTransportTimeout } from '../netlify/functions/_shared/exchange-rates-1965-source-telemetry.mjs';
 
 const SHA = 'a'.repeat(40), DEPLOY_SHA = 'b'.repeat(40), DEPLOY = '1'.repeat(24);
 const START = Date.parse('2026-10-22T01:00:00Z');
@@ -267,9 +268,40 @@ test('deployment mismatch before source stops without source HTTP or quote publi
 });
 
 test('deployment change during source HTTP prevents publication and settles the known source attempt',async t=>{
-  const h=await harness(t);h.verify=count=>count===1;const result=await h.run();assert.equal(result.exitCode,1);
+  const h=await harness(t);let current=true;h.verify=()=>current;
+  const fetch=h.input.pythonFetchImpl;
+  h.input.pythonFetchImpl=async(url,options)=>{const response=await fetch(url,options);if(!String(url).includes('oauth2/callback'))current=false;return response;};
+  const result=await h.run();assert.equal(result.exitCode,1);
   assert.equal(result.summary.sourceSucceeded,1);assert.equal(result.summary.published,0);assert.equal(h.http.length,2);
   assert.equal(h.store.entries.has(branchCacheKey(FIRST_SLUG)),false);assert.equal(h.sourceGuardStore.entries.get(SOURCE_GUARD_KEY).data.unresolvedAttempt,null);
+});
+
+test('deployment change after token GET prevents the rate POST',async t=>{
+  const h=await harness(t);let current=true;h.verify=()=>current;
+  const fetch=h.input.pythonFetchImpl;
+  h.input.pythonFetchImpl=async(url,options)=>{const response=await fetch(url,options);current=false;return response;};
+  const result=await h.run();assert.equal(result.exitCode,1);
+  assert.equal(h.http.length,1);assert.equal(result.summary.published,0);
+  assert.equal(result.summary.retries.sent,0);
+  assert.equal(h.sourceGuardStore.entries.get(SOURCE_GUARD_KEY).data.unresolvedAttempt,null);
+});
+
+test('a scheduled round started before closing may finish its bounded retry after closing',async t=>{
+  const h=await harness(t,Date.parse('2026-10-22T15:59:00Z'));
+  h.input.env={...SCHEDULE_ENV};
+  let failed=false;
+  const fetch=h.input.pythonFetchImpl;
+  h.input.pythonFetchImpl=async(url,options)=>{
+    if(!String(url).includes('oauth2/callback')&&!failed){
+      failed=true;h.http.push({url,options});await h.input.sleepImpl(25_000,options.signal);
+      throw recordTransportTimeout(new Error('python_source_timeout'),'headers');
+    }
+    return fetch(url,options);
+  };
+  const result=await h.run();
+  assert.equal(result.exitCode,0);assert.equal(result.summary.published,38);
+  assert.equal(result.summary.retries.sent,1);assert.equal(result.summary.retries.recovered,1);
+  assert.ok(h.input.nowImpl()>Date.parse('2026-10-22T16:00:00Z'));
 });
 
 test('missing control or paused guard keeps production source untouched',async t=>{
