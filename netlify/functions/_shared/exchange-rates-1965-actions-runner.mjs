@@ -6,6 +6,7 @@ import { TOKEN_FAILURE_REASONS } from './exchange-rates-1965-source-telemetry.mj
 
 export const ACTIONS_BUDGET_MS = 12 * 60_000;
 export const ACTIONS_ATTEMPT_BUDGET_MS = 180_000;
+export const ACTIONS_CACHE_BUDGET_MS = 30_000;
 export const ACTIONS_FINALIZE_BUDGET_MS = 30_000;
 export const ACTIONS_MAX_RETRY_WAIT_MS = 120_000;
 export const ACTIONS_MAX_RETRIES = 2;
@@ -102,6 +103,27 @@ function branchResult(value, slug) {
   return { slug, status: value.status, sourceSucceeded: value.sourceSucceeded, sourceRequestCount: value.sourceRequestCount,
     reason: value.reason === null || value.reason === undefined ? null : safeReason(value.reason),
     retryAt: isoOrNull(value.retryAt), diagnostics: safeDiagnostics(value.diagnostics) };
+}
+
+/** Cache completion has a closed zero-source result contract. Validate raw
+ * callback values as well as telemetry so neither can hide an HTTP attempt.
+ * @param {unknown} value
+ */
+function isCacheOnlyResult(value) {
+  return isObject(value) && ['cache_hit', 'not_attempted'].includes(value.status) &&
+    value.sourceSucceeded === false && value.sourceRequestCount === 0 && value.retryEligible !== true &&
+    (value.sourceEpoch === undefined || value.sourceEpoch === null) &&
+    (value.diagnostics === undefined || Array.isArray(value.diagnostics) && value.diagnostics.length === 0) &&
+    (value.status !== 'cache_hit' || value.reason == null && value.retryAt == null);
+}
+
+/** Retain bounded source evidence from a misbehaving cache callback while
+ * refusing to classify it as a successful cache read.
+ * @param {unknown} value @param {string} slug
+ */
+function invalidCacheResult(value, slug) {
+  return branchResult({ ...(isObject(value) ? value : untouched(slug)),
+    status: 'source_unknown', reason: 'invalid_result' }, slug);
 }
 
 /** A final branch disposition is separate from its counted source attempts.
@@ -272,7 +294,7 @@ function validJob(value, nowMs) {
 /** Durable invocation ledger and bounded serial collector. The caller supplies a reviewed
  * branch collector and its target/source stores; this module never opens a network client.
  * @param {{store:any,repository:string,runId:string,commit:string,controlVersion:string,target:any,mode:'publish-all-python',scope:'all',
- * collectorImpl:(input:any)=>Promise<any>,signal?:AbortSignal,nowImpl?:()=>number,randomUUIDImpl?:()=>string,
+ * collectorImpl:(input:any)=>Promise<any>,cacheCollectorImpl?:(input:any)=>Promise<any>,signal?:AbortSignal,nowImpl?:()=>number,randomUUIDImpl?:()=>string,
  * randomImpl?:()=>number,sleepImpl?:(ms:number,signal:AbortSignal)=>Promise<void>,branchOrder?:string[],
  * retryCheckImpl?:(input:any)=>Promise<{ok:boolean,reason?:string,retryAtMs?:number|null}>}} input
  */
@@ -392,15 +414,32 @@ export async function runActionsCollector(input) {
     timeoutId = setTimeout(() => budgetController.abort('deadline'), Math.max(0, operation.deadlineAtMs - nowImpl()));
 
     const admissionBudget = ACTIONS_ATTEMPT_BUDGET_MS + ACTIONS_FINALIZE_BUDGET_MS;
-    const stoppedReason = () => signal.aborted && !budgetController.signal.aborted ? 'aborted'
-      : nowImpl() + admissionBudget >= operation.deadlineAtMs ? 'deadline' : 'lease_lost';
+    const cacheAdmissionBudget = ACTIONS_CACHE_BUDGET_MS + ACTIONS_FINALIZE_BUDGET_MS;
+    const hasCacheCollector = typeof input.cacheCollectorImpl === 'function';
+    let cacheOnly = false;
+    const stoppedReason = (budget = admissionBudget) => signal.aborted && !budgetController.signal.aborted ? 'aborted'
+      : nowImpl() + budget >= operation.deadlineAtMs ? 'deadline' : 'lease_lost';
+    /** A smaller read-only admission never follows ownership failure alone.
+     * Revalidate the same operation/job with the cache budget before proceeding.
+     * Once selected, cache-only completion cannot resume source work.
+     * @param {string} [slug]
+     */
+    const admitFirstAttempt = async slug => {
+      if (!cacheOnly && hasCacheCollector && nowImpl() + admissionBudget >= operation.deadlineAtMs) cacheOnly = true;
+      if (await owns(cacheOnly ? cacheAdmissionBudget : admissionBudget, slug)) return true;
+      if (!cacheOnly && hasCacheCollector && nowImpl() + admissionBudget >= operation.deadlineAtMs) {
+        cacheOnly = true;
+        return owns(cacheAdmissionBudget, slug);
+      }
+      return false;
+    };
     const jitter = () => {
       const value = randomImpl();
       return Math.floor(Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0)) * 5_000);
     };
     for (let orderIndex = 0; orderIndex < order.length; orderIndex++) {
       const slug = order[orderIndex], index = slugs.indexOf(slug);
-      if (!await owns(admissionBudget)) return await finish(stoppedReason(), 1);
+      if (!await admitFirstAttempt()) return await finish(stoppedReason(cacheOnly ? cacheAdmissionBudget : admissionBudget), 1);
       let attempt = 1;
       while (attempt <= 2) {
         const reservedAtMs = nowImpl();
@@ -441,10 +480,12 @@ export async function runActionsCollector(input) {
           if (ready.retryAtMs != null && ready.retryAtMs > nowImpl()) return await finish('cooldown', 1);
         }
 
+        if (attempt === 1 ? !await admitFirstAttempt(slug) : !await owns(admissionBudget, slug)) {
+          return await finish(stoppedReason(cacheOnly ? cacheAdmissionBudget : admissionBudget), 1);
+        }
         const startedAtMs = nowImpl();
         const attemptDeadlineAtMs = Math.min(operation.deadlineAtMs - ACTIONS_FINALIZE_BUDGET_MS,
-          startedAtMs + ACTIONS_ATTEMPT_BUDGET_MS);
-        if (!await owns(admissionBudget, slug)) return await finish(stoppedReason(), 1);
+          startedAtMs + (cacheOnly ? ACTIONS_CACHE_BUDGET_MS : ACTIONS_ATTEMPT_BUDGET_MS));
         if (operation.schemaVersion === 2) {
           const attempts = operation.attempts.map((/** @type {any[]} */ entries) => [...entries]);
           attempts[index][attempt - 1] = { ...attempts[index][attempt - 1], startedAtMs };
@@ -454,15 +495,30 @@ export async function runActionsCollector(input) {
         }
         const attemptController = new AbortController();
         const attemptSignal = AbortSignal.any([signal, attemptController.signal]);
+        /** @type {(value:any)=>void} */
+        let stopCache = () => {};
+        const cacheStopped = new Promise(resolve => { stopCache = resolve; });
+        const cacheAbort = () => stopCache(untouched(slug, signal.aborted && !budgetController.signal.aborted ? 'cancelled' : 'deadline'));
+        if (cacheOnly) {
+          attemptSignal.addEventListener('abort', cacheAbort, { once: true });
+          // Cancellation can arrive during the awaited start-record write,
+          // before this listener exists. Do not wait for another abort event.
+          if (attemptSignal.aborted) cacheAbort();
+        }
         const attemptTimer = setTimeout(() => attemptController.abort('deadline'), Math.max(0, attemptDeadlineAtMs - nowImpl()));
         /** @type {any} */
         let observed = null;
+        /** @type {any} */
+        let invalidCacheEvidence = null;
+        let invalidCacheTelemetry = false, acceptingResult = true;
         let returned, collectorThrew = false;
         try {
-          returned = await collectorImpl({ slug, signal: attemptSignal, attempt, attemptDeadlineAtMs,
+          const collect = cacheOnly ? input.cacheCollectorImpl : collectorImpl;
+          if (typeof collect !== 'function') throw new Error('invalid_configuration');
+          const work = collect({ slug, signal: attemptSignal, attempt, attemptDeadlineAtMs, cacheOnly,
             deadlineAtMs: operation.deadlineAtMs, operationId, operationKey, ownerId,
             beforeSource: async (budget = SOURCE_START_BUDGET_MS) => {
-              if (attemptSignal.aborted || nowImpl() + budget >= attemptDeadlineAtMs ||
+              if (cacheOnly || attemptSignal.aborted || nowImpl() + budget >= attemptDeadlineAtMs ||
                   !await owns(budget + ACTIONS_FINALIZE_BUDGET_MS, slug)) return false;
               // Ownership checks read remote state. That wait can consume the
               // attempt's remaining budget even while the whole round is live.
@@ -474,20 +530,39 @@ export async function runActionsCollector(input) {
               return !attemptSignal.aborted && nowImpl() < attemptDeadlineAtMs;
             },
             canContinue: () => !attemptSignal.aborted && nowImpl() < attemptDeadlineAtMs,
-            onResult: (/** @type {any} */ result) => { observed = result; } });
+            onResult: (/** @type {any} */ result) => {
+              if (!acceptingResult) return;
+              if (cacheOnly && !isCacheOnlyResult(result)) {
+                invalidCacheTelemetry = true;
+                invalidCacheEvidence ??= result;
+              }
+              observed = result;
+            } });
+          returned = cacheOnly ? await Promise.race([work, cacheStopped]) : await work;
         } catch {
           collectorThrew = true;
           observed ??= { status: 'source_unknown', sourceSucceeded: false, sourceRequestCount: 0,
             reason: attemptSignal.aborted ? 'aborted' : 'unknown_outcome' };
-        } finally { clearTimeout(attemptTimer); }
-        const normalized = branchResult(observed ?? returned, slug);
+        } finally {
+          acceptingResult = false;
+          clearTimeout(attemptTimer);
+          attemptSignal.removeEventListener('abort', cacheAbort);
+        }
+        const invalidCacheReturn = cacheOnly && !isCacheOnlyResult(returned);
+        let normalized = cacheOnly && (invalidCacheTelemetry || invalidCacheReturn)
+          ? invalidCacheResult(invalidCacheTelemetry ? invalidCacheEvidence : returned, slug)
+          : branchResult(observed ?? returned, slug);
+        if (cacheOnly && !invalidCacheTelemetry && !invalidCacheReturn &&
+            (attemptSignal.aborted || nowImpl() >= attemptDeadlineAtMs)) {
+          normalized = untouched(slug, signal.aborted && !budgetController.signal.aborted ? 'cancelled' : 'deadline');
+        }
         if (operation.schemaVersion === 2) {
           const attempts = operation.attempts.map((/** @type {any[]} */ entries) => [...entries]);
           const raw = observed ?? returned;
           attempts[index][attempt - 1] = { ...attempts[index][attempt - 1], state: 'settled',
             completedAtMs: nowImpl(), result: normalized,
             sourceEpoch: UUID.test(raw?.sourceEpoch ?? '') ? raw.sourceEpoch : null,
-            retryEligible: !collectorThrew && !attemptSignal.aborted && eligibleRetry(raw, normalized) };
+            retryEligible: !cacheOnly && !collectorThrew && !attemptSignal.aborted && eligibleRetry(raw, normalized) };
           results = results.map((result, resultIndex) => resultIndex === index ? aggregateAttempts(slug, attempts[index]) : result);
           await persistOperation({ ...operation, currentSlug: null, results, attempts });
         } else {
@@ -496,7 +571,7 @@ export async function runActionsCollector(input) {
         }
         const result = results[index];
         if (collectorThrew) return await finish(signal.aborted ? 'aborted' : 'unknown_outcome', 1);
-        if (attemptSignal.aborted) return await finish(normalized.status === 'not_attempted' &&
+        if (attemptSignal.aborted || cacheOnly && nowImpl() >= attemptDeadlineAtMs) return await finish(normalized.status === 'not_attempted' &&
           normalized.sourceRequestCount === 0 && normalized.reason === 'cancelled'
           ? 'cancelled' : signal.aborted ? 'aborted' : 'deadline', 1);
         if (['cache_hit', 'published'].includes(result.status)) break;
@@ -512,7 +587,7 @@ export async function runActionsCollector(input) {
       if (orderIndex + 1 < order.length && result.sourceRequestCount > 0) {
         const random = randomImpl();
         const ms = 2_000 + Math.floor(Math.max(0, Math.min(1, Number.isFinite(random) ? random : 0)) * 3_000);
-        if (nowImpl() + ms + admissionBudget >= operation.deadlineAtMs) return await finish('deadline', 1);
+        if (nowImpl() + ms + (hasCacheCollector ? cacheAdmissionBudget : admissionBudget) >= operation.deadlineAtMs) return await finish('deadline', 1);
         await sleepImpl(ms, signal);
       }
     }

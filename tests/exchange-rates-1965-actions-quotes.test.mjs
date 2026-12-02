@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { inspectActionsQuotes, createBoundedActionsStore } from '../scripts/exchange-rates-1965-actions-quotes.mjs';
+import { inspectActionsQuotes, createBoundedActionsStore, readActionsBranchCache } from '../scripts/exchange-rates-1965-actions-quotes.mjs';
 import { ORANGE_BRANCHES } from '../src/data/exchange-rates-1965-branch.js';
 import { quoteExpiryMs } from '../src/data/exchange-rate-timing.js';
 import { branchCacheKey } from '../netlify/functions/_shared/exchange-rates-1965-branch-cache.mjs';
 import { FakeBlobStore, enabledControl, uuid } from './helpers/exchange-rates-store.mjs';
+import { EXCHANGE_KEYS } from '../netlify/functions/_shared/exchange-rates-1965-contract.mjs';
 
 const START = Date.parse('2026-12-02T02:00:00.000Z');
 const SLUGS = Object.keys(ORANGE_BRANCHES);
@@ -22,6 +23,143 @@ function quote(slug, attemptedAtMs = START, expiresAtMs = quoteExpiryMs(attempte
 function seedAll(store, attemptedAtMs = START) {
   for (const slug of SLUGS) store.seed(branchCacheKey(slug), quote(slug, attemptedAtMs));
 }
+
+const CACHE_SLUG = SLUGS[0];
+function cacheReaderHarness() {
+  const store = new FakeBlobStore();
+  store.seed(EXCHANGE_KEYS.control, CONTROL);
+  store.seed(branchCacheKey(CACHE_SLUG), quote(CACHE_SLUG));
+  let now = START + 1_000;
+  const input = { store, slug: CACHE_SLUG, controlVersion: CONTROL.controlVersion, nowImpl: () => now };
+  return { store, input, advance: ms => { now += ms; }, read: options => readActionsBranchCache({ ...input, ...options }) };
+}
+
+test('cache-only completion reads control, current-slot quote and control without any mutation or source evidence', async () => {
+  const h = cacheReaderHarness();
+  const saved = structuredClone([...h.store.entries]);
+  let checks = 0;
+  const result = await h.read({ beforeRead: async () => { checks++; return true; } });
+  assert.deepEqual(result, { status: 'cache_hit', sourceSucceeded: false, sourceRequestCount: 0,
+    reason: null, retryAt: null, diagnostics: [] });
+  assert.equal(checks, 4, 'operation ownership is checked around each remote read');
+  assert.deepEqual(h.store.calls.map(call => [call.operation, call.key]), [
+    ['get', EXCHANGE_KEYS.control], ['get', branchCacheKey(CACHE_SLUG)], ['get', EXCHANGE_KEYS.control],
+  ]);
+  assert.deepEqual([...h.store.entries], saved);
+  assert.doesNotMatch(JSON.stringify(result), /rateScaledE6|controlVersion|branchNo/);
+});
+
+test('cache-only completion never turns missing, invalid, expired or previous-slot quotes into source work', async () => {
+  const changes = [
+    h => h.store.entries.delete(branchCacheKey(CACHE_SLUG)),
+    h => h.store.seed(branchCacheKey(CACHE_SLUG), { private: 'PRIVATE_BAD_BODY' }),
+    h => h.store.seed(branchCacheKey(CACHE_SLUG), quote(CACHE_SLUG, START, START + 1_000)),
+    h => h.store.seed(branchCacheKey(CACHE_SLUG), quote(CACHE_SLUG, START - 30 * 60_000)),
+    h => h.store.seed(branchCacheKey(CACHE_SLUG), quote(SLUGS[1])),
+    h => h.store.seed(branchCacheKey(CACHE_SLUG), { ...quote(CACHE_SLUG), controlVersion: uuid(2) }),
+    h => h.store.seed(branchCacheKey(CACHE_SLUG), quote(CACHE_SLUG, Date.parse(CONTROL.enabledAt) - 1_000)),
+    h => h.store.seed(branchCacheKey(CACHE_SLUG), { ...quote(CACHE_SLUG), completedAt: new Date(START + 2_000).toISOString() }),
+  ];
+  for (const change of changes) {
+    const h = cacheReaderHarness(); change(h);
+    const result = await h.read();
+    assert.equal(result.status, 'not_attempted');
+    assert.equal(result.reason, 'deadline');
+    assert.equal(result.sourceRequestCount, 0);
+    assert.ok(h.store.calls.every(call => call.operation === 'get'));
+    assert.doesNotMatch(JSON.stringify(result), /PRIVATE/);
+  }
+});
+
+test('cache-only completion stops for disabled, changed, missing or invalid control', async () => {
+  for (const [change, reason] of [
+    [h => h.store.seed(EXCHANGE_KEYS.control, { ...CONTROL, enabled: false,
+      disabledAt: new Date(START).toISOString(), disabledReason: 'manual' }), 'disabled'],
+    [h => h.store.seed(EXCHANGE_KEYS.control, { ...CONTROL, controlVersion: uuid(2) }), 'stale_control'],
+    [h => h.store.entries.delete(EXCHANGE_KEYS.control), 'stale_control'],
+    [h => h.store.seed(EXCHANGE_KEYS.control, { body: 'PRIVATE_CONTROL' }), 'storage_unavailable'],
+  ]) {
+    const h = cacheReaderHarness(); change(h);
+    const result = await h.read();
+    assert.equal(result.status, 'not_attempted');
+    assert.equal(result.reason, reason);
+    assert.equal(h.store.calls.length, 1);
+  }
+});
+
+test('cache-only completion detects a control change while reading a valid quote', async () => {
+  const h = cacheReaderHarness();
+  const read = h.store.getWithMetadata.bind(h.store);
+  h.store.getWithMetadata = async (key, options) => {
+    const result = await read(key, options);
+    if (key === branchCacheKey(CACHE_SLUG)) h.store.seed(EXCHANGE_KEYS.control, { ...CONTROL, controlVersion: uuid(3) });
+    return result;
+  };
+  assert.equal((await h.read()).reason, 'stale_control');
+  assert.ok(h.store.calls.every(call => call.operation === 'get'));
+});
+
+test('cache-only completion rechecks cancellation and ownership after each read', async () => {
+  for (const readIndex of [1, 2, 3]) {
+    for (const interrupted of ['cancelled', 'lease_lost']) {
+      const h = cacheReaderHarness(), controller = new AbortController();
+      const read = h.store.getWithMetadata.bind(h.store);
+      let reads = 0, owned = true;
+      h.store.getWithMetadata = async (key, options) => {
+        const result = await read(key, options);
+        if (++reads === readIndex) {
+          owned = false;
+          if (interrupted === 'cancelled') controller.abort();
+        }
+        return result;
+      };
+      const result = await h.read({ signal: controller.signal, beforeRead: async () => owned });
+      assert.equal(result.reason, interrupted);
+      assert.equal(result.sourceRequestCount, 0);
+      assert.equal(reads, readIndex);
+    }
+  }
+});
+
+test('cache-only completion refuses a quote that crosses the half-hour boundary during reads', async () => {
+  const h = cacheReaderHarness();
+  h.advance(30 * 60_000 - 1_001);
+  const read = h.store.getWithMetadata.bind(h.store);
+  h.store.getWithMetadata = async (key, options) => {
+    const result = await read(key, options);
+    if (key === branchCacheKey(CACHE_SLUG)) h.advance(2);
+    return result;
+  };
+  const result = await h.read();
+  assert.equal(result.status, 'not_attempted');
+  assert.equal(result.reason, 'deadline');
+  assert.equal(result.sourceRequestCount, 0);
+});
+
+test('cache-only completion validates input and initial ownership before any store access', async () => {
+  for (const extra of [{ slug: 'unreviewed' }, { controlVersion: '' }, { nowImpl: () => Number.NaN }]) {
+    const h = cacheReaderHarness();
+    assert.equal((await h.read(extra)).reason, 'invalid_request');
+    assert.equal(h.store.calls.length, 0);
+  }
+  const h = cacheReaderHarness(), controller = new AbortController();
+  controller.abort();
+  assert.equal((await h.read({ signal: controller.signal })).reason, 'cancelled');
+  assert.equal((await h.read({ beforeRead: async () => false })).reason, 'lease_lost');
+  assert.equal(h.store.calls.length, 0);
+});
+
+test('cache-only completion does not leak storage or ownership errors', async () => {
+  const h = cacheReaderHarness();
+  h.store.getWithMetadata = async () => { throw new Error('PRIVATE_AUTH_BODY'); };
+  const result = await h.read();
+  assert.equal(result.reason, 'storage_unavailable');
+  assert.doesNotMatch(JSON.stringify(result), /PRIVATE/);
+  const other = cacheReaderHarness();
+  const failed = await other.read({ beforeRead: async () => { throw new Error('PRIVATE_OWNER'); } });
+  assert.equal(failed.reason, 'storage_unavailable');
+  assert.equal(other.store.calls.length, 0);
+});
 
 test('inspection reads all 38 reviewed quotes, preserves canonical ties and reports only coverage', async () => {
   const store = new FakeBlobStore();

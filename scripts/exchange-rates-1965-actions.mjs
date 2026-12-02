@@ -6,7 +6,7 @@ import { HALF_HOUR_MS } from '../src/data/exchange-rate-timing.js';
 
 import { openActionsTarget } from '../netlify/functions/_shared/exchange-rates-1965-actions-target.mjs';
 import { actionsOperationKey, runActionsCollector, ACTIONS_MODE, ACTIONS_SCOPE, ACTIONS_JOB_KEY } from '../netlify/functions/_shared/exchange-rates-1965-actions-runner.mjs';
-import { createBoundedActionsStore, inspectActionsQuotes } from './exchange-rates-1965-actions-quotes.mjs';
+import { createBoundedActionsStore, inspectActionsQuotes, readActionsBranchCache } from './exchange-rates-1965-actions-quotes.mjs';
 import { createAnonymousApiSource, ANONYMOUS_SOURCE_PROFILE } from '../netlify/functions/_shared/exchange-rates-1965-anonymous.mjs';
 import { readEffectiveControl } from '../netlify/functions/_shared/exchange-rates-1965-control.mjs';
 import { EXCHANGE_KEYS, isValidBreaker } from '../netlify/functions/_shared/exchange-rates-1965-contract.mjs';
@@ -184,6 +184,16 @@ export async function runActionsCommand(argv, { env = process.env, openTargetImp
     const waitImpl = sleepImpl ?? (async (/** @type {number} */ ms, /** @type {AbortSignal} */ signal) => { await delay(ms, undefined, { signal }); });
     const result = await runCollectorImpl({ ...runnerBase,
       controlVersion: effective.control.controlVersion, branchOrder,
+      cacheCollectorImpl: async (/** @type {any} */ options) => {
+        const stopped = (/** @type {string} */ reason) => ({ status: 'not_attempted', sourceSucceeded: false,
+          sourceRequestCount: 0, reason, retryAt: null, diagnostics: [] });
+        if (options.signal?.aborted) return stopped('cancelled');
+        if (target.kind === 'production' && !await verifyCurrent()) return stopped('stale_target');
+        // This reader has no transport, token session, source lease or fallback.
+        // A stale/missing quote cannot turn a cache-only finish into source work.
+        return readActionsBranchCache({ store, slug: options.slug, signal: options.signal, nowImpl,
+          controlVersion: effective.control.controlVersion, beforeRead: options.beforePublish });
+      },
       retryCheckImpl: async (/** @type {any} */ retry) => {
         if (retry.signal?.aborted) return { ok: false, reason: 'cancelled' };
         if (retry.sourceEpoch !== sourceEpoch) return { ok: false, reason: 'source_epoch_mismatch' };

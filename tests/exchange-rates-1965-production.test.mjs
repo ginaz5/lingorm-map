@@ -7,6 +7,7 @@ import { openActionsTarget, resolveActionsTarget, PROJECT_SITE_ID, PRODUCTION_CO
 import { EXCHANGE_KEYS, createControl } from '../netlify/functions/_shared/exchange-rates-1965-contract.mjs';
 import { SOURCE_GUARD_KEY, bootstrapSourceGuard, setSourceGuardPaused } from '../netlify/functions/_shared/exchange-rates-1965-source-guard.mjs';
 import { branchCacheKey } from '../netlify/functions/_shared/exchange-rates-1965-branch-cache.mjs';
+import { queryBranchRates } from '../netlify/functions/_shared/exchange-rates-1965-on-demand.mjs';
 import { FakeBlobStore, uuid } from './helpers/exchange-rates-store.mjs';
 import { NETLIFY_CONTROL_KEY } from '../netlify/functions/_shared/exchange-rates-1965-netlify.mjs';
 import { ORANGE_BRANCHES } from '../src/data/exchange-rates-1965-branch.js';
@@ -311,6 +312,33 @@ test('refused rate check retains its successful token request without penalizing
   assert.equal(h.store.entries.get(EXCHANGE_KEYS.breaker)?.data.consecutiveFailedRuns??0,0);
   assert.equal(h.store.entries.has(branchCacheKey(FIRST_SLUG)),false);
   assert.equal(result.summary.retries.sent,0);
+});
+
+test('deployment change before a cache-only tail stops completion without another source request',async t=>{
+  const h=await harness(t), slugs=Object.keys(ORANGE_BRANCHES);
+  const fetch=h.input.pythonFetchImpl;
+  h.input.pythonFetchImpl=async(url,options)=>{
+    if(!String(url).includes('oauth2/callback'))await h.input.sleepImpl(20_000,options.signal);
+    return fetch(url,options);
+  };
+  let collected=0;
+  h.input.queryImpl=async options=>{
+    assert.ok(++collected<=24);
+    const result=await queryBranchRates(options);
+    if(collected===1){
+      const first=h.store.entries.get(branchCacheKey(FIRST_SLUG)).data;
+      for(const slug of slugs.slice(24))h.store.seed(branchCacheKey(slug),{...first,slug,
+        branch:{...first.branch,slug,...ORANGE_BRANCHES[slug]}});
+    }
+    if(collected===24)h.verify=()=>false;
+    return result;
+  };
+  const result=await h.run();
+  assert.equal(result.exitCode,1);assert.equal(result.summary.reason,'stale_target');
+  assert.equal(result.summary.published,24);assert.equal(result.summary.cacheHit,0);
+  assert.equal(result.summary.notAttempted,14);assert.equal(result.summary.failed,0);
+  assert.equal(result.summary.sourceRequestCount,25);assert.equal(h.http.length,25);
+  assert.equal(collected,24);
 });
 
 test('a scheduled round started before closing may finish its bounded retry after closing',async t=>{

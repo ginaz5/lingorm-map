@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ORANGE_BRANCHES } from '../src/data/exchange-rates-1965-branch.js';
 import { runActionsCollector, actionsSlugs, actionsOperationKey, ACTIONS_JOB_KEY,
-  ACTIONS_BUDGET_MS, ACTIONS_ATTEMPT_BUDGET_MS, ACTIONS_FINALIZE_BUDGET_MS } from '../netlify/functions/_shared/exchange-rates-1965-actions-runner.mjs';
+  ACTIONS_BUDGET_MS, ACTIONS_ATTEMPT_BUDGET_MS, ACTIONS_CACHE_BUDGET_MS, ACTIONS_FINALIZE_BUDGET_MS } from '../netlify/functions/_shared/exchange-rates-1965-actions-runner.mjs';
 import { FakeBlobStore, uuid } from './helpers/exchange-rates-store.mjs';
 
 const START = Date.parse('2026-10-20T01:00:00Z');
@@ -766,4 +766,189 @@ test('legacy v1 terminal and stale running records remain readable without addin
   assert.equal(next.exitCode, 0);
   assert.equal(h.store.entries.get(h.key).data.status, 'abandoned');
   assert.equal(h.store.entries.get(h.key).data.schemaVersion, 1);
+});
+
+const cacheHit = () => ({ status: 'cache_hit', sourceSucceeded: false, sourceRequestCount: 0, reason: null });
+
+function slowSourcePrefix(h) {
+  return async args => {
+    assert.equal(args.cacheOnly, false);
+    assert.equal(await args.beforeSource(25_000), true);
+    h.calls.push(args.slug);
+    assert.ok(h.calls.length <= 24, 'the source collector must never handle the cache-only tail');
+    h.advance(20_000);
+    assert.equal(await args.beforePublish(), true);
+    return success(1);
+  };
+}
+
+test('24 slow source branches can finish with 14 cache-only hits and a durable zero-source replay', async () => {
+  const h = harness(), cached = [];
+  const result = await h.run({ randomImpl: () => 0, collectorImpl: slowSourcePrefix(h),
+    cacheCollectorImpl: async args => {
+      assert.equal(args.cacheOnly, true);
+      assert.equal(await args.beforeSource(), false);
+      assert.equal(await args.beforeSource(0), false);
+      assert.equal(await args.beforePublish(), true);
+      assert.equal(args.attemptDeadlineAtMs - h.input.nowImpl(), ACTIONS_CACHE_BUDGET_MS);
+      cached.push(args.slug);
+      return cacheHit();
+    } });
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.published, 24);
+  assert.equal(result.cacheHit, 14);
+  assert.equal(result.notAttempted, 0);
+  assert.equal(result.sourceRequestCount, 24);
+  assert.equal(result.sourceValidated, false);
+  assert.equal(h.calls.length, 24);
+  assert.deepEqual(cached, actionsSlugs().slice(24));
+  assert.ok(ACTIONS_BUDGET_MS - (h.input.nowImpl() - START) > 180_000);
+  assert.equal(h.store.entries.get(h.key).data.status, 'complete');
+  const replay = await h.run({ collectorImpl: async () => assert.fail('terminal replay must not fetch'),
+    cacheCollectorImpl: async () => assert.fail('terminal replay must not read cache again') });
+  assert.equal(replay.exitCode, 0);
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.sourceRequestCount, 0);
+  assert.equal(replay.historicalSourceRequestCount, 24);
+});
+
+test('cache-only completion stops on a miss without falling back to source or retry', async () => {
+  const h = harness(); let reads = 0, retries = 0;
+  const result = await h.run({ randomImpl: () => 0, collectorImpl: slowSourcePrefix(h),
+    retryCheckImpl: async () => { retries++; return { ok: true }; },
+    cacheCollectorImpl: async args => {
+      reads++;
+      assert.equal(await args.beforeSource(), false);
+      return { status: 'not_attempted', sourceSucceeded: false, sourceRequestCount: 0, reason: 'deadline' };
+    } });
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.reason, 'deadline');
+  assert.equal(result.published, 24);
+  assert.equal(result.notAttempted, 14);
+  assert.equal(result.sourceRequestCount, 24);
+  assert.equal(result.retries.reserved, 0);
+  assert.equal(h.calls.length, 24);
+  assert.equal(reads, 1);
+  assert.equal(retries, 0);
+});
+
+for (const evidence of ['return', 'telemetry', 'overwritten_telemetry', 'diagnostics']) {
+  test(`cache-only completion rejects source evidence in ${evidence}`, async () => {
+    const h = harness();
+    const result = await h.run({ randomImpl: () => 0, collectorImpl: slowSourcePrefix(h),
+      cacheCollectorImpl: async args => {
+        if (evidence === 'return') { args.onResult(cacheHit()); return success(1); }
+        if (evidence === 'telemetry') { args.onResult(success(1)); return cacheHit(); }
+        if (evidence === 'overwritten_telemetry') { args.onResult(success(1)); args.onResult(cacheHit()); return cacheHit(); }
+        return { ...cacheHit(), diagnostics: [{ stage: 'rate', status: 200 }] };
+      } });
+    assert.equal(result.exitCode, 1);
+    assert.equal(result.reason, 'invalid_result');
+    assert.equal(result.results[24].status, 'source_unknown');
+    assert.equal(result.cacheHit, 0);
+    assert.equal(result.retries.sent, 0);
+    assert.equal(h.calls.length, 24);
+    if (evidence !== 'diagnostics') assert.equal(result.sourceRequestCount, 25, 'preserve reported HTTP evidence');
+  });
+}
+
+test('cache-only reads cannot claim completion after their own deadline', async () => {
+  const h = harness(); let reads = 0;
+  const result = await h.run({ randomImpl: () => 0, collectorImpl: slowSourcePrefix(h),
+    cacheCollectorImpl: async () => { reads++; h.advance(ACTIONS_CACHE_BUDGET_MS + 1); return cacheHit(); } });
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.reason, 'deadline');
+  assert.equal(result.cacheHit, 0);
+  assert.equal(result.notAttempted, 14);
+  assert.equal(h.calls.length, 24);
+  assert.equal(reads, 1);
+});
+
+test('cache-only completion reserves finalization time for every remaining read', async () => {
+  const h = harness(); let reads = 0;
+  const result = await h.run({ randomImpl: () => 0, collectorImpl: slowSourcePrefix(h),
+    cacheCollectorImpl: async args => {
+      reads++; h.advance(20_000);
+      assert.equal(await args.beforePublish(), true);
+      return cacheHit();
+    } });
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.reason, 'deadline');
+  assert.equal(reads, 7);
+  assert.equal(result.cacheHit, 7);
+  assert.equal(result.notAttempted, 7);
+  assert.ok(h.input.nowImpl() + ACTIONS_FINALIZE_BUDGET_MS < START + ACTIONS_BUDGET_MS);
+  assert.equal(h.calls.length, 24);
+});
+
+test('cancellation of a cache-only read stops without starting another source attempt', async () => {
+  const h = harness(), controller = new AbortController();
+  const result = await h.run({ signal: controller.signal, randomImpl: () => 0, collectorImpl: slowSourcePrefix(h),
+    cacheCollectorImpl: async () => { controller.abort(); return cacheHit(); } });
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.reason, 'cancelled');
+  assert.equal(result.cacheHit, 0);
+  assert.equal(result.notAttempted, 14);
+  assert.equal(result.sourceRequestCount, 24);
+  assert.equal(h.calls.length, 24);
+});
+
+test('cache-only completion cannot continue under a different job owner', async () => {
+  const h = harness(); let reads = 0;
+  const result = await h.run({ randomImpl: () => 0, collectorImpl: slowSourcePrefix(h),
+    cacheCollectorImpl: async args => {
+      reads++;
+      const job = h.store.entries.get(ACTIONS_JOB_KEY).data;
+      h.store.seed(ACTIONS_JOB_KEY, { ...job, ownerId: uuid(999) });
+      assert.equal(await args.beforeSource(), false);
+      assert.equal(await args.beforePublish(), false);
+      return { status: 'not_attempted', sourceSucceeded: false, sourceRequestCount: 0, reason: 'lease_lost' };
+    } });
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.reason, 'lease_lost');
+  assert.equal(result.cacheHit, 0);
+  assert.equal(reads, 1);
+  assert.equal(h.calls.length, 24);
+});
+
+test('a hanging cache-only callback is bounded and late telemetry cannot change its settled result', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = harness();
+  let entered, complete, lateArgs;
+  const started = new Promise(resolve => { entered = resolve; });
+  const pending = new Promise(resolve => { complete = resolve; });
+  const running = h.run({ randomImpl: () => 0, collectorImpl: slowSourcePrefix(h),
+    cacheCollectorImpl: async args => { lateArgs = args; entered(); return pending; } });
+  await started;
+  t.mock.timers.tick(ACTIONS_CACHE_BUDGET_MS + 1);
+  const result = await running;
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.reason, 'deadline');
+  assert.equal(result.cacheHit, 0);
+  assert.equal(result.notAttempted, 14);
+  const ledger = structuredClone(h.store.entries.get(h.key));
+  lateArgs.onResult(success(1));
+  complete(success(1));
+  await Promise.resolve();
+  assert.deepEqual(h.store.entries.get(h.key), ledger);
+  assert.equal(result.sourceRequestCount, 24);
+  assert.equal(h.calls.length, 24);
+});
+
+test('a cache-only callback cannot hang after cancellation during its start-record write', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = harness(), controller = new AbortController();
+  const firstCachedSlug = actionsSlugs()[24];
+  h.store.beforeSet = ({ key, data }) => {
+    if (key === h.key && data.currentSlug === firstCachedSlug && data.attempts[24][0].startedAtMs !== null) {
+      controller.abort();
+    }
+  };
+  const result = await h.run({ signal: controller.signal, randomImpl: () => 0, collectorImpl: slowSourcePrefix(h),
+    cacheCollectorImpl: async () => new Promise(() => {}) });
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.reason, 'cancelled');
+  assert.equal(result.cacheHit, 0);
+  assert.equal(result.notAttempted, 14);
+  assert.equal(h.calls.length, 24);
 });

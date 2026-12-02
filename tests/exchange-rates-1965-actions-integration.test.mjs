@@ -848,3 +848,56 @@ test('coverage does not report old-control quotes as available if disabled durin
   assert.equal(result.summary.coverage.reason, 'disabled');
   assert.equal(h.calls.length, 39);
 });
+
+for (const scenario of ['warm_tail', 'missing_last', 'next_half_hour']) {
+  test(`a slow source round finishes through a bounded cache-only path: ${scenario}`, async t => {
+    const h = await harness(t);
+    if (scenario === 'next_half_hour') h.advance(22 * 60_000);
+    h.rateResponse = () => { h.advance(20_000); return Response.json(FIXTURE); };
+    let normalCalls = 0;
+    let guardAfterSource, gateWritesAfterSource;
+    h.input.queryImpl = async options => {
+      normalCalls++;
+      assert.ok(normalCalls <= 24, 'the full collector must never service the cache-only tail');
+      const result = await queryBranchRates(options);
+      if (normalCalls === 1) {
+        const first = h.store.entries.get(branchCacheKey(SLUG)).data;
+        for (const slug of SLUGS.slice(24)) {
+          if (scenario === 'missing_last' && slug === SLUGS.at(-1)) continue;
+          h.store.seed(branchCacheKey(slug), { ...first, slug,
+            branch: { ...first.branch, slug, ...ORANGE_BRANCHES[slug] } });
+        }
+      }
+      if (normalCalls === 24) {
+        guardAfterSource = structuredClone([...h.sourceGuardStore.entries]);
+        gateWritesAfterSource = h.store.calls.filter(call => call.operation === 'set' && call.key === 'exchange-rates-1965/on-demand-gate').length;
+      }
+      return result;
+    };
+    const result = await h.run();
+    assert.equal(result.summary.published, 24);
+    assert.equal(result.summary.sourceRequestCount, 25);
+    assert.equal(h.calls.length, 25, 'only the first token GET and 24 rate POSTs reached the transport');
+    assert.equal(normalCalls, 24);
+    assert.equal(result.summary.sourceValidated, false);
+    assert.equal(result.summary.failed, 0);
+    assert.deepEqual([...h.sourceGuardStore.entries], guardAfterSource, 'cache-only completion never mutates the source guard');
+    assert.equal(h.store.calls.filter(call => call.operation === 'set' && call.key === 'exchange-rates-1965/on-demand-gate').length,
+      gateWritesAfterSource, 'cache-only completion never acquires a branch lease');
+    if (scenario === 'warm_tail') {
+      assert.equal(result.exitCode, 0);
+      assert.equal(result.summary.cacheHit, 14);
+      assert.equal(result.summary.notAttempted, 0);
+      assert.equal(result.summary.coverage.valid, 38);
+    } else {
+      assert.equal(result.exitCode, 1);
+      assert.equal(result.summary.reason, 'deadline');
+      assert.equal(result.summary.cacheHit, scenario === 'missing_last' ? 13 : 0);
+      assert.equal(result.summary.notAttempted, scenario === 'missing_last' ? 1 : 14);
+    }
+    const replay = await h.run();
+    assert.equal(replay.summary.replayed, true);
+    assert.equal(replay.summary.sourceRequestCount, 0);
+    assert.equal(h.calls.length, 25);
+  });
+}
