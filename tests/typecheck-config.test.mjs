@@ -51,5 +51,7 @@ test('configures strict JavaScript type checking', async () => {
     'src/map/viewport.js',
     'src/features/filter-chips.js',
     'src/features/install-app.js',
+    'src/data/fx-route-compare.js',
+    'src/features/fx-route-compare.js',
   ]);
 });

@@ -13,6 +13,8 @@ import {
 import { DENOMS } from '../data/exchange-rates.js';
 import { getBranchQueryState, getExchangeRateCell1965 } from '../features/exchange-rates-1965-branch.js';
 import { DENOMS_1965 } from '../data/exchange-rates-1965.js';
+import { compareUsdTwdRoutes, formatCents, formatUsdCost } from '../data/fx-route-compare.js';
+import { USD_COST_TRIGGER_ATTRIBUTE } from '../features/fx-route-compare.js';
 import {
   LOCATION_TYPES,
   locationTypeLabel,
@@ -197,8 +199,58 @@ function bestVisibleRate(denom, brand) {
   return best;
 }
 
-/** @param {LocationRow} row */
-export function renderExchangeRates(row) {
+/** USD note compared against TWD per brand: green USD 100 (the note people
+ * bring; USD 50 is not substituted when it is missing), orange USD 50/100. */
+const ROUTE_COMPARE_DENOMS = Object.freeze({
+  green: Object.freeze({ usd: 'USD_100', twd: 'TWD' }),
+  orange: Object.freeze({ usd: 'USD_1965', twd: 'TWD_1965' }),
+});
+
+/**
+ * "Bring USD or TWD?" for one branch. Without a saved USD cost it shows the
+ * break-even cost; with one it names the better route and the THB gained.
+ * Renders nothing unless both the USD and TWD quotes are valid.
+ *
+ * `compact` (list cards) is a single short line; the place detail adds the
+ * question, the basis of the verdict and the button that opens the cost dialog.
+ * @param {string} slug @param {'green'|'orange'} brand
+ * @param {{compact?: boolean}} [options]
+ */
+export function renderRouteCompare(slug, brand, { compact = false } = {}) {
+  const denoms = ROUTE_COMPARE_DENOMS[brand];
+  const comparison = compareUsdTwdRoutes({
+    usdRateScaledE6: exchangeRateCell(slug, denoms.usd, brand)?.rateScaledE6,
+    twdRateScaledE6: exchangeRateCell(slug, denoms.twd, brand)?.rateScaledE6,
+    usdCostScaledE6: state.fxUsdCost?.rateScaledE6 ?? null,
+  });
+  if (!comparison) return '';
+  const breakeven = formatCents(comparison.breakevenScaledE6);
+  const amount = (comparison.extraThbPer10kTwd ?? 0).toLocaleString('en-US');
+  const key = comparison.verdict === 'usd' ? 'usd' : comparison.verdict === 'twd' ? 'twd'
+    : comparison.verdict === 'even' ? 'even' : 'breakeven';
+  const prefix = compact ? 'fx_compare_short_' : 'fx_compare_';
+  const verdict = key === 'even' ? t(`${prefix}even`)
+    : t(`${prefix}${key}`, key === 'breakeven' ? breakeven : amount);
+  const verdictClass = `fx-compare-verdict${comparison.verdict ? ` is-${comparison.verdict}` : ''}`;
+  if (compact) {
+    return `<div class="fx-compare is-compact"><div class="${verdictClass}">${verdict}</div></div>`;
+  }
+  const cost = state.fxUsdCost && comparison.verdict ? formatUsdCost(state.fxUsdCost) : null;
+  const button = cost
+    ? `<button type="button" class="fx-compare-edit" ${USD_COST_TRIGGER_ATTRIBUTE} aria-label="${t('fx_compare_edit_aria')}" onclick="event.stopPropagation();openUsdCostDialog(this)">${t('fx_compare_edit')}</button>`
+    : `<button type="button" class="fx-compare-set" ${USD_COST_TRIGGER_ATTRIBUTE} onclick="event.stopPropagation();openUsdCostDialog(this)">${t('fx_compare_set_cost')}</button>`;
+  return `<div class="fx-compare">
+      <div class="fx-compare-label">${t('fx_compare_label')}</div>
+      <div class="${verdictClass}">${verdict}</div>
+      <div class="fx-compare-detail">${cost ? `<span>${t('fx_compare_your_cost', cost, breakeven)}</span> ` : ''}${button}</div>
+    </div>`;
+}
+
+/**
+ * @param {LocationRow} row
+ * @param {{compact?: boolean}} [options] compact: list-card variant of the USD/TWD line
+ */
+export function renderExchangeRates(row, { compact = false } = {}) {
   const brand = getExchangeBrand(row);
   if (!brand) return '';
   const orange = brand === 'orange';
@@ -245,6 +297,7 @@ export function renderExchangeRates(row) {
     ${loading}
     <div class="fx-rates${loading ? ' is-loading' : ''}">${rows}</div>
     ${unavailable}
+    ${brandState.hasUsableSnapshot ? renderRouteCompare(row.id, brand, { compact }) : ''}
     <div class="fx-update-info">
       ${checked && brandState.hasUsableSnapshot ? `<time class="fx-checked" datetime="${escapeAttribute(brandState.completedAt || '')}">${t('fx_checked', checked)}</time>` : ''}
       <div class="fx-schedule">${t(orange ? 'fx_schedule_1965' : 'fx_schedule')}</div>
@@ -467,7 +520,7 @@ export function renderList() {
         ${type ? `<span class="badge ${isExchangeLocation(row) ? `b-exchange${getExchangeBrand(row) === 'orange' ? ' is-exchange-orange' : ''}` : 'b-label'}">${type}</span>` : ''}
       </div>
       <div class="card-notes">${compactCardNotes(notes)}</div>
-      ${renderExchangeRates(row)}
+      ${renderExchangeRates(row, { compact: true })}
       ${approx ? `<div class="approx-tag">${t('approx')}</div>` : ''}
       ${renderSources(row)}
       <div class="card-footer">
