@@ -2,11 +2,11 @@
 
 > 記錄本專案的架構決策與選型理由，方便日後維護或交接。
 
-現行維護入口（2026-11-28）：[文件索引](../docs/README.md)、
+現行維護入口（2026-12-02）：[文件索引](../docs/README.md)、
 [兩品牌匯率契約](../docs/exchange-rate-contract.zh-TW.md)、
 [橘標 Netlify 快取維運](../docs/superrich1965-netlify-runbook.zh-TW.md)、
 [Actions 排程與維運](../docs/superrich1965-actions-runbook.zh-TW.md)。
-橘標目前採 GitHub cron 自動取價，並保留 Actions 手動維運。
+橘標目前由 Netlify timer 派送 GitHub Actions 自動取價，並保留 Actions 手動維運。
 Netlify 保留只讀橘標 API 與 Blobs，橘標 scheduler／worker、Python 建置打包與專用控制 CLI 已退役。
 目前程式的橘標資料管線只保留逐店快取，舊完整快照 API／fallback 與本機取價 CLI 已退役；
 綠標仍使用完整快照。
@@ -811,3 +811,48 @@ Production secret 的可用範圍是 Builds／Functions／Runtime，不能描述
 維運文件改為優先 Functions-only；方案不支援時，須明確核准較廣的 scope，其他 deploy contexts 保持空白。
 以合成 canary 執行乾淨版本的 build.sh 與 Vite build，公開 dist 不含 canary 或 token 變數名稱；
 這只驗證目前建置不輸出憑證，不代表建置程式無權讀取它，也不代替 scope 的明確核准。
+
+### 2026-12-02：橘標單店逾時的受控重試與更新順序
+
+02:07Z 的 Actions 輪次在 Seacon Square Srinakarin 分店的 rate POST 等待超過 25 秒，
+前 15 店已發布、1 店失敗、22 店未嘗試。來源診斷為 `stage=rate / status=null / reason=timeout`；
+逐店函式的 503 是本站合成回應，不能據此判定官網回傳 HTTP 503。
+新增單店重試以處理這類偶發逾時，並避免固定執行順序長期阻擋同一批分店。
+
+- 重試放在 Actions 單店協調層，不開啟 generic collector retry。每店最多 2 次 quote、整輪最多
+  2 次額外嘗試。每 HTTP 25 秒與整輪 12 分鐘上限維持原值；Actions 的每次來源 HTTP 前檢查
+  上限為 8 秒，因此專用 quote request／deadline 改為 100／105 秒、lease 為 114 秒
+  （75 秒最壞來源 HTTP＋24 秒三次請求前檢查）。其他 caller 的 base anonymous profile 保持 75／80 秒。
+  新嘗試前保留 180 秒完整路徑及 30 秒收尾，涵蓋 token 到期前最多約 55 秒的準備等待；等待後重新判斷。
+  實作審查確認原設計的 120＋15 秒低估準備等待與每個 HTTP 的部署／control／lease 檢查，故不沿用該數值。
+- 僅接受 rate headers 前的已知 Python 傳輸逾時。第一次失敗先持久結案，確認來源與分店 lease
+  都釋放成功，再保存 retry 名額並等待既有保護間隔（通常至少 60 秒）加 0～5 秒隨機延遲。
+  單次 retry 等待上限 120 秒；較長冷卻或剩餘預算不足便停止，不為等待 retry 延長整輪工作。
+  再次核對原 deploy／SHA、control、source epoch、guard、取消與預算後，才建立新 anonymous session。
+  token GET 原有的一次逾時重試保留；最壞每店兩次 quote 合計 6 次 HTTP，全部計入診斷與 ledger。
+- HTTP block／challenge、其他 HTTP 錯誤、資料或 token 驗證錯誤、storage／發布／清理失敗、
+  unknown outcome、取消、lease 遺失與版本變更均不自動 retry。每次 failed quote 仍累計 breaker；
+  有 retry 名額不代表可以解除冷卻。第二次失敗便停止，保留此前有效快取及完整歷史。
+- 新版 ledger 分開保存嘗試歷史、來源請求數、retry 名額及分店最終結果；第一次失敗後的 cache hit
+  不算本輪來源驗證。第一次結果與 retry reservation 必須寫入成功，才能開始第二次來源工作。
+  terminal replay 維持零來源，未結案中斷不自動恢復；v1 的終止結果與過期 running 紀錄仍依原格式處理。
+- 優先更新缺漏、到期與較舊的分店快取，執行順序與 ledger 固定 mapping 排列分離。
+  公開 quote 的到期、控制版本、只讀 API 與前端契約維持不變。
+- timer 維持 `7,37 1-15 * * *`。提前派工僅增加有限緩衝，不能保證排隊、全店取價與 retry 都在舊價到期前完成；
+  驗收應核對有效 quote 覆蓋與延遲，不只看 workflow 顏色或派送 API 的 204。
+- 自動時段維持整輪開始時檢查 UTC `[01:00,16:00)` 的既有語意。合法開始的工作可於 16:00 後
+  完成與重試，仍受原 12 分鐘預算約束；不把開始時段改寫為所有來源 HTTP 的硬截止。
+
+本項為本機實作，尚未部署或進行真實來源 retry 驗收。部署後須以實際 Actions、operation ledger、
+source guard 與 38 店公開 quote 核對；本機 mock 不代表正式取價成功。
+
+同次審查補強：ownership 遠端讀取完成後再次檢查單店截止時間；Actions 的 token 準備等待納入
+8 秒請求前檢查，`expires_in` 由實際成功的 token HTTP 嘗試起算，避免重試耗時被扣到新 token。
+本地請求前檢查拒絕與官網失敗分開分類，停止工作但不因此新增 breaker 失敗或冷卻；
+已知封鎖與來源結果不明時仍保留原保護。
+
+後續審查以 24 店各 20 秒及逐店間隔重現：尚餘約 194 秒，尾端 14 店雖全可讀快取，仍因每店一律要求
+210 秒完整取價預算而提前失敗。新增獨立的只讀收尾 callback，每店 30 秒讀取及 30 秒結案餘裕，
+來源嘗試仍要求原 210 秒。只讀模式不建立 token 或 source／branch lease、不取價或重試來源，
+並在等待後重新檢查 control、當前半小時、quote 到期與 ownership；無可重用快取即停止，不自動恢復來源模式。
+結果仍依既有 ledger 持久化，cache hit 不算本輪來源驗證，terminal replay 維持零來源。
