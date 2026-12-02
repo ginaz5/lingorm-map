@@ -4,6 +4,34 @@
  */
 /** @type {WeakMap<object, SourceRequestDiagnostic[]>} */
 const observations = new WeakMap();
+/** Exact Python transport timeout evidence, kept separate from caller aborts. */
+/** @type {WeakMap<object, 'headers'|'body'>} */
+const transportTimeouts = new WeakMap();
+/** Private proof that an authorization gate denied a request before HTTP. */
+const deniedRequests = new WeakSet();
+
+/** @template {object} T @param {T} target @returns {T} */
+export function recordSourceRequestDenied(target) {
+  deniedRequests.add(target);
+  return target;
+}
+
+/** @param {unknown} target @returns {boolean} */
+export function sourceRequestWasDenied(target) {
+  return target !== null && (typeof target === 'object' || typeof target === 'function') && deniedRequests.has(target);
+}
+
+/** @template {object} T @param {T} target @param {'headers'|'body'} phase @returns {T} */
+export function recordTransportTimeout(target, phase) {
+  transportTimeouts.set(target, phase);
+  return target;
+}
+
+/** @param {unknown} target @returns {'headers'|'body'|undefined} */
+export function readTransportTimeout(target) {
+  return target !== null && (typeof target === 'object' || typeof target === 'function')
+    ? transportTimeouts.get(target) : undefined;
+}
 
 // Fixed classifications only; never include the callback body or token claims.
 export const TOKEN_FAILURE_REASONS = Object.freeze([

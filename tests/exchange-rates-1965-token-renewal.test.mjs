@@ -12,6 +12,9 @@ import { FakeBlobStore, uuid } from './helpers/exchange-rates-store.mjs';
 
 const START = Date.parse('2026-10-23T01:00:00.000Z');
 const TOKEN_LIFETIME_MS = 370_000;
+// With the Actions authorization margin, this fixture must wait one branch
+// earlier than the base transport: 32 paced branches, then token renewal.
+const BEFORE_RENEWAL_COUNT = 32;
 const SLUGS = Object.keys(ORANGE_BRANCHES);
 const RUN_ID = '1234';
 const REPOSITORY = 'ginaz5/lingorm-map';
@@ -131,20 +134,20 @@ test('all 38 Python branches wait for actual token expiry before one renewal and
 test('warm branch caches bypass token readiness even when the session JWT approaches expiry', async t => {
   const h = await harness(t);
   h.onRate = () => {
-    if (h.rateCalls !== 33) return;
+    if (h.rateCalls !== BEFORE_RENEWAL_COUNT) return;
     const first = h.store.entries.get(branchCacheKey(SLUGS[0])).data;
-    for (const slug of SLUGS.slice(33)) {
+    for (const slug of SLUGS.slice(BEFORE_RENEWAL_COUNT)) {
       h.store.seed(branchCacheKey(slug), { ...first, slug,
         branch: { ...first.branch, slug, ...ORANGE_BRANCHES[slug] } });
     }
   };
   const result = await h.run();
   assert.equal(result.exitCode, 0);
-  assert.equal(result.summary.published, 33);
-  assert.equal(result.summary.cacheHit, 5);
+  assert.equal(result.summary.published, BEFORE_RENEWAL_COUNT);
+  assert.equal(result.summary.cacheHit, SLUGS.length - BEFORE_RENEWAL_COUNT);
   assert.equal(h.waits.length, 0);
   assert.equal(h.tokenCalls, 1);
-  assert.equal(h.rateCalls, 33);
+  assert.equal(h.rateCalls, BEFORE_RENEWAL_COUNT);
   assertSourceReleased(h);
 });
 
@@ -178,10 +181,10 @@ for (const interruption of ['cancelled', 'deadline', 'ownership_lost', 'control_
     assert.equal(result.exitCode, 1);
     assert.notEqual(sourceRequestsBeforeWait, null);
     assert.equal(h.calls.length, sourceRequestsBeforeWait);
-    assert.equal(result.summary.published, 33);
+    assert.equal(result.summary.published, BEFORE_RENEWAL_COUNT);
     assert.equal(result.summary.failed, 0);
-    assert.equal(result.summary.notAttempted, 5);
-    assert.equal(result.summary.stoppedSlug, SLUGS[33]);
+    assert.equal(result.summary.notAttempted, SLUGS.length - BEFORE_RENEWAL_COUNT);
+    assert.equal(result.summary.stoppedSlug, SLUGS[BEFORE_RENEWAL_COUNT]);
     const expectedReason = { cancelled: 'cancelled', deadline: 'deadline', ownership_lost: 'lease_lost', control_changed: 'stale_control',
       target_changed: 'stale_target', gate_changed: 'busy', source_paused: 'paused', source_cooldown: 'cooldown' }[interruption];
     assert.equal(result.summary.reason, expectedReason);
@@ -190,8 +193,8 @@ for (const interruption of ['cancelled', 'deadline', 'ownership_lost', 'control_
     assert.equal(guard.breaker.blockLevel, 1);
     assert.equal(guard.paused, interruption === 'source_paused');
     if (interruption === 'source_cooldown') assert.ok(Date.parse(guard.breaker.blockedUntil) > h.now());
-    for (const slug of SLUGS.slice(0, 33)) assert.equal(h.store.entries.has(branchCacheKey(slug)), true);
-    for (const slug of SLUGS.slice(33)) assert.equal(h.store.entries.has(branchCacheKey(slug)), false);
+    for (const slug of SLUGS.slice(0, BEFORE_RENEWAL_COUNT)) assert.equal(h.store.entries.has(branchCacheKey(slug)), true);
+    for (const slug of SLUGS.slice(BEFORE_RENEWAL_COUNT)) assert.equal(h.store.entries.has(branchCacheKey(slug)), false);
     assert.equal(h.store.entries.get(OPERATION_KEY).data.status, 'stopped');
     assertNoTokenLeak(h, result);
   });
@@ -202,21 +205,21 @@ test('a token challenge after the readiness wait is attempted once and retains s
   h.renewalResponse = () => new Response('private-source-body', { status: 403, headers: { 'cf-mitigated': 'challenge' } });
   const result = await h.run();
   assert.equal(result.exitCode, 1);
-  assert.equal(result.summary.published, 33);
+  assert.equal(result.summary.published, BEFORE_RENEWAL_COUNT);
   assert.equal(result.summary.failed, 1);
-  assert.equal(result.summary.notAttempted, 4);
-  assert.equal(result.summary.sourceRequestCount, 35);
+  assert.equal(result.summary.notAttempted, SLUGS.length - BEFORE_RENEWAL_COUNT - 1);
+  assert.equal(result.summary.sourceRequestCount, BEFORE_RENEWAL_COUNT + 2);
   assert.equal(h.tokenCalls, 2);
-  assert.equal(h.rateCalls, 33);
+  assert.equal(h.rateCalls, BEFORE_RENEWAL_COUNT);
   assert.ok(h.waits.length > 0);
   const guard = assertSourceReleased(h);
   assert.equal(guard.breaker.blockLevel, 2);
   assert.ok(Date.parse(guard.breaker.blockedUntil) > h.now());
-  assert.equal(h.store.entries.has(branchCacheKey(SLUGS[33])), false);
+  assert.equal(h.store.entries.has(branchCacheKey(SLUGS[BEFORE_RENEWAL_COUNT])), false);
   const replay = await h.run();
   assert.equal(replay.summary.replayed, true);
   assert.equal(replay.summary.sourceRequestCount, 0);
-  assert.equal(h.calls.length, 35);
+  assert.equal(h.calls.length, BEFORE_RENEWAL_COUNT + 2);
   assertNoTokenLeak(h, result);
   assert.doesNotMatch(JSON.stringify(result), /private-source-body/);
 });

@@ -10,6 +10,7 @@ import {
 } from '../netlify/functions/_shared/exchange-rates-1965-source.mjs';
 import { createRuntimeStore } from '../netlify/functions/_shared/exchange-rates-1965-storage.mjs';
 import { changeControl } from '../netlify/functions/_shared/exchange-rates-1965-control.mjs';
+import { recordSourceRequestDenied, recordSourceRequests } from '../netlify/functions/_shared/exchange-rates-1965-source-telemetry.mjs';
 import { FakeBlobStore, jsonResponse, uuid } from './helpers/exchange-rates-store.mjs';
 
 const START = Date.parse('2026-09-11T00:00:00Z');
@@ -63,6 +64,37 @@ function clock() {
   let value = START;
   return { now: () => value, sleep: async ms => { value += ms; } };
 }
+
+test('a privately denied request stops later inventory work and never takes the generic retry path', async () => {
+  const fake = clock();
+  let calls = 0;
+  const result = await collectSourceQuotes({ mapping: mapping(), nowImpl: fake.now, sleepImpl: fake.sleep,
+    profile: { ...NETLIFY_SOURCE_PROFILE, concurrency: 1 }, fetchImpl: async () => {
+      calls++;
+      throw recordSourceRequestDenied(recordSourceRequests(new Error('fixed_error'), []));
+    } });
+  assert.equal(calls, 1);
+  assert.equal(result.requestCount, 0);
+  assert.equal(result.requestDenied, true);
+  assert.equal(result.requestDeniedOnly, true);
+  assert.equal(result.retryUsed, false);
+});
+
+test('known challenge telemetry takes precedence over a simultaneous denial marker', async () => {
+  const fake = clock();
+  const result = await collectSourceQuotes({ mapping: mapping(), nowImpl: fake.now, sleepImpl: fake.sleep,
+    profile: { ...NETLIFY_SOURCE_PROFILE, concurrency: 1 }, fetchImpl: async () => {
+      throw recordSourceRequestDenied(recordSourceRequests(new Error('fixed_error'), [
+        { stage: 'token', status: 403, cfMitigated: 'challenge', reason: null },
+      ]));
+    } });
+  assert.equal(result.outcome, 'blocked');
+  assert.equal(result.blockedStatus, 403);
+  assert.equal(result.requestCount, 1);
+  assert.equal(result.requestDenied, false);
+  assert.equal(result.requestDeniedOnly, false);
+  assert.equal(result.retryUsed, false);
+});
 
 test('source fetches the fixed mapping with paced POST requests and safe headers', async () => {
   const fake = clock();

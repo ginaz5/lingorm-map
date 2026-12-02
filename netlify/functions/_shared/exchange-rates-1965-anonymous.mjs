@@ -1,6 +1,6 @@
 import { ORANGE_BRANCHES } from '../../../src/data/exchange-rates-1965-branch.js';
 import { SOURCE_BASE_URL, SOURCE_USER_AGENT } from './exchange-rates-1965-source.mjs';
-import { recordSourceRequests } from './exchange-rates-1965-source-telemetry.mjs';
+import { recordSourceRequests, readTransportTimeout, recordSourceRequestDenied } from './exchange-rates-1965-source-telemetry.mjs';
 
 const TOKEN_URL = 'https://api.superrich1965.com/front/exchange-rate/oauth2/callback';
 const RATE_URL = 'https://www.superrich1965.com/api/exchange-rate-service/v1/external-app-exchange-rate/get';
@@ -10,6 +10,7 @@ const TOKEN_RENEWAL_SKEW_MS = 2_000;
 // Startup lead for token-expiry waits. Kept separate from the profile deadline so
 // a longer request budget never makes every token look "about to expire".
 const TOKEN_READY_LEAD_MS = 15_000;
+const MAX_REQUEST_CHECK_BUDGET_MS = 8_000;
 // A token callback that times out is retried once; no other failure is retried.
 const TOKEN_TIMEOUT_ATTEMPTS = 2;
 const TIMEOUT_ERROR_MESSAGE = 'python_source_timeout';
@@ -74,9 +75,12 @@ const blocked = response => response.status === 403 || response.status === 429 |
 
 /** An invocation-scoped token session. Factory construction makes no request;
  * callers must first pass the existing control/cache/breaker/lease gates.
- * @param {{fetchImpl?:typeof fetch, nowImpl?:()=>number}} [input]
+ * @param {{fetchImpl?:typeof fetch, nowImpl?:()=>number,beforeRequest?:(input:{stage:'token'|'rate',signal?:AbortSignal|null})=>Promise<boolean>,requestCheckBudgetMs?:number}} [input]
  */
-export function createAnonymousApiSource({ fetchImpl = fetch, nowImpl = Date.now } = {}) {
+export function createAnonymousApiSource({ fetchImpl = fetch, nowImpl = Date.now, beforeRequest, requestCheckBudgetMs = 0 } = {}) {
+  if (!Number.isSafeInteger(requestCheckBudgetMs) || requestCheckBudgetMs < 0 || requestCheckBudgetMs > MAX_REQUEST_CHECK_BUDGET_MS) {
+    throw new Error('invalid_anonymous_configuration');
+  }
   /** @type {{value:string, expiresAtMs:number}|null} */
   let cachedToken = null;
   let closed = false;
@@ -91,7 +95,7 @@ export function createAnonymousApiSource({ fetchImpl = fetch, nowImpl = Date.now
   const getReadyAtMs = () => {
     const nowMs = nowImpl();
     return !closed && !failed && cachedToken && Number.isFinite(cachedToken.expiresAtMs) &&
-      cachedToken.expiresAtMs <= nowMs + TOKEN_SAFETY_MS + TOKEN_READY_LEAD_MS
+      cachedToken.expiresAtMs <= nowMs + TOKEN_SAFETY_MS + TOKEN_READY_LEAD_MS + requestCheckBudgetMs
       ? Math.max(nowMs, cachedToken.expiresAtMs + TOKEN_RENEWAL_SKEW_MS) : nowMs;
   };
 
@@ -106,6 +110,21 @@ export function createAnonymousApiSource({ fetchImpl = fetch, nowImpl = Date.now
     /** @type {import('./exchange-rates-1965-source-telemetry.mjs').SourceRequestDiagnostic[]} */
     const diagnostics = [];
     const signal = options?.signal;
+    let requestDenied = false;
+    /** Gate each real HTTP call, including the built-in token retry. A denied
+     * call gets no observation and cannot be counted as a source request.
+     * @param {'token'|'rate'} stage
+     */
+    const permitted = async stage => {
+      signal?.throwIfAborted();
+      if (beforeRequest) {
+        try {
+          if (!await beforeRequest({ stage, signal })) throw new Error('anonymous_request_denied');
+        } catch { requestDenied = true; throw new Error('anonymous_request_denied'); }
+      }
+      signal?.throwIfAborted();
+      if (closed || failed) throw new Error('anonymous_source_unavailable');
+    };
     try {
       if (closed || failed) throw new Error('anonymous_source_unavailable');
       signal?.throwIfAborted();
@@ -113,12 +132,18 @@ export function createAnonymousApiSource({ fetchImpl = fetch, nowImpl = Date.now
       const previousValue = token?.value ?? null;
       if (token && token.expiresAtMs <= nowImpl() + TOKEN_SAFETY_MS) token = cachedToken = null;
       if (!token) {
-        const startedAtMs = nowImpl();
+        let tokenStartedAtMs = nowImpl();
+        /** @type {import('./exchange-rates-1965-source-telemetry.mjs').SourceRequestDiagnostic} */
         let observation = diagnostic('token', null);
-        diagnostics.push(observation);
         /** @type {Response|undefined} */
         let response;
         for (let attempt = 1; response === undefined; attempt++) {
+          await permitted('token');
+          // expires_in belongs to this actual callback request, not a prior
+          // timed-out attempt or time spent waiting for authorization.
+          tokenStartedAtMs = nowImpl();
+          observation = diagnostic('token', null);
+          diagnostics.push(observation);
           try {
             response = await fetchImpl(TOKEN_URL, { method: 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store',
               headers: { Accept: 'application/json', 'User-Agent': SOURCE_USER_AGENT }, signal });
@@ -129,8 +154,8 @@ export function createAnonymousApiSource({ fetchImpl = fetch, nowImpl = Date.now
             if (signal?.aborted || attempt >= TOKEN_TIMEOUT_ATTEMPTS ||
                 !(error instanceof Error) || error.message !== TIMEOUT_ERROR_MESSAGE) throw error;
             observation.reason = 'timeout';
-            observation = diagnostic('token', null);
-            diagnostics.push(observation);
+            const phase = readTransportTimeout(error);
+            if (phase) observation.timeoutPhase = phase;
           }
         }
         Object.assign(observation, diagnostic('token', response));
@@ -145,7 +170,12 @@ export function createAnonymousApiSource({ fetchImpl = fetch, nowImpl = Date.now
           if (text.length > 65_536) throw new Error('invalid_anonymous_token');
           payload = JSON.parse(text);
         }
-        catch { observation.reason = signal?.aborted ? 'timeout' : 'invalid_token_json'; throw new Error('invalid_anonymous_token'); }
+        catch (error) {
+          const phase = readTransportTimeout(error);
+          observation.reason = signal?.aborted || phase ? 'timeout' : 'invalid_token_json';
+          if (phase && !signal?.aborted) observation.timeoutPhase = phase;
+          throw new Error('invalid_anonymous_token');
+        }
         signal?.throwIfAborted();
         if (closed) throw new Error('anonymous_source_unavailable');
         const value = payload?.accessToken;
@@ -153,7 +183,7 @@ export function createAnonymousApiSource({ fetchImpl = fetch, nowImpl = Date.now
           observation.reason = 'invalid_token_value';
           throw new Error('invalid_anonymous_token');
         }
-        const expiresAtMs = tokenExpiry(value, payload?.expires_in, startedAtMs);
+        const expiresAtMs = tokenExpiry(value, payload?.expires_in, tokenStartedAtMs);
         // Derived timing and an equality flag identify stale callback responses
         // without retaining a token, fingerprint, or JWT claims in diagnostics.
         observation.tokenReissued = previousValue === null ? null : Number(value === previousValue);
@@ -169,6 +199,9 @@ export function createAnonymousApiSource({ fetchImpl = fetch, nowImpl = Date.now
       }
       signal?.throwIfAborted();
       if (closed || token.expiresAtMs <= nowImpl() + TOKEN_SAFETY_MS) throw new Error('anonymous_source_unavailable');
+      await permitted('rate');
+      // A remote gate may have taken time; never send a now-expired token.
+      if (token.expiresAtMs <= nowImpl() + TOKEN_SAFETY_MS) throw new Error('anonymous_source_unavailable');
       const observation = diagnostic('rate', null);
       diagnostics.push(observation);
       const response = await fetchImpl(RATE_URL, { method: 'POST', redirect: 'error', credentials: 'omit', cache: 'no-store',
@@ -183,10 +216,13 @@ export function createAnonymousApiSource({ fetchImpl = fetch, nowImpl = Date.now
       cachedToken = null;
       const timedOut = error instanceof Error && error.message === TIMEOUT_ERROR_MESSAGE;
       const last = diagnostics.at(-1);
-      if (last && last.reason === null) last.reason = signal?.aborted || timedOut ? 'timeout' : 'http_error';
+      if (last && last.reason === null && !requestDenied) last.reason = signal?.aborted || timedOut ? 'timeout' : 'http_error';
+      const phase = readTransportTimeout(error);
+      if (last && phase && !signal?.aborted) last.timeoutPhase = phase;
       // Fixed messages and a private WeakMap keep token/body/exception data out
       // of public responses, logs, cache entries and propagated error text.
-      throw recordSourceRequests(new Error('anonymous_source_failed'), diagnostics);
+      const failure = recordSourceRequests(new Error('anonymous_source_failed'), diagnostics);
+      throw requestDenied ? recordSourceRequestDenied(failure) : failure;
     } finally {
       release();
     }
