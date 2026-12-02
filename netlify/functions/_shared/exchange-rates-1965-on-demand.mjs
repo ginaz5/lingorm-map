@@ -188,7 +188,7 @@ export async function queryBranchRates({ store, slug,
     diagnostic.diagnostics = sanitizeDiagnostics(collection.diagnostics);
     sourceSucceeded = collection.outcome === 'complete';
     const guardOutcome = collection.outcome === 'blocked' ? 'blocked' : collection.requestCount === 0 ? 'complete' : signal?.aborted ? 'unknown'
-      : collection.outcome === 'complete' ? 'complete' : 'failed';
+      : collection.outcome === 'complete' || collection.requestDeniedOnly ? 'complete' : 'failed';
     const finished = await finishSourceAttempt({ store: sourceGuardStore, lease: sourceLease,
       outcome: guardOutcome,
       nowMs: nowImpl(), retryAfterMs: collection.retryAfterMs });
@@ -205,6 +205,10 @@ export async function queryBranchRates({ store, slug,
     if (!latest.enabled || control?.controlVersion !== version || Date.parse(control.enabledAt) > attemptedAtMs) {
       return reply(latest.enabled ? 'stale_control' : 'disabled', 503);
     }
+    // A local authorization/lease check can deny a call before it starts.
+    // Count successful earlier token HTTPs, but do not invent a source failure
+    // or a 60-second failure gap when no actual failure remains unrecovered.
+    if (collection.requestDeniedOnly) return reply('source_request_denied', 503);
     if (collection.outcome !== 'complete') {
       releaseDelay = BRANCH_FAILURE_DELAY_MS;
       // Bounded CAS retries preserve a concurrent collector's or admin's newer
@@ -225,7 +229,8 @@ export async function queryBranchRates({ store, slug,
         // A target can be at its first block while the shared source is already
         // at its second. Report the actual longer restriction, or an explicit
         // pause with no automatic retry time when global protection trips.
-        return reply(sourcePaused ? 'paused' : collection.outcome === 'blocked' ? 'cooldown' : 'unavailable',
+        return reply(sourcePaused ? 'paused' : collection.outcome === 'blocked' ? 'cooldown'
+          : collection.requestDenied ? 'source_request_denied' : 'unavailable',
           sourcePaused ? 503 : collection.outcome === 'blocked' ? 429 : 503,
           sourcePaused ? null : Math.max(nowImpl() + releaseDelay, Date.parse(transition.breaker.blockedUntil ?? '') || 0, sourceRetryAtMs ?? 0));
       }

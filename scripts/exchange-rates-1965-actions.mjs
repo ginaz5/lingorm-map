@@ -164,6 +164,7 @@ export async function runActionsCommand(argv, { env = process.env, openTargetImp
     /** @type {{check:((budgetMs?:number)=>Promise<boolean>)|null}} */
     const requestGate = { check: null };
     const newSource = () => createAnonymousApiSource({ fetchImpl: pythonFetchImpl ?? createPythonSafariFetch(), nowImpl,
+      requestCheckBudgetMs: REQUEST_CHECK_TIMEOUT_MS,
       beforeRequest: async ({ signal }) => {
         const check = requestGate.check;
         if (signal?.aborted || store.timedOut || sourceGuardStore.timedOut || !check) return false;

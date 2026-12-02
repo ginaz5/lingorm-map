@@ -97,6 +97,32 @@ test('cache hits cannot masquerade as complete source validation', async () => {
   assert.equal(h.delays.length, 1);
 });
 
+for (const check of ['source', 'publication']) {
+  test(`slow ownership reads cannot admit ${check} past its attempt budget`, async () => {
+    const h = harness();
+    const result = await h.run({ collectorImpl: async args => {
+      h.advance(args.attemptDeadlineAtMs - h.input.nowImpl() - (check === 'source' ? 30_000 : 1_000));
+      const read = h.store.getWithMetadata.bind(h.store);
+      let delayed = false;
+      h.store.getWithMetadata = async (key, options) => {
+        const entry = await read(key, options);
+        if (!delayed && key === h.key) { delayed = true; h.advance(6_000); }
+        return entry;
+      };
+      assert.equal(check === 'source' ? await args.beforeSource(25_000) : await args.beforePublish(), false);
+      assert.equal(delayed, true, 'the attempt was initially admissible before remote ownership checks');
+      assert.ok(h.input.nowImpl() + ACTIONS_FINALIZE_BUDGET_MS < args.deadlineAtMs,
+        'the whole-round budget remains live');
+      return { status: 'not_attempted', sourceSucceeded: false, sourceRequestCount: 0, reason: 'deadline' };
+    } });
+    assert.equal(result.exitCode, 1);
+    assert.equal(result.reason, 'deadline');
+    assert.equal(result.sourceRequestCount, 0);
+    assert.equal(result.published, 0);
+    assert.equal(h.calls.length, 0);
+  });
+}
+
 test('a source failure stops the round, preserves earlier successes and exactly accounts for unattempted branches', async () => {
   const h = harness();
   const result = await h.run({ collectorImpl: async args => {

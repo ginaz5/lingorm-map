@@ -823,7 +823,7 @@ Production secret 的可用範圍是 Builds／Functions／Runtime，不能描述
   2 次額外嘗試。每 HTTP 25 秒與整輪 12 分鐘上限維持原值；Actions 的每次來源 HTTP 前檢查
   上限為 8 秒，因此專用 quote request／deadline 改為 100／105 秒、lease 為 114 秒
   （75 秒最壞來源 HTTP＋24 秒三次請求前檢查）。其他 caller 的 base anonymous profile 保持 75／80 秒。
-  新嘗試前保留 180 秒完整路徑及 30 秒收尾，涵蓋 token 到期前最多約 47 秒的準備等待；等待後重新判斷。
+  新嘗試前保留 180 秒完整路徑及 30 秒收尾，涵蓋 token 到期前最多約 55 秒的準備等待；等待後重新判斷。
   實作審查確認原設計的 120＋15 秒低估準備等待與每個 HTTP 的部署／control／lease 檢查，故不沿用該數值。
 - 僅接受 rate headers 前的已知 Python 傳輸逾時。第一次失敗先持久結案，確認來源與分店 lease
   都釋放成功，再保存 retry 名額並等待既有保護間隔（通常至少 60 秒）加 0～5 秒隨機延遲。
@@ -845,3 +845,8 @@ Production secret 的可用範圍是 Builds／Functions／Runtime，不能描述
 
 本項為本機實作，尚未部署或進行真實來源 retry 驗收。部署後須以實際 Actions、operation ledger、
 source guard 與 38 店公開 quote 核對；本機 mock 不代表正式取價成功。
+
+同次審查補強：ownership 遠端讀取完成後再次檢查單店截止時間；Actions 的 token 準備等待納入
+8 秒請求前檢查，`expires_in` 由實際成功的 token HTTP 嘗試起算，避免重試耗時被扣到新 token。
+本地請求前檢查拒絕與官網失敗分開分類，停止工作但不因此新增 breaker 失敗或冷卻；
+已知封鎖與來源結果不明時仍保留原保護。

@@ -57,6 +57,107 @@ async function timeoutHarness(t, phase = 'headers') {
   return { ...h, source, observed: () => observed };
 }
 
+test('three denied zero-HTTP starts preserve both breaker histories and only the ordinary request gap', async t => {
+  t.mock.method(console, 'info', () => {});
+  const h = await harness();
+  const target = createBreaker(uuid(1));
+  target.consecutiveFailedRuns = 1;
+  h.store.seed(EXCHANGE_KEYS.breaker, target);
+  const guarded = h.sourceGuardStore.entries.get(SOURCE_GUARD_KEY).data;
+  guarded.breaker.consecutiveFailedRuns = 1;
+  h.sourceGuardStore.seed(SOURCE_GUARD_KEY, guarded);
+  for (let round = 0; round < 3; round++) {
+    const source = createAnonymousApiSource({ nowImpl: h.input.nowImpl, beforeRequest: async () => false,
+      fetchImpl: async () => assert.fail('a denied call must not start HTTP') });
+    let result;
+    const response = await fetchBody({ ...h.input, sourceProfile: ANONYMOUS_SOURCE_PROFILE,
+      fetchImpl: source.fetchImpl, onResult: value => { result = value; } });
+    assert.equal(response.body.reason, 'source_request_denied');
+    assert.equal(result.status, 'not_attempted');
+    assert.equal(result.sourceRequestCount, 0);
+    assert.equal(result.retryEligible, false);
+    assert.equal(result.cleanupSucceeded, true);
+    assert.deepEqual(h.store.entries.get(EXCHANGE_KEYS.breaker).data, target);
+    const state = h.sourceGuardStore.entries.get(SOURCE_GUARD_KEY).data;
+    assert.deepEqual(state.breaker, guarded.breaker);
+    assert.equal(state.unresolvedAttempt, null);
+    assert.equal(state.leaseId, null);
+    assert.equal(h.store.entries.get(BRANCH_GATE_KEY).data.nextRequestAtMs, h.input.nowImpl() + BRANCH_MIN_GAP_MS);
+    assert.equal(h.store.entries.has(branchCacheKey(slug)), false);
+    await source.close();
+    h.advance(BRANCH_MIN_GAP_MS);
+  }
+});
+
+for (const recoveredTimeout of [false, true]) {
+  test(`rate gate denial after ${recoveredTimeout ? 'a recovered token timeout' : 'a successful token'} keeps HTTP counts without failure penalties`, async t => {
+    t.mock.method(console, 'info', () => {});
+    const h = await harness();
+    const before = structuredClone(h.sourceGuardStore.entries.get(SOURCE_GUARD_KEY).data.breaker);
+    let tokenCalls = 0;
+    const source = createAnonymousApiSource({ nowImpl: h.input.nowImpl,
+      beforeRequest: async ({ stage }) => stage === 'token', fetchImpl: async url => {
+        assert.equal(url, TOKEN_URL);
+        if (++tokenCalls === 1 && recoveredTimeout) throw recordTransportTimeout(new Error('python_source_timeout'), 'headers');
+        return Response.json({ accessToken: 'synthetic-token', expires_in: 3600 });
+      } });
+    let result;
+    await fetchBody({ ...h.input, sourceProfile: ANONYMOUS_SOURCE_PROFILE,
+      fetchImpl: source.fetchImpl, onResult: value => { result = value; } });
+    assert.equal(result.status, 'source_failed');
+    assert.equal(result.reason, 'source_request_denied');
+    assert.equal(result.sourceRequestCount, recoveredTimeout ? 2 : 1);
+    assert.equal(result.diagnostics.at(-1).stage, 'token');
+    assert.equal(result.diagnostics.at(-1).status, 200);
+    assert.equal(result.retryEligible, false);
+    assert.deepEqual(h.sourceGuardStore.entries.get(SOURCE_GUARD_KEY).data.breaker, before);
+    assert.equal(h.store.entries.has(EXCHANGE_KEYS.breaker), false);
+    assert.equal(h.store.entries.has(branchCacheKey(slug)), false);
+    await source.close();
+  });
+}
+
+test('denying a token retry does not erase its unrecovered first HTTP timeout', async t => {
+  t.mock.method(console, 'info', () => {});
+  const h = await harness();
+  let checks = 0, calls = 0, result;
+  const source = createAnonymousApiSource({ nowImpl: h.input.nowImpl,
+    beforeRequest: async () => ++checks === 1, fetchImpl: async () => {
+      calls++;
+      throw recordTransportTimeout(new Error('python_source_timeout'), 'headers');
+    } });
+  await fetchBody({ ...h.input, sourceProfile: ANONYMOUS_SOURCE_PROFILE,
+    fetchImpl: source.fetchImpl, onResult: value => { result = value; } });
+  assert.equal(calls, 1);
+  assert.equal(checks, 2);
+  assert.equal(result.reason, 'source_request_denied');
+  assert.equal(result.sourceRequestCount, 1);
+  assert.equal(h.store.entries.get(EXCHANGE_KEYS.breaker).data.consecutiveFailedRuns, 1);
+  assert.equal(h.sourceGuardStore.entries.get(SOURCE_GUARD_KEY).data.breaker.consecutiveFailedRuns, 1);
+  assert.equal(result.retryEligible, false);
+  await source.close();
+});
+
+test('simultaneous cancellation and gate denial after HTTP retains unknown-outcome protection', async t => {
+  t.mock.method(console, 'info', () => {});
+  const h = await harness(), controller = new AbortController();
+  const source = createAnonymousApiSource({ nowImpl: h.input.nowImpl,
+    beforeRequest: async ({ stage }) => {
+      if (stage === 'rate') { controller.abort(); return false; }
+      return true;
+    }, fetchImpl: async () => Response.json({ accessToken: 'synthetic-token', expires_in: 3600 }) });
+  let result;
+  await fetchBody({ ...h.input, signal: controller.signal, sourceProfile: ANONYMOUS_SOURCE_PROFILE,
+    fetchImpl: source.fetchImpl, onResult: value => { result = value; } });
+  assert.equal(result.sourceRequestCount, 1);
+  assert.equal(result.status, 'source_unknown');
+  const guard = h.sourceGuardStore.entries.get(SOURCE_GUARD_KEY).data;
+  assert.equal(guard.paused, true);
+  assert.ok(guard.unresolvedAttempt);
+  assert.equal(result.retryEligible, false);
+  await source.close();
+});
+
 test('only a settled pre-headers Python rate timeout with both locks released is retry eligible', async t => {
   const h = await timeoutHarness(t);
   await fetchBody(h.input);

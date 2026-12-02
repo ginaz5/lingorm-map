@@ -286,6 +286,33 @@ test('deployment change after token GET prevents the rate POST',async t=>{
   assert.equal(h.sourceGuardStore.entries.get(SOURCE_GUARD_KEY).data.unresolvedAttempt,null);
 });
 
+test('three refused pre-token checks send no source HTTP and never open a source breaker',async t=>{
+  const h=await harness(t);
+  for(let round=0;round<3;round++){
+    let checks=0;h.verify=()=>++checks===1;
+    h.input.env.GITHUB_RUN_ID=String(6000+round);
+    const result=await h.run();
+    assert.equal(result.exitCode,1);assert.equal(result.summary.reason,'source_request_denied');
+    assert.equal(result.summary.sourceRequestCount,0);assert.equal(h.http.length,0);
+    assert.equal(h.sourceGuardStore.entries.get(SOURCE_GUARD_KEY).data.breaker.consecutiveFailedRuns,0);
+    const breaker=h.store.entries.get(EXCHANGE_KEYS.breaker)?.data;
+    assert.equal(breaker?.consecutiveFailedRuns??0,0);
+    assert.ok(!breaker?.blockedUntil||Date.parse(breaker.blockedUntil)<=h.input.nowImpl());
+    await h.input.sleepImpl(2_000);
+  }
+});
+
+test('refused rate check retains its successful token request without penalizing the source',async t=>{
+  const h=await harness(t);h.verify=count=>count<=2;
+  const result=await h.run();
+  assert.equal(result.exitCode,1);assert.equal(result.summary.reason,'source_request_denied');
+  assert.equal(result.summary.sourceRequestCount,1);assert.equal(h.http.length,1);
+  assert.equal(h.sourceGuardStore.entries.get(SOURCE_GUARD_KEY).data.breaker.consecutiveFailedRuns,0);
+  assert.equal(h.store.entries.get(EXCHANGE_KEYS.breaker)?.data.consecutiveFailedRuns??0,0);
+  assert.equal(h.store.entries.has(branchCacheKey(FIRST_SLUG)),false);
+  assert.equal(result.summary.retries.sent,0);
+});
+
 test('a scheduled round started before closing may finish its bounded retry after closing',async t=>{
   const h=await harness(t,Date.parse('2026-10-22T15:59:00Z'));
   h.input.env={...SCHEDULE_ENV};

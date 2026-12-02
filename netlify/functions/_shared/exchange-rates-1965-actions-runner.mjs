@@ -26,7 +26,7 @@ const SAFE_REASONS = new Set(['busy', 'cooldown', 'disabled', 'stale_control', '
   'guard_invalid', 'guard_unavailable', 'guard_busy', 'guard_paused', 'guard_cooldown', 'operation_conflict',
   'operation_abandoned', 'invalid_operation', 'publication_failed', 'http_error', 'timeout', 'invalid', 'cancelled',
   'source_guard_missing', 'source_guard_invalid', 'source_guard_unavailable', 'source_epoch_mismatch',
-  'source_guard_conflict', 'lease_expired', 'invalid_guard_input', 'stale_target', 'cleanup_failed', ...TOKEN_FAILURE_REASONS]);
+  'source_guard_conflict', 'lease_expired', 'invalid_guard_input', 'stale_target', 'cleanup_failed', 'source_request_denied', ...TOKEN_FAILURE_REASONS]);
 const SKIP_REASONS = new Set(['busy', 'cooldown', 'disabled', 'stale_control', 'paused']);
 /** @param {unknown} value @returns {value is Record<string,any>} */
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -461,9 +461,18 @@ export async function runActionsCollector(input) {
         try {
           returned = await collectorImpl({ slug, signal: attemptSignal, attempt, attemptDeadlineAtMs,
             deadlineAtMs: operation.deadlineAtMs, operationId, operationKey, ownerId,
-            beforeSource: async (budget = SOURCE_START_BUDGET_MS) => !attemptSignal.aborted &&
-              nowImpl() + budget < attemptDeadlineAtMs && await owns(budget + ACTIONS_FINALIZE_BUDGET_MS, slug),
-            beforePublish: async () => !attemptSignal.aborted && nowImpl() < attemptDeadlineAtMs && await owns(ACTIONS_FINALIZE_BUDGET_MS, slug),
+            beforeSource: async (budget = SOURCE_START_BUDGET_MS) => {
+              if (attemptSignal.aborted || nowImpl() + budget >= attemptDeadlineAtMs ||
+                  !await owns(budget + ACTIONS_FINALIZE_BUDGET_MS, slug)) return false;
+              // Ownership checks read remote state. That wait can consume the
+              // attempt's remaining budget even while the whole round is live.
+              return !attemptSignal.aborted && nowImpl() + budget < attemptDeadlineAtMs;
+            },
+            beforePublish: async () => {
+              if (attemptSignal.aborted || nowImpl() >= attemptDeadlineAtMs ||
+                  !await owns(ACTIONS_FINALIZE_BUDGET_MS, slug)) return false;
+              return !attemptSignal.aborted && nowImpl() < attemptDeadlineAtMs;
+            },
             canContinue: () => !attemptSignal.aborted && nowImpl() < attemptDeadlineAtMs,
             onResult: (/** @type {any} */ result) => { observed = result; } });
         } catch {
