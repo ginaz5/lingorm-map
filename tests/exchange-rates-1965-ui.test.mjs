@@ -125,6 +125,9 @@ test('a cached orange panel uses two compact denomination rows and the shared me
   assert.equal(getExchangeRateCell1965(orangeSlugs[1], 'USD_1965'), null);
 });
 
+/** The rate panel minus the USD/TWD comparison block, which is compact on cards. */
+const withoutRouteCompare = panel => panel.replace(/<div class="fx-compare[\s\S]*?(?=\s*<div class="fx-update-info">)/, '');
+
 for (const language of ['zh', 'en']) {
   test(`${language} list cards and map popups share compact metadata while preserving each brand's denominations`, async t => {
     const { document } = harness(t);
@@ -166,7 +169,11 @@ for (const language of ['zh', 'en']) {
       const cardPanel = list.innerHTML.match(/<section class="fx-panel[\s\S]*?<\/section>/)?.[0];
       const popupPanel = popup.match(/<section class="fx-panel[\s\S]*?<\/section>/)?.[0];
       assert.ok(cardPanel);
-      assert.equal(cardPanel, popupPanel, 'cards and popups expose the same rate panel');
+      // Only the USD/TWD comparison differs: one short line on cards, the full
+      // explanation with the cost button in the place detail.
+      assert.equal(withoutRouteCompare(cardPanel), withoutRouteCompare(popupPanel), 'cards and popups expose the same rate panel');
+      assert.match(cardPanel, /<div class="fx-compare is-compact">/);
+      assert.match(popupPanel, /<div class="fx-compare">[\s\S]*class="fx-compare-set"/);
       assert.equal((cardPanel.match(/class="fx-rate-row"/g) || []).length, rowCount);
       assert.ok(cardPanel.includes(officialHost));
       assert.ok(cardPanel.includes(`>${translate('fx_source_link')}</a>`));
