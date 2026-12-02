@@ -4,7 +4,10 @@ import { ORANGE_BRANCHES } from '../../../src/data/exchange-rates-1965-branch.js
 import { conditionalSetJSON, readEntry } from './exchange-rates-1965-storage.mjs';
 import { TOKEN_FAILURE_REASONS } from './exchange-rates-1965-source-telemetry.mjs';
 
-export const ACTIONS_BUDGET_MS = 12 * 60_000;
+export const ACTIONS_BUDGET_MS = 14 * 60_000;
+// Ledger records created before the budget grew keep their original deadline. Accept it
+// so a terminal replay or an interrupted job from that release is still recognized.
+const LEGACY_ACTIONS_BUDGET_MS = 12 * 60_000;
 export const ACTIONS_ATTEMPT_BUDGET_MS = 180_000;
 export const ACTIONS_CACHE_BUDGET_MS = 30_000;
 export const ACTIONS_FINALIZE_BUDGET_MS = 30_000;
@@ -260,7 +263,8 @@ function validOperation(value, identity, slugs, nowMs) {
     ['pending', 'running', 'complete', 'stopped', 'abandoned'].includes(value.status) &&
     (value.ownerId === null || typeof value.ownerId === 'string' && UUID.test(value.ownerId)) &&
     finiteTime(value.createdAtMs) && value.createdAtMs <= nowMs && finiteTime(value.deadlineAtMs) &&
-    value.deadlineAtMs === value.createdAtMs + ACTIONS_BUDGET_MS && Array.isArray(value.results) &&
+    [ACTIONS_BUDGET_MS, LEGACY_ACTIONS_BUDGET_MS].includes(value.deadlineAtMs - value.createdAtMs) &&
+    Array.isArray(value.results) &&
     value.results.length === slugs.length && value.results.every((/** @type {any} */ result, /** @type {number} */ index) => {
       return value.schemaVersion === 1 ? validSingleResult(result, slugs[index])
         : isObject(result) && exactKeys(result, RESULT_KEYS) && result.slug === slugs[index];

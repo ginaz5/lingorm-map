@@ -3,7 +3,8 @@ import test from 'node:test';
 import FIXTURE from './fixtures/superrich1965/exchange-rate-00.json' with { type: 'json' };
 import { parseActionsArgs, renderActionsSummary, runActionsCommand, ACTIONS_SOURCE_PROFILE } from '../scripts/exchange-rates-1965-actions.mjs';
 import { PROJECT_SITE_ID } from '../netlify/functions/_shared/exchange-rates-1965-actions-target.mjs';
-import { actionsSlugs, ACTIONS_JOB_KEY } from '../netlify/functions/_shared/exchange-rates-1965-actions-runner.mjs';
+import { actionsSlugs, ACTIONS_JOB_KEY, ACTIONS_BUDGET_MS, ACTIONS_ATTEMPT_BUDGET_MS, ACTIONS_FINALIZE_BUDGET_MS }
+  from '../netlify/functions/_shared/exchange-rates-1965-actions-runner.mjs';
 import { SOURCE_GUARD_KEY, bootstrapSourceGuard, setSourceGuardPaused } from '../netlify/functions/_shared/exchange-rates-1965-source-guard.mjs';
 import { EXCHANGE_KEYS, createControl } from '../netlify/functions/_shared/exchange-rates-1965-contract.mjs';
 import { branchCacheKey, queryBranchRates } from '../netlify/functions/_shared/exchange-rates-1965-on-demand.mjs';
@@ -849,11 +850,16 @@ test('coverage does not report old-control quotes as available if disabled durin
   assert.equal(h.calls.length, 39);
 });
 
+// Each slow rate POST plus the minimum 2-second gap is sized from the source admission
+// window so exactly 24 branches reach the source, half a branch clear of the boundary.
+const SLOW_RATE_MS = Math.floor(
+  (ACTIONS_BUDGET_MS - ACTIONS_ATTEMPT_BUDGET_MS - ACTIONS_FINALIZE_BUDGET_MS) / 23.5) - 2_000;
+
 for (const scenario of ['warm_tail', 'missing_last', 'next_half_hour']) {
   test(`a slow source round finishes through a bounded cache-only path: ${scenario}`, async t => {
     const h = await harness(t);
     if (scenario === 'next_half_hour') h.advance(22 * 60_000);
-    h.rateResponse = () => { h.advance(20_000); return Response.json(FIXTURE); };
+    h.rateResponse = () => { h.advance(SLOW_RATE_MS); return Response.json(FIXTURE); };
     let normalCalls = 0;
     let guardAfterSource, gateWritesAfterSource;
     h.input.queryImpl = async options => {

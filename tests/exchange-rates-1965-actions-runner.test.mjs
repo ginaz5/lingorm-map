@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { ORANGE_BRANCHES } from '../src/data/exchange-rates-1965-branch.js';
 import { runActionsCollector, actionsSlugs, actionsOperationKey, ACTIONS_JOB_KEY,
@@ -484,6 +485,37 @@ test('an expired active job with a settled terminal ledger can yield to a new ru
   assert.equal(h.calls.length, 76);
 });
 
+// Ledgers written before the budget grew from 12 to 14 minutes keep their original deadline.
+const LEGACY_BUDGET_MS = 12 * 60_000;
+
+test('a terminal ledger recorded under the former 12-minute budget still replays without new requests', async () => {
+  const h = harness();
+  await h.run();
+  const operation = h.store.entries.get(h.key).data;
+  h.store.seed(h.key, { ...operation, deadlineAtMs: operation.createdAtMs + LEGACY_BUDGET_MS });
+  const replay = await h.run({ collectorImpl: async () => assert.fail('terminal replay must not fetch') });
+  assert.equal(replay.exitCode, 0);
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.sourceRequestCount, 0);
+  assert.equal(h.calls.length, 38);
+});
+
+test('an interrupted job from the former 12-minute budget is abandoned so the next run can proceed', async () => {
+  const h = harness();
+  await h.run();
+  const operation = h.store.entries.get(h.key).data;
+  const deadlineAtMs = operation.createdAtMs + LEGACY_BUDGET_MS;
+  h.store.seed(h.key, { ...operation, status: 'running', completedAtMs: null, exitCode: null, deadlineAtMs });
+  const job = h.store.entries.get(ACTIONS_JOB_KEY).data;
+  h.store.seed(ACTIONS_JOB_KEY, { ...job, status: 'running', deadlineAtMs });
+  h.advance(LEGACY_BUDGET_MS + 1);
+  const next = await h.run({ runId: '5678' });
+  assert.equal(next.exitCode, 0);
+  assert.equal(next.published, 38);
+  assert.equal(h.store.entries.get(h.key).data.status, 'abandoned');
+  assert.equal(h.store.entries.get(ACTIONS_JOB_KEY).data.status, 'complete');
+});
+
 function pendingRecord(h) {
   return { schemaVersion: 1, identity: { repository: h.input.repository, runId: h.input.runId, mode: 'publish-all-python', scope: 'all',
     commit: COMMIT, controlVersion: uuid(2), target: { ...TARGET } }, status: 'pending', ownerId: null,
@@ -770,13 +802,19 @@ test('legacy v1 terminal and stale running records remain readable without addin
 
 const cacheHit = () => ({ status: 'cache_hit', sourceSucceeded: false, sourceRequestCount: 0, reason: null });
 
+// A new source attempt is admitted only while a full attempt plus finalization fits.
+// Size each slow branch (work + the minimum 2-second gap) from that window so exactly
+// 24 source branches are admitted, half a branch clear of the boundary on both sides.
+const SLOW_SOURCE_MS = Math.floor(
+  (ACTIONS_BUDGET_MS - ACTIONS_ATTEMPT_BUDGET_MS - ACTIONS_FINALIZE_BUDGET_MS) / 23.5) - 2_000;
+
 function slowSourcePrefix(h) {
   return async args => {
     assert.equal(args.cacheOnly, false);
     assert.equal(await args.beforeSource(25_000), true);
     h.calls.push(args.slug);
     assert.ok(h.calls.length <= 24, 'the source collector must never handle the cache-only tail');
-    h.advance(20_000);
+    h.advance(SLOW_SOURCE_MS);
     assert.equal(await args.beforePublish(), true);
     return success(1);
   };
@@ -951,4 +989,37 @@ test('a cache-only callback cannot hang after cancellation during its start-reco
   assert.equal(result.cacheHit, 0);
   assert.equal(result.notAttempted, 14);
   assert.equal(h.calls.length, 24);
+});
+
+// Regression: run 46893417344 (2026-12-02 13:37Z) published 36 branches, then stopped on
+// `deadline` before the last two. Every :37 round waits ~50s for the previous hour's token
+// to expire, and upstream latency was ~8s per branch with up to 5s jitter between branches.
+test('a round with a token-rollover wait, slow upstream and maximum jitter publishes all 38 branches', async () => {
+  const h = harness();
+  let lastAdmissionMs = 0;
+  const result = await h.run({ randomImpl: () => 1, collectorImpl: async args => {
+    lastAdmissionMs = h.input.nowImpl();
+    if (h.calls.length === 1) h.advance(50_000);
+    assert.equal(await args.beforeSource(), true);
+    h.calls.push(args.slug);
+    h.advance(8_000);
+    assert.equal(await args.beforePublish(), true);
+    return success(1);
+  } });
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.outcome, 'complete');
+  assert.equal(result.published, 38);
+  assert.equal(result.notAttempted, 0);
+  assert.equal(h.calls.length, 38);
+  assert.ok(lastAdmissionMs - START + ACTIONS_ATTEMPT_BUDGET_MS + ACTIONS_FINALIZE_BUDGET_MS > 12 * 60_000,
+    'the former 12-minute budget could not admit the last branch of this round');
+});
+
+test('the workflow job timeout leaves setup headroom beyond the whole-round budget', async () => {
+  const workflow = await readFile(new URL('../.github/workflows/exchange-rates-1965.yml', import.meta.url), 'utf8');
+  const minutes = Number(workflow.match(/^    timeout-minutes: (\d+)$/m)?.[1]);
+  assert.ok(Number.isSafeInteger(minutes) && minutes > 0, 'the collector job must declare timeout-minutes');
+  // Checkout, npm ci, the Python check and the closing coverage read all run outside the round budget.
+  assert.ok(ACTIONS_BUDGET_MS + 3 * 60_000 <= minutes * 60_000,
+    'GitHub must not cancel a round that is still inside its own budget');
 });

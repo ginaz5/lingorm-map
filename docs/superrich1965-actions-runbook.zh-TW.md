@@ -30,7 +30,7 @@
 - 自動派送以 CLI 實際開始執行的時間為準，允許 UTC 01:00 起、16:00 前
   （泰國 08:00 起、23:00 前）。超出時段時，CLI 在開啟 store 或發出來源請求前回傳
   exit 3（`outside_schedule`），workflow 明確失敗並說明沒有取價。一般人工操作仍可在任何時間執行。
-  這是整輪的開始時段；合法開始的工作可在 UTC 16:00 後完成或重試，但仍受同一份 12 分鐘預算限制。
+  這是整輪的開始時段；合法開始的工作可在 UTC 16:00 後完成或重試，但仍受同一份 14 分鐘預算限制。
 - Environment 沿用 `superrich1965-preview` 名稱；Secret `NETLIFY_AUTH_TOKEN` 與 variable `NETLIFY_SITE_ID` 使用既有專用設定。名稱不代表 PAT 權限只限 Preview 或單一 store。
 - `preview-reviewed` 綁定已審閱的 immutable Preview；`production` 使用 `published-main` policy，
   從固定 Netlify site 的 published deploy 核對 ready／main／production 與完整 40 字元 SHA，開啟 store 前固定本輪身分。
@@ -101,7 +101,8 @@ sourceValidated 與 replayed，並核對 `retries` 與 `coverage`。只有完成
 | 2 | 參數、身分或 target／憑證設定不符 |
 | 3 | `outside_schedule`／paused／cooldown／busy／disabled 等零來源略過 |
 
-串行逐店間隔 2～5 秒，整輪應用預算 12 分鐘、workflow job 20 分鐘。
+串行逐店間隔 2～5 秒，整輪應用預算 14 分鐘、workflow job 20 分鐘。新來源嘗試須在剩餘時間仍超過 210 秒時開始，
+因此實際可開始取價的時間約 10.5 分鐘；超過後只走只讀快取收尾。
 Token 更新會保留 30 秒安全邊界；已知 token 接近到期時先在無來源 lease 下等待。
 每個 HTTP 呼叫維持 25 秒上限。Actions 在每次 token GET（含其 retry）與 rate POST 前，
 以最多 8 秒核對部署、control 與 lease；Actions 的 quote request 預算為 100 秒、deadline 為 105 秒，
