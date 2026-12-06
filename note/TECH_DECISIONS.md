@@ -856,3 +856,24 @@ source guard 與 38 店公開 quote 核對；本機 mock 不代表正式取價�
 來源嘗試仍要求原 210 秒。只讀模式不建立 token 或 source／branch lease、不取價或重試來源，
 並在等待後重新檢查 control、當前半小時、quote 到期與 ownership；無可重用快取即停止，不自動恢復來源模式。
 結果仍依既有 ledger 持久化，cache hit 不算本輪來源驗證，terminal replay 維持零來源。
+
+### 2026-12-04：橘標整輪預算與既有 ledger 相容
+
+[14:07Z 輪次](https://github.com/ginaz5/lingorm-map/actions/runs/47350554559)在 36 店成功發布、
+0 店來源失敗後，以 `deadline` 留下 2 店未執行。途中 token 準備等待約 53.5 秒；
+12 分鐘整輪預算扣除 180 秒單店路徑及 30 秒收尾後，約 8 分 30 秒便停止新增取價。
+尾端 2 店只有上一個半小時的有效舊價，不能算本輪 cache hit，因此只讀收尾也無法完成。
+這是工作准入預算不足，沒有符合 rate retry 條件的來源逾時。
+
+新建 v2 輪次的預算改為 15 分鐘，保留每次新嘗試的 180＋30 秒餘裕，
+使新增來源工作的門檻移至約 11 分 30 秒；workflow job 仍為 20 分鐘。
+每 HTTP 25 秒、來源 lease、token 安全邊界、重試次數與所有部署／control／ownership 檢查維持原值。
+快取收尾仍只接受當前 UTC 半小時報價，排程與公開 quote 有效期不變。
+
+v1 ledger 僅接受歷史 12 分鐘期限；v2 接受精確的 12 或 15 分鐘期限。
+既有紀錄保留原 deadline，running 不接續、逾期未結案維持 unknown outcome，
+terminal replay 維持零來源；不因升級而延長舊工作或重新取價。
+只接受 12 分鐘期限的舊 runner 無法驗證 15 分鐘 ledger，回滾時須先由相容版本查核與安全收尾，
+並保留必要的相容 reader，不改寫 deadline、不刪 ledger 或重設來源保護。
+
+本項仍待部署與實際定時輪次驗收；本機回歸測試不代表正式站已採用新預算。

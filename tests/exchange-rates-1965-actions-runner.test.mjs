@@ -6,6 +6,7 @@ import { runActionsCollector, actionsSlugs, actionsOperationKey, ACTIONS_JOB_KEY
 import { FakeBlobStore, uuid } from './helpers/exchange-rates-store.mjs';
 
 const START = Date.parse('2026-10-20T01:00:00Z');
+const LEGACY_BUDGET_MS = 12 * 60_000;
 const COMMIT = 'a'.repeat(40);
 const TARGET = { alias: 'preview-reviewed', siteID: uuid(1), deployID: '6ad62ddf1a2369d43e1e364e',
   branch: 'codex/exchange-rates', commit: 'b'.repeat(40), context: 'deploy-preview' };
@@ -44,6 +45,7 @@ test('a run claims a durable job, publishes every branch, and replays without ne
   assert.equal(first.results[0].status, 'published');
   assert.equal(h.calls[0].slug, FIRST_SLUG);
   assert.equal(h.store.entries.get(h.key).data.status, 'complete');
+  assert.equal(h.store.entries.get(h.key).data.deadlineAtMs, START + 15 * 60_000);
   assert.equal(h.store.entries.get(ACTIONS_JOB_KEY).data.status, 'complete');
   const second = await h.run({ collectorImpl: () => { throw new Error('must not request source again'); } });
   assert.equal(second.exitCode, 0);
@@ -484,20 +486,76 @@ test('an expired active job with a settled terminal ledger can yield to a new ru
   assert.equal(h.calls.length, 76);
 });
 
-function pendingRecord(h) {
-  return { schemaVersion: 1, identity: { repository: h.input.repository, runId: h.input.runId, mode: 'publish-all-python', scope: 'all',
+function pendingRecord(h, schemaVersion = 1) {
+  return { schemaVersion, identity: { repository: h.input.repository, runId: h.input.runId, mode: 'publish-all-python', scope: 'all',
     commit: COMMIT, controlVersion: uuid(2), target: { ...TARGET } }, status: 'pending', ownerId: null,
-    createdAtMs: START, deadlineAtMs: START + ACTIONS_BUDGET_MS, completedAtMs: null, currentSlug: null,
+    createdAtMs: START, deadlineAtMs: START + LEGACY_BUDGET_MS, completedAtMs: null, currentSlug: null,
     results: Object.keys(ORANGE_BRANCHES).map(slug => ({ slug, status: 'not_attempted', sourceSucceeded: false,
-      sourceRequestCount: 0, reason: null, retryAt: null, diagnostics: [] })), reason: null, exitCode: null };
+      sourceRequestCount: 0, reason: null, retryAt: null, diagnostics: [] })), reason: null, exitCode: null,
+    ...(schemaVersion === 2 ? { attempts: actionsSlugs().map(() => []), retryReservations: [], retryBudgetSkipped: 0 } : {}) };
 }
 
-test('an untouched pending intent is claimed and collected', async () => {
-  const h = harness();
-  h.store.seed(h.key, pendingRecord(h));
-  const result = await h.run();
-  assert.equal(result.exitCode, 0);
-  assert.equal(result.published, 38);
+for (const schemaVersion of [1, 2]) {
+  test(`an untouched legacy v${schemaVersion} intent keeps its 12-minute deadline when collected`, async () => {
+    const h = harness();
+    h.store.seed(h.key, pendingRecord(h, schemaVersion));
+    const result = await h.run();
+    assert.equal(result.exitCode, 0);
+    assert.equal(result.published, 38);
+    assert.equal(result.schemaVersion, schemaVersion);
+    assert.equal(h.store.entries.get(h.key).data.deadlineAtMs, START + LEGACY_BUDGET_MS);
+    assert.equal(h.store.entries.get(ACTIONS_JOB_KEY).data.deadlineAtMs, START + LEGACY_BUDGET_MS);
+  });
+
+  test(`a legacy v${schemaVersion} pending intent cannot gain source time from the new budget`, async () => {
+    const h = harness();
+    h.store.seed(h.key, pendingRecord(h, schemaVersion));
+    h.advance(LEGACY_BUDGET_MS - ACTIONS_ATTEMPT_BUDGET_MS - ACTIONS_FINALIZE_BUDGET_MS);
+    const result = await h.run();
+    assert.equal(result.reason, 'deadline');
+    assert.equal(result.exitCode, 1);
+    assert.equal(result.notAttempted, 38);
+    assert.equal(h.calls.length, 0);
+    assert.equal(h.store.entries.get(h.key).data.deadlineAtMs, START + LEGACY_BUDGET_MS);
+  });
+
+  test(`an active legacy v${schemaVersion} job stays busy and expires on its original deadline`, async () => {
+    const h = harness();
+    const running = { ...pendingRecord(h, schemaVersion), status: 'running', ownerId: uuid(99) };
+    h.store.seed(h.key, running);
+    const job = { schemaVersion: 1, operationKey: h.key, ownerId: running.ownerId, status: 'running', deadlineAtMs: running.deadlineAtMs };
+    h.store.seed(ACTIONS_JOB_KEY, job);
+    for (const runId of [h.input.runId, '5678']) {
+      const result = await h.run({ runId });
+      assert.equal(result.exitCode, 3);
+      assert.equal(result.reason, 'busy');
+      assert.equal(result.sourceRequestCount, 0);
+      assert.deepEqual(h.store.entries.get(h.key).data, running);
+      assert.deepEqual(h.store.entries.get(ACTIONS_JOB_KEY).data, job);
+    }
+    h.advance(LEGACY_BUDGET_MS + 1);
+    const result = await h.run();
+    assert.equal(result.reason, 'operation_abandoned');
+    assert.equal(result.sourceRequestCount, 0);
+    assert.equal(h.calls.length, 0);
+    assert.equal(h.store.entries.get(h.key).data.status, 'abandoned');
+    assert.equal(h.store.entries.get(h.key).data.deadlineAtMs, running.deadlineAtMs);
+  });
+}
+
+test('unknown budget durations and 15-minute v1 records fail closed without rewriting history', async () => {
+  for (const [schemaVersion, duration] of [[1, 15 * 60_000], [2, 13 * 60_000], [2, 14 * 60_000], [2, 16 * 60_000]]) {
+    const h = harness(), record = pendingRecord(h, schemaVersion);
+    record.deadlineAtMs = START + duration;
+    h.store.seed(h.key, record);
+    const before = structuredClone(h.store.entries.get(h.key));
+    const result = await h.run();
+    assert.equal(result.exitCode, 2);
+    assert.equal(result.reason, 'operation_conflict');
+    assert.equal(h.calls.length, 0);
+    assert.deepEqual(h.store.entries.get(h.key), before);
+    assert.equal(h.store.entries.has(ACTIONS_JOB_KEY), false);
+  }
 });
 
 test('pending intent must be completely untouched and cannot re-run a previously observed success', async () => {
@@ -511,7 +569,7 @@ test('pending intent must be completely untouched and cannot re-run a previously
     value => { value.results[0].retryAt = new Date(START).toISOString(); },
     value => { value.results[0].diagnostics = [{ stage: 'token', status: 200, challenge: false, reason: null }]; },
     value => { value.completedAtMs = START; },
-    value => { value.createdAtMs = START + 1; value.deadlineAtMs = value.createdAtMs + ACTIONS_BUDGET_MS; },
+    value => { value.createdAtMs = START + 1; value.deadlineAtMs = value.createdAtMs + LEGACY_BUDGET_MS; },
     value => { value.deadlineAtMs++; },
   ];
   for (const mutate of mutations) {
@@ -750,22 +808,43 @@ test('custom urgency order changes execution only and keeps durable results in c
   assert.equal(failed.results[0].status, 'not_attempted');
 });
 
-test('legacy v1 terminal and stale running records remain readable without adding retry policy', async () => {
+for (const schemaVersion of [1, 2]) test(`legacy 12-minute v${schemaVersion} terminal and stale running records remain readable`, async () => {
   const h = harness(); await h.run();
   const v2 = h.store.entries.get(h.key).data;
   const { attempts, retryReservations, retryBudgetSkipped, ...legacy } = v2;
-  legacy.schemaVersion = 1;
+  legacy.schemaVersion = schemaVersion;
+  if (schemaVersion === 2) Object.assign(legacy, { attempts, retryReservations, retryBudgetSkipped });
+  legacy.deadlineAtMs = START + LEGACY_BUDGET_MS;
   h.store.seed(h.key, legacy);
   assert.equal((await h.run()).replayed, true);
   assert.equal(h.calls.length, 38);
   h.store.seed(h.key, { ...legacy, status: 'running', completedAtMs: null, exitCode: null });
   const job = h.store.entries.get(ACTIONS_JOB_KEY).data;
-  h.store.seed(ACTIONS_JOB_KEY, { ...job, status: 'running' });
-  h.advance(ACTIONS_BUDGET_MS + 1);
+  h.store.seed(ACTIONS_JOB_KEY, { ...job, status: 'running', deadlineAtMs: legacy.deadlineAtMs });
+  h.advance(LEGACY_BUDGET_MS + 1);
   const next = await h.run({ runId: '5678' });
   assert.equal(next.exitCode, 0);
   assert.equal(h.store.entries.get(h.key).data.status, 'abandoned');
-  assert.equal(h.store.entries.get(h.key).data.schemaVersion, 1);
+  assert.equal(h.store.entries.get(h.key).data.schemaVersion, schemaVersion);
+  assert.equal(h.store.entries.get(h.key).data.deadlineAtMs, legacy.deadlineAtMs);
+});
+
+test('a stopped 12-minute v2 run replays its original failure without retrying or extending its deadline', async () => {
+  const h = harness();
+  await h.run({ collectorImpl: async () => rateTimeout(h.input.nowImpl()) });
+  const stopped = structuredClone(h.store.entries.get(h.key).data);
+  stopped.deadlineAtMs = START + LEGACY_BUDGET_MS;
+  h.store.seed(h.key, stopped);
+  const before = structuredClone(h.store.entries.get(h.key));
+  h.advance(ACTIONS_BUDGET_MS + 1);
+  const result = await h.run({ collectorImpl: async () => assert.fail('terminal replay must not fetch'),
+    retryCheckImpl: async () => assert.fail('terminal replay must not retry') });
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.replayed, true);
+  assert.equal(result.sourceRequestCount, 0);
+  assert.equal(result.historicalSourceRequestCount, 3);
+  assert.equal(result.failed, 1);
+  assert.deepEqual(h.store.entries.get(h.key), before);
 });
 
 const cacheHit = () => ({ status: 'cache_hit', sourceSucceeded: false, sourceRequestCount: 0, reason: null });
@@ -776,7 +855,9 @@ function slowSourcePrefix(h) {
     assert.equal(await args.beforeSource(25_000), true);
     h.calls.push(args.slug);
     assert.ok(h.calls.length <= 24, 'the source collector must never handle the cache-only tail');
-    h.advance(20_000);
+    // Rate work plus control/lease reads: 24 branches still reach the
+    // cache-only threshold under the new 15-minute round budget.
+    h.advance(27_500);
     assert.equal(await args.beforePublish(), true);
     return success(1);
   };

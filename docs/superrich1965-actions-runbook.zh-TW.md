@@ -1,9 +1,9 @@
 # SuperRich 1965：Netlify 派工、Actions 取價與手動維運
 
-更新：2026-12-02。橘標自動取價由 Netlify 定時派送 GitHub Actions，保留 `workflow_dispatch` 手動維運。
+更新：2026-12-04。橘標自動取價由 Netlify 定時派送 GitHub Actions，保留 `workflow_dispatch` 手動維運。
 來源使用 Python／Safari 傳輸，發布到 Netlify Blobs；Netlify 提供只讀 API。
 
-2026-12-02 的單店逾時 retry 與更新優先順序為本機程式變更；部署與真正定時輪次的驗收尚待執行，
+2026-12-04 的整輪 15 分鐘預算調整仍待部署與真正定時輪次驗收，
 不得以本機 mock 測試推定正式站已採用新行為。
 
 - Netlify 的 `exchange-rates-1965-dispatch` 以 `7,37 1-15 * * *` 派送，UTC 01:07～15:37
@@ -30,7 +30,7 @@
 - 自動派送以 CLI 實際開始執行的時間為準，允許 UTC 01:00 起、16:00 前
   （泰國 08:00 起、23:00 前）。超出時段時，CLI 在開啟 store 或發出來源請求前回傳
   exit 3（`outside_schedule`），workflow 明確失敗並說明沒有取價。一般人工操作仍可在任何時間執行。
-  這是整輪的開始時段；合法開始的工作可在 UTC 16:00 後完成或重試，但仍受同一份 12 分鐘預算限制。
+  這是整輪的開始時段；合法開始的工作可在 UTC 16:00 後完成或重試，但仍受同一份整輪預算限制，新輪次為 15 分鐘。
 - Environment 沿用 `superrich1965-preview` 名稱；Secret `NETLIFY_AUTH_TOKEN` 與 variable `NETLIFY_SITE_ID` 使用既有專用設定。名稱不代表 PAT 權限只限 Preview 或單一 store。
 - `preview-reviewed` 綁定已審閱的 immutable Preview；`production` 使用 `published-main` policy，
   從固定 Netlify site 的 published deploy 核對 ready／main／production 與完整 40 字元 SHA，開啟 store 前固定本輪身分。
@@ -101,7 +101,7 @@ sourceValidated 與 replayed，並核對 `retries` 與 `coverage`。只有完成
 | 2 | 參數、身分或 target／憑證設定不符 |
 | 3 | `outside_schedule`／paused／cooldown／busy／disabled 等零來源略過 |
 
-串行逐店間隔 2～5 秒，整輪應用預算 12 分鐘、workflow job 20 分鐘。
+串行逐店間隔 2～5 秒，新輪次的整輪應用預算為 15 分鐘，workflow job 維持 20 分鐘。
 Token 更新會保留 30 秒安全邊界；已知 token 接近到期時先在無來源 lease 下等待。
 每個 HTTP 呼叫維持 25 秒上限。Actions 在每次 token GET（含其 retry）與 rate POST 前，
 以最多 8 秒核對部署、control 與 lease；Actions 的 quote request 預算為 100 秒、deadline 為 105 秒，
@@ -111,6 +111,8 @@ Token 更新會保留 30 秒安全邊界；已知 token 接近到期時先在無
 （原啟動預留 15 秒，再加上 Actions 請求前檢查的 8 秒，以及 token 到期後 2 秒）。
 先前設計的 120＋15 秒未完整計入這些準備與每次請求前的檢查，因此不作為實作預算；
 不能只因還剩一次 HTTP 的時間便開始取價。
+因此新輪次約在開始後 11 分 30 秒停止新增來源嘗試；既有 12 分鐘輪次仍依原 deadline 執行，
+不在讀取或重播時補足至 15 分鐘。
 
 整輪剩餘時間不足 210 秒時，可轉入只讀快取收尾：每店保留 30 秒讀取預算及 30 秒結案餘裕。
 此路徑使用獨立 reader，不會建立 token、來源或分店 lease，也沒有官網取價 fallback；一旦進入便不再恢復來源工作。
@@ -140,8 +142,10 @@ lease 遺失、換版或 control／epoch 變更均不觸發新的 rate retry。b
 
 ledger 分開保存嘗試歷史與分店最終結果；第一次失敗後由合法快取恢復，不算本輪新的來源驗證。
 同一 run 的終止結果只能重播，不再發出來源請求；中途未結案的嘗試也不自動接續。
-既有 v1 紀錄保留，讀取與逾期 running 的收尾須依原格式處理，不重設 guard、epoch 或 breaker。
-詳細背景見[技術決策](../note/TECH_DECISIONS.md#2026-12-02橘標單店逾時的受控重試與更新順序)。
+既有 v1 紀錄只接受原 12 分鐘期限，v2 接受精確的 12 或 15 分鐘期限；原始 deadline 保持不變。
+讀取與逾期 running 的收尾須依原格式處理，不重設 guard、epoch 或 breaker。
+詳細背景見[重試決策](../note/TECH_DECISIONS.md#2026-12-02橘標單店逾時的受控重試與更新順序)
+與[預算修正](../note/TECH_DECISIONS.md#2026-12-04橘標整輪預算與既有-ledger-相容)。
 
 摘要的 `retries` 分別列出 reserved／sent／recovered／exhausted／budgetSkipped，區分已保留名額、
 已發出來源重試、重試恢復、第二次嘗試仍失敗及預算不足；重試命中快取時可 recovered 而 sent 為 0。
@@ -180,6 +184,9 @@ source-resume／人工 reconciliation，須先查明實際來源結果與精確 
 active-job pointer 可能仍指向 v2 running 紀錄；舊 runner 即使等到逾期，也無法驗證並自動回收它。
 此時先使用支援 v2 的版本完成 ledger 與 source guard 查核及安全收尾，再回滾；未知來源結果仍依
 source-pause／人工 reconciliation 流程處理，不刪除 ledger、guard 或重設 epoch 來繞過保護。
+退回只接受 12 分鐘期限的版本時，即使該版本支援 v2，也無法驗證 15 分鐘 ledger。
+先以同時支援兩種期限的版本查核並完成執行中工作的安全收尾，再審閱回滾版本的 ledger 相容性；
+需要繼續讀取或處理 15 分鐘紀錄時，保留相容 reader。不要改寫既有 deadline 或刪除紀錄來配合舊版。
 程式回滾使用經審閱的 Git revert 與 Deploy Preview；若退回 environment-reviewed policy，
 先核對實際正式部署並重新設定其 SHA variable，避免再次因舊值阻斷取價。
 若要恢復已退役的 Netlify collector，須另行還原並審閱完整 scheduler／worker、打包與控制流程。
