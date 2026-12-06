@@ -849,6 +849,53 @@ test('coverage does not report old-control quotes as available if disabled durin
   assert.equal(h.calls.length, 39);
 });
 
+test('a round with a 53.5-second token wait still refreshes the last two old-slot quotes after eight and a half minutes', async t => {
+  const h = await harness(t);
+  assert.equal((await h.run()).exitCode, 0);
+  const oldQuotes = SLUGS.map(slug => structuredClone(h.store.entries.get(branchCacheKey(slug)).data));
+  h.advance(37 * 60_000);
+  h.input.env.GITHUB_RUN_ID = '1235';
+  const roundStartedAt = h.input.nowImpl();
+  const callsBeforeRound = h.calls.length;
+  let tokens = 0;
+  h.tokenResponse = () => Response.json({ accessToken: `PRIVATE_SOURCE_TOKEN_${++tokens}`,
+    // At the thirteenth branch the previous token has 51.5 seconds left;
+    // readiness waits for expiry plus its unchanged two-second skew.
+    expires_in: tokens === 1 ? 207.5 : 3600 });
+  h.rateResponse = () => { h.advance(7_500); return Response.json(FIXTURE); };
+  h.input.queryImpl = async options => {
+    h.advance(3_500); // Control, ownership and lease reads take time outside rate HTTP.
+    return queryBranchRates(options);
+  };
+  const result = await h.run();
+  assert.equal(result.summary.published, 38);
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.summary.failed, 0);
+  assert.equal(result.summary.notAttempted, 0);
+  assert.equal(result.summary.cacheHit, 0, 'previous-slot quotes must actually be refreshed');
+  assert.equal(result.summary.sourceValidated, true);
+  assert.equal(result.summary.sourceRequestCount, 40, 'two token GETs and 38 rate POSTs');
+  assert.deepEqual(result.summary.retries, { reserved: 0, sent: 0, recovered: 0, exhausted: 0, budgetSkipped: 0 });
+  const tokenWaits = console.info.mock.calls.map(call => JSON.parse(call.arguments[0]))
+    .filter(event => event.event === 'exchange_rates_1965_token_wait');
+  assert.deepEqual(tokenWaits.map(event => event.waitMs), [53_500]);
+  const posts = h.calls.slice(callsBeforeRound).filter(call => !call.url.includes('oauth2/callback'));
+  assert.equal(posts.length, 38);
+  assert.ok(posts.at(-2).at - roundStartedAt > 8.5 * 60_000,
+    'both final source requests start after the previous eight-and-a-half-minute admission cutoff');
+  assert.ok(h.input.nowImpl() - roundStartedAt > 9 * 60_000);
+  assert.ok(h.input.nowImpl() - roundStartedAt < 10 * 60_000);
+  assert.equal(result.summary.coverage.valid, 38);
+  for (const [index, slug] of SLUGS.entries()) {
+    const quote = h.store.entries.get(branchCacheKey(slug)).data;
+    assert.ok(Date.parse(oldQuotes[index].expiresAt) > roundStartedAt, 'the previous quote was still publicly valid');
+    assert.ok(Date.parse(quote.attemptedAt) >= roundStartedAt);
+    assert.ok(Date.parse(quote.completedAt) > Date.parse(oldQuotes[index].completedAt));
+    assert.equal(Date.parse(quote.expiresAt), quoteExpiryMs(Date.parse(quote.attemptedAt)),
+      'new source quotes retain the existing half-hour expiry policy');
+  }
+});
+
 for (const scenario of ['warm_tail', 'missing_last', 'next_half_hour']) {
   test(`a slow source round finishes through a bounded cache-only path: ${scenario}`, async t => {
     const h = await harness(t);
@@ -859,6 +906,7 @@ for (const scenario of ['warm_tail', 'missing_last', 'next_half_hour']) {
     h.input.queryImpl = async options => {
       normalCalls++;
       assert.ok(normalCalls <= 24, 'the full collector must never service the cache-only tail');
+      h.advance(7_500); // Slow control/lease reads leave this fixture in the cache-only tail of a 15-minute round.
       const result = await queryBranchRates(options);
       if (normalCalls === 1) {
         const first = h.store.entries.get(branchCacheKey(SLUG)).data;
