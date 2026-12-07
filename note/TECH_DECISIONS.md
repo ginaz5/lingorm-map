@@ -877,3 +877,30 @@ terminal replay 維持零來源；不因升級而延長舊工作或重新取價�
 並保留必要的相容 reader，不改寫 deadline、不刪 ledger 或重設來源保護。
 
 本項仍待部署與實際定時輪次驗收；本機回歸測試不代表正式站已採用新預算。
+
+### 2026-12-07：橘標首次取得短效 token 的受控重試
+
+[09:07Z 輪次](https://github.com/ginaz5/lingorm-map/actions/runs/47786724015)使用已上線的 15 分鐘預算，
+但第一店的 token GET 雖回傳 HTTP 200，token 只剩 14 秒有效期，低於 30 秒安全餘裕。
+程式以 `near_expiry_token` 拒絕送出 rate POST，留下 1 店失敗、37 店未執行、0 店發布。
+既有 token 等待只處理 session 已快取的 token；首次收到短效 token 時會直接結束 session，
+而既有協調層 retry 只接受 rate headers 前的 Python 逾時，因此沒有恢復機會。
+逐店函式的 503 為本站合成結果，上游實際為 HTTP 200。下一個 09:37Z 輪次已完成 38 店發布。
+
+在既有 Actions 協調層增加短效 token 的明確重試資格：最後一次 token GET 必須為 HTTP 200、
+格式合法並診斷為 `near_expiry_token`，已知剩餘秒數為 0～30 的整數，且該 quote 沒有 rate POST。
+0 只接受 transport 已判定尚未到期、取整後不足一秒的情況；`expired_token` 仍不重試。
+診斷與 HTTP 次數須一致，先前最多只允許一次已知 headers 前 Python token GET 逾時；
+403／429／challenge、其他 HTTP／網路／body／JSON／token 驗證錯誤均不得混入資格。
+
+第一次失敗仍先持久結案，確認來源與分店 lease 都釋放成功，才保留 retry 名額；
+等待原保護間隔與既有 jitter 後，再核對固定 deploy、control、source epoch、breaker、取消與預算，
+並建立新 session。transport 保留 failed 狀態與 30 秒安全邊界，不在持有來源 lease 時立即重抓短效 token。
+每店最多 2 次 quote、每輪 2 次額外嘗試、單次等待 120 秒、每 quote 最多 3 次來源 HTTP、
+每店兩次 quote 合計 6 次 HTTP 與整輪 15 分鐘預算皆維持原值。
+
+v2 ledger 保留失敗嘗試與 retry 資格；舊紀錄的 `retryEligible=false` 不會被升級後重新授權，
+terminal replay 仍為零來源。新短效 token retry 紀錄需要能理解該資格的 reader；
+只支援 rate-timeout retry 的舊 reader 即使能讀 15 分鐘期限，也無法驗證這類新紀錄，回滾須保留相容讀取能力。
+
+本項仍待部署與真實來源恢復驗收；本機 mock 不代表正式重試已成功。

@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { ORANGE_BRANCHES } from '../../../src/data/exchange-rates-1965-branch.js';
 import { conditionalSetJSON, readEntry } from './exchange-rates-1965-storage.mjs';
 import { TOKEN_FAILURE_REASONS } from './exchange-rates-1965-source-telemetry.mjs';
+import { hasRetryableSourceFailure } from './exchange-rates-1965-retry.mjs';
 
 // Keep room for all 38 branches and token readiness waits before the final
 // 180-second source attempt plus 30-second finalization reserve is needed.
@@ -149,12 +150,10 @@ function aggregateAttempts(slug, attempts) {
  * @param {any} value @param {any} result
  */
 function eligibleRetry(value, result) {
-  const last = result.diagnostics.at(-1);
   return value?.retryEligible === true && value?.cleanupSucceeded === true && UUID.test(value?.sourceEpoch ?? '') &&
     result.status === 'source_failed' && !result.sourceSucceeded && result.sourceRequestCount > 0 &&
-    result.reason === 'unavailable' && last?.stage === 'rate' && last.status === null &&
-    last.reason === 'timeout' && last.timeoutPhase === 'headers' && !last.challenge &&
-    !result.diagnostics.some((/** @type {any} */ entry) => entry.challenge || entry.status === 403 || entry.status === 429);
+    result.reason === 'unavailable' && hasRetryableSourceFailure(value.diagnostics, result.sourceRequestCount) &&
+    hasRetryableSourceFailure(result.diagnostics, result.sourceRequestCount);
 }
 
 /** @param {any} operation @param {boolean} replayed */
