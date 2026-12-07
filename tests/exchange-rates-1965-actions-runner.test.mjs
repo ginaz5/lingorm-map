@@ -656,6 +656,116 @@ const rateTimeout = (now, count = 3) => ({ status: 'source_failed', sourceSuccee
     { stage: 'token', status: 200 }] : []),
   { stage: 'rate', status: null, reason: 'timeout', timeoutPhase: 'headers' }] });
 const retryCheck = async ({ retryAt }) => ({ ok: true, retryAtMs: Date.parse(retryAt) });
+const shortToken = (now, remaining = 14) => ({ status: 'source_failed', sourceSucceeded: false,
+  sourceRequestCount: 1, reason: 'unavailable', retryAt: new Date(now + 60_000).toISOString(),
+  sourceEpoch: uuid(90), cleanupSucceeded: true, retryEligible: true,
+  diagnostics: [{ stage: 'token', status: 200, reason: 'near_expiry_token', tokenRemainingSeconds: remaining }] });
+
+test('a short-lived token settles before one durable retry and retains its failure in a zero-source replay', async () => {
+  const h = harness();
+  const result = await h.run({ retryCheckImpl: async options => {
+    const operation = h.store.entries.get(h.key).data;
+    assert.equal(operation.attempts[0][0].state, 'settled');
+    assert.equal(operation.attempts[0][0].result.diagnostics[0].reason, 'near_expiry_token');
+    assert.equal(operation.attempts[0][1].state, 'reserved');
+    return retryCheck(options);
+  }, collectorImpl: async options => {
+    h.calls.push({ slug: options.slug, attempt: options.attempt });
+    return h.calls.length === 1 ? shortToken(h.input.nowImpl()) : success(options.attempt === 2 ? 2 : 1);
+  } });
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.published, 38);
+  assert.equal(result.sourceValidated, true);
+  assert.equal(result.sourceRequestCount, 40);
+  assert.equal(result.failedAttempts, 1);
+  assert.equal(result.results[0].sourceRequestCount, 3);
+  assert.deepEqual(result.retries, { reserved: 1, sent: 1, recovered: 1, exhausted: 0, budgetSkipped: 0 });
+  assert.equal(h.delays[0], 62_500);
+  assert.deepEqual(h.calls.slice(0, 2), [{ slug: FIRST_SLUG, attempt: 1 }, { slug: FIRST_SLUG, attempt: 2 }]);
+  const replay = await h.run({ collectorImpl: async () => assert.fail('replay must not fetch'),
+    retryCheckImpl: async () => assert.fail('replay must not retry') });
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.sourceRequestCount, 0);
+  assert.equal(replay.historicalSourceRequestCount, 40);
+});
+
+test('a second short-lived token exhausts the existing quote retry limit', async () => {
+  const h = harness();
+  const result = await h.run({ retryCheckImpl: retryCheck, collectorImpl: async () => {
+    h.calls.push(FIRST_SLUG);
+    return shortToken(h.input.nowImpl());
+  } });
+  assert.equal(h.calls.length, 2);
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.failed, 1);
+  assert.equal(result.notAttempted, 37);
+  assert.equal(result.sourceRequestCount, 2);
+  assert.equal(result.failedAttempts, 2);
+  assert.equal(result.retries.exhausted, 1);
+  assert.equal((await h.run()).replayed, true);
+});
+
+test('short-token and rate-timeout failures share the same two extra attempts for the whole round', async () => {
+  const h = harness();
+  const result = await h.run({ retryCheckImpl: retryCheck, collectorImpl: async options => {
+    h.calls.push({ slug: options.slug, attempt: options.attempt });
+    if (options.attempt === 2) return success(1);
+    return options.slug === actionsSlugs()[1] ? rateTimeout(h.input.nowImpl()) : shortToken(h.input.nowImpl());
+  } });
+  assert.equal(h.calls.length, 5);
+  assert.equal(result.published, 2);
+  assert.equal(result.failed, 1);
+  assert.equal(result.notAttempted, 35);
+  assert.equal(result.retries.reserved, 2);
+  assert.equal(result.retries.sent, 2);
+  assert.equal(result.retries.recovered, 2);
+  assert.equal(result.sourceRequestCount, 7);
+});
+
+test('historical near-expiry failures marked non-retryable remain readable and never start a new attempt', async () => {
+  const h = harness();
+  const result = await h.run({ retryCheckImpl: retryCheck, collectorImpl: async () => ({
+    ...shortToken(h.input.nowImpl()), retryEligible: false }) });
+  const before = structuredClone(h.store.entries.get(h.key));
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.retries.reserved, 0);
+  assert.equal(result.sourceRequestCount, 1);
+  const replay = await h.run({ collectorImpl: async () => assert.fail('historical failure must not fetch'),
+    retryCheckImpl: async () => assert.fail('historical failure must not retry') });
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.exitCode, 1);
+  assert.equal(replay.sourceRequestCount, 0);
+  assert.deepEqual(h.store.entries.get(h.key), before);
+});
+
+test('short-token retries require exact raw evidence as well as normalized diagnostics', async () => {
+  const mutations = [
+    value => { value.cleanupSucceeded = false; },
+    value => { value.sourceEpoch = null; },
+    value => { value.reason = 'source_request_denied'; },
+    value => { value.diagnostics[0].reason = 'expired_token'; },
+    value => { value.diagnostics[0].tokenRemainingSeconds = 31; },
+    value => { value.diagnostics[0].tokenRemainingSeconds = null; },
+    value => { value.diagnostics[0].status = 403; },
+    value => { value.diagnostics[0].cfMitigated = 'challenge'; },
+    value => { value.diagnostics[0].timeoutPhase = 'body'; },
+    value => { value.sourceRequestCount = 2; },
+    value => { value.diagnostics.unshift({ stage: 'rate', status: 200 }); value.sourceRequestCount = 2; },
+    value => { value.diagnostics.unshift({ stage: 'unrecognized', status: 200 }); },
+  ];
+  for (const mutate of mutations) {
+    const h = harness();
+    const result = await h.run({ retryCheckImpl: retryCheck, collectorImpl: async () => {
+      h.calls.push(FIRST_SLUG);
+      const value = shortToken(h.input.nowImpl());
+      mutate(value);
+      return value;
+    } });
+    assert.equal(result.exitCode, 1);
+    assert.equal(result.retries.reserved, 0);
+    assert.equal(h.calls.length, 1);
+  }
+});
 
 test('rate timeout settles durably before reserving a bounded retry, then continues the other branches', async () => {
   const h = harness(); let count = 0;

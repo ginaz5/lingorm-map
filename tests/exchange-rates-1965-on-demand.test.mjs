@@ -174,6 +174,65 @@ test('only a settled pre-headers Python rate timeout with both locks released is
   await h.source.close();
 });
 
+for (const recoveredTokenTimeout of [false, true]) {
+  test(`a short-lived first token is eligible only after clean settlement${recoveredTokenTimeout ? ' after one recovered token timeout' : ''}`, async t => {
+    t.mock.method(console, 'info', () => {});
+    const h = await harness();
+    let tokenCalls = 0, observed;
+    const source = createAnonymousApiSource({ nowImpl: h.input.nowImpl, fetchImpl: async url => {
+      assert.equal(url, TOKEN_URL, 'a rejected token must never authorize a rate POST');
+      tokenCalls++;
+      if (recoveredTokenTimeout && tokenCalls === 1) throw recordTransportTimeout(new Error('python_source_timeout'), 'headers');
+      return Response.json({ accessToken: 'synthetic-short-token', expires_in: 14 });
+    } });
+    const response = await fetchBody({ ...h.input, sourceProfile: ANONYMOUS_SOURCE_PROFILE,
+      fetchImpl: source.fetchImpl, onResult: result => { observed = result; } });
+    assert.equal(response.body.reason, 'unavailable');
+    assert.equal(observed.status, 'source_failed');
+    assert.equal(observed.retryEligible, true);
+    assert.equal(observed.cleanupSucceeded, true);
+    assert.equal(observed.sourceRequestCount, recoveredTokenTimeout ? 2 : 1);
+    assert.equal(observed.diagnostics.at(-1).reason, 'near_expiry_token');
+    assert.equal(observed.diagnostics.at(-1).tokenRemainingSeconds, 14);
+    assert.equal(h.sourceGuardStore.entries.get(SOURCE_GUARD_KEY).data.unresolvedAttempt, null);
+    assert.equal(h.sourceGuardStore.entries.get(SOURCE_GUARD_KEY).data.leaseId, null);
+    assert.equal(h.store.entries.get(BRANCH_GATE_KEY).data.leaseId, null);
+    assert.equal(h.store.entries.has(branchCacheKey(slug)), false);
+    await source.close();
+  });
+}
+
+for (const interrupted of ['source_release', 'branch_release', 'cancelled', 'control_changed']) {
+  test(`a short-lived token cannot authorize retry after ${interrupted}`, async t => {
+    t.mock.method(console, 'info', () => {});
+    const h = await harness(), controller = new AbortController();
+    let observed;
+    const affected = interrupted === 'source_release' ? h.sourceGuardStore : h.store;
+    const write = affected.setJSON.bind(affected);
+    affected.setJSON = async (key, data, options) => {
+      if (data.leaseId === null) {
+        if (interrupted.endsWith('_release')) return { modified: false, etag: null };
+        if (interrupted === 'cancelled') controller.abort();
+        if (interrupted === 'control_changed') h.store.seed(EXCHANGE_KEYS.control,
+          createControl({ enabled: true, nowMs: START, controlVersion: uuid(99), updatedBy: 'manual' }));
+      }
+      return write(key, data, options);
+    };
+    const source = createAnonymousApiSource({ nowImpl: h.input.nowImpl,
+      fetchImpl: async url => {
+        assert.equal(url, TOKEN_URL);
+        return Response.json({ accessToken: 'synthetic-short-token', expires_in: 14 });
+      } });
+    await fetchBody({ ...h.input, signal: controller.signal, sourceProfile: ANONYMOUS_SOURCE_PROFILE,
+      fetchImpl: source.fetchImpl, onResult: result => { observed = result; } });
+    assert.equal(observed.sourceRequestCount, 1);
+    assert.equal(observed.retryEligible, false);
+    assert.equal(observed.cleanupSucceeded, !interrupted.endsWith('_release'));
+    assert.equal(h.store.entries.has(branchCacheKey(slug)), false);
+    await source.close();
+  });
+}
+
 for (const phase of ['body', 'plain_message']) {
   test(`${phase} failure is observable but never authorizes the narrow rate retry`, async t => {
     const h = await timeoutHarness(t, phase);

@@ -9,6 +9,7 @@ import { conditionalSetJSON, readEntry } from './exchange-rates-1965-storage.mjs
 import { collectSourceQuotes } from './exchange-rates-1965-source.mjs';
 import { nextUtcHalfHour, quoteExpiryMs } from '../../../src/data/exchange-rate-timing.js';
 import { beginSourceAttempt, clearSourceFailedRuns, finishSourceAttempt, releaseSourceAttempt, validateSourceAttemptLease } from './exchange-rates-1965-source-guard.mjs';
+import { hasRetryableSourceFailure } from './exchange-rates-1965-retry.mjs';
 
 export const BRANCH_GATE_KEY = 'exchange-rates-1965/on-demand-gate';
 export const BRANCH_LEASE_MS = 15_000;
@@ -312,10 +313,9 @@ export async function queryBranchRates({ store, slug,
       diagnostic.reason = cleanupFailure ?? 'source_guard_unavailable';
       diagnostic.retryAt = null;
     }
-    const last = diagnostic.diagnostics.at(-1);
     let retryEligible = cleanupSucceeded && sourceSettled && !sourceUnknown && !signal?.aborted &&
       diagnostic.sourceOutcome === 'failed' && diagnostic.reason === 'unavailable' &&
-      last?.stage === 'rate' && last.status === null && last.reason === 'timeout' && last.timeoutPhase === 'headers';
+      hasRetryableSourceFailure(diagnostic.diagnostics, diagnostic.sourceRequestCount);
     // A pause/control change during cleanup must not authorize a fresh session.
     // The coordinator checks both controls and leases again after the delay.
     if (retryEligible) {

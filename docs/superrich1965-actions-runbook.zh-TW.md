@@ -1,9 +1,9 @@
 # SuperRich 1965：Netlify 派工、Actions 取價與手動維運
 
-更新：2026-12-04。橘標自動取價由 Netlify 定時派送 GitHub Actions，保留 `workflow_dispatch` 手動維運。
+更新：2026-12-07。橘標自動取價由 Netlify 定時派送 GitHub Actions，保留 `workflow_dispatch` 手動維運。
 來源使用 Python／Safari 傳輸，發布到 Netlify Blobs；Netlify 提供只讀 API。
 
-2026-12-04 的整輪 15 分鐘預算調整仍待部署與真正定時輪次驗收，
+2026-12-07 的即將到期 token 受控重試為本機程式變更，仍待部署與真正來源輪次驗收，
 不得以本機 mock 測試推定正式站已採用新行為。
 
 - Netlify 的 `exchange-rates-1965-dispatch` 以 `7,37 1-15 * * *` 派送，UTC 01:07～15:37
@@ -121,12 +121,20 @@ Token 更新會保留 30 秒安全邊界；已知 token 接近到期時先在無
 因此剩餘 14 店若全可重用，能在 24 店新取價後完成為 24 published／14 cacheHit，並保持 sourceValidated=false。
 這是有時限的收尾機制，不保證慢讀取仍可全部完成，也不延長報價有效期。
 
-### 單店逾時重試
+### 單店受控重試
 
 token GET 的 Python 逾時保留同一 quote 內的一次重試；每個 quote 最多 3 次來源 HTTP。
-新增的 rate retry 位於 Actions 的逐店協調層，每店最多 2 次 quote 嘗試、整輪最多 2 次額外嘗試。
-只有 Python 在收到 rate headers 前發生的明確傳輸逾時符合資格；任意網路、body、JSON 或 HTTP 錯誤
-不能推定為可重試逾時。來源 HTTP 次數包含 token GET、token retry 與 rate POST，不能只計 quote 次數。
+Actions 的逐店協調層每店最多 2 次 quote 嘗試、整輪最多 2 次額外嘗試，接受兩種明確情況：
+
+- Python 在收到 rate headers 前發生已知傳輸逾時。
+- token GET 回傳 HTTP 200、值格式合法，但已知有效期低於 30 秒安全餘裕，診斷為
+  `near_expiry_token`；該 quote 尚未發出 rate POST。`tokenRemainingSeconds` 必須是 0～30 的整數，
+  其中 0 可代表取整後不足一秒、仍未到期的 token；`expired_token` 不符合資格。
+  診斷只能包含該 token GET，以及它之前已明確確認為 headers 前 Python 逾時的一次 token GET。
+
+診斷與實際來源 HTTP 次數須一致；任意網路、body、JSON 或其他 HTTP／token 錯誤不能推定為可重試。
+來源 HTTP 次數包含 token GET、token retry 與 rate POST，不能只計 quote 次數。
+短效 token 在 transport 內仍立即拒絕，不會使用它送出 rate POST 或在同一 session 內立即重抓。
 
 第一次失敗須已完成持久結案、成功釋放來源與分店 lease，且沒有未知結果或取消，才可保留 retry 名額。
 第一次結果與 retry 名額先寫入 operation ledger，再等待既有失敗間隔（通常至少 60 秒）加 0～5 秒隨機延遲。
@@ -134,8 +142,8 @@ token GET 的 Python 逾時保留同一 quote 內的一次重試；每個 quote 
 等待時不持有來源 lease，結束後重新核對 control、原本固定的 deploy／SHA、source epoch、source guard
 與剩餘預算，再建立新的 anonymous session。不得解除舊 session 的 failed 狀態來略過保護。
 
-403／429／challenge、HTTP 錯誤、token／資料驗證失敗、storage／發布失敗、清理不明、取消、
-lease 遺失、換版或 control／epoch 變更均不觸發新的 rate retry。breaker 按失敗嘗試累計；
+403／429／challenge、其他 HTTP 錯誤、無效或已到期 token、資料驗證失敗、storage／發布失敗、清理不明、取消、
+lease 遺失、換版或 control／epoch 變更均不觸發協調層重試。breaker 按失敗嘗試累計；
 即使還有 retry 名額，只要已進入冷卻或 paused 就停止。第二次仍失敗時停止本輪，保留已發布與其他原有效報價。
 請求前的本地檢查拒絕以 `source_request_denied` 回報並停止，拒絕本身不計入官網失敗或新增 breaker 冷卻；
 若前面仍有尚未恢復的來源失敗，照常計數。已知的 HTTP 封鎖及真正的未結案取消仍保留原保護。
@@ -144,8 +152,9 @@ ledger 分開保存嘗試歷史與分店最終結果；第一次失敗後由合�
 同一 run 的終止結果只能重播，不再發出來源請求；中途未結案的嘗試也不自動接續。
 既有 v1 紀錄只接受原 12 分鐘期限，v2 接受精確的 12 或 15 分鐘期限；原始 deadline 保持不變。
 讀取與逾期 running 的收尾須依原格式處理，不重設 guard、epoch 或 breaker。
-詳細背景見[重試決策](../note/TECH_DECISIONS.md#2026-12-02橘標單店逾時的受控重試與更新順序)
-與[預算修正](../note/TECH_DECISIONS.md#2026-12-04橘標整輪預算與既有-ledger-相容)。
+詳細背景見[重試決策](../note/TECH_DECISIONS.md#2026-12-02橘標單店逾時的受控重試與更新順序)、
+[預算修正](../note/TECH_DECISIONS.md#2026-12-04橘標整輪預算與既有-ledger-相容)
+與[短效 token 恢復](../note/TECH_DECISIONS.md#2026-12-07橘標首次取得短效-token-的受控重試)。
 
 摘要的 `retries` 分別列出 reserved／sent／recovered／exhausted／budgetSkipped，區分已保留名額、
 已發出來源重試、重試恢復、第二次嘗試仍失敗及預算不足；重試命中快取時可 recovered 而 sent 為 0。
@@ -187,6 +196,9 @@ source-pause／人工 reconciliation 流程處理，不刪除 ledger、guard 或
 退回只接受 12 分鐘期限的版本時，即使該版本支援 v2，也無法驗證 15 分鐘 ledger。
 先以同時支援兩種期限的版本查核並完成執行中工作的安全收尾，再審閱回滾版本的 ledger 相容性；
 需要繼續讀取或處理 15 分鐘紀錄時，保留相容 reader。不要改寫既有 deadline 或刪除紀錄來配合舊版。
+短效 token 重試沿用 v2 ledger，但 `retryEligible=true` 的資格新增 `near_expiry_token`。
+即使舊 reader 已支援 15 分鐘期限，也可能拒絕這類新嘗試紀錄；回滾時須保留同時支援兩種重試資格的 reader，
+不要改寫 retry 資格或嘗試歷史來配合舊版。
 程式回滾使用經審閱的 Git revert 與 Deploy Preview；若退回 environment-reviewed policy，
 先核對實際正式部署並重新設定其 SHA variable，避免再次因舊值阻斷取價。
 若要恢復已退役的 Netlify collector，須另行還原並審閱完整 scheduler／worker、打包與控制流程。

@@ -6,7 +6,7 @@ import { PROJECT_SITE_ID } from '../netlify/functions/_shared/exchange-rates-196
 import { actionsSlugs, ACTIONS_JOB_KEY } from '../netlify/functions/_shared/exchange-rates-1965-actions-runner.mjs';
 import { SOURCE_GUARD_KEY, bootstrapSourceGuard, setSourceGuardPaused } from '../netlify/functions/_shared/exchange-rates-1965-source-guard.mjs';
 import { EXCHANGE_KEYS, createControl } from '../netlify/functions/_shared/exchange-rates-1965-contract.mjs';
-import { branchCacheKey, queryBranchRates } from '../netlify/functions/_shared/exchange-rates-1965-on-demand.mjs';
+import { branchCacheKey, queryBranchRates, BRANCH_GATE_KEY } from '../netlify/functions/_shared/exchange-rates-1965-on-demand.mjs';
 import { readBranchRates } from '../netlify/functions/_shared/exchange-rates-1965-branch-cache.mjs';
 import { ORANGE_BRANCHES, isValidBranchQuote } from '../src/data/exchange-rates-1965-branch.js';
 import { quoteExpiryMs } from '../src/data/exchange-rate-timing.js';
@@ -586,7 +586,6 @@ for (const [reason, response] of [
   ['invalid_token_json', () => new Response('PRIVATE_BODY')],
   ['invalid_token_value', () => Response.json({ accessToken: 'PRIVATE_INVALID TOKEN' })],
   ['expired_token', () => Response.json({ accessToken: 'PRIVATE_TOKEN', expires_in: 0 })],
-  ['near_expiry_token', () => Response.json({ accessToken: 'PRIVATE_SOURCE_TOKEN', expires_in: 20 })],
 ]) test(`full batch retains 34 published quotes and diagnoses token renewal ${reason} without retry`, async t => {
   const h = await harness(t);
   let tokenCalls = 0;
@@ -600,8 +599,7 @@ for (const [reason, response] of [
   assert.equal(result.summary.notAttempted, 3);
   assert.equal(result.summary.sourceRequestCount, 36);
   assert.equal(result.summary.stoppedSlug, 'superrich1965-92');
-  const timing = reason === 'expired_token' ? { tokenRemainingSeconds: 0, tokenReissued: 0 }
-    : reason === 'near_expiry_token' ? { tokenRemainingSeconds: 20, tokenReissued: 1 } : {};
+  const timing = reason === 'expired_token' ? { tokenRemainingSeconds: 0, tokenReissued: 0 } : {};
   assert.deepEqual(result.summary.results[34].diagnostics, [{ stage: 'token', status: 200, challenge: false, reason, ...timing }]);
   assert.equal(tokenCalls, 2);
   assert.equal(h.calls.length, 36);
@@ -618,10 +616,6 @@ for (const [reason, response] of [
   assert.match(summary, /Source stage: token/);
   assert.match(summary, /HTTP status: 200/);
   assert.ok(summary.includes(`Diagnostic: ${reason}`));
-  if (reason === 'near_expiry_token') {
-    assert.match(summary, /Token remaining seconds \(bounded to ±86400\): 20/);
-    assert.match(summary, /Callback returned previous token: yes/);
-  }
   assert.doesNotMatch(JSON.stringify(result) + summary, /PRIVATE/);
   const replay = await h.run();
   assert.equal(replay.exitCode, 1);
@@ -629,6 +623,36 @@ for (const [reason, response] of [
   assert.equal(replay.summary.sourceRequestCount, 0);
   assert.deepEqual(replay.summary.results[34].diagnostics, result.summary.results[34].diagnostics);
   assert.equal(h.calls.length, 36);
+});
+
+test('a short-lived token returned during renewal gets only one protected outer retry', async t => {
+  const h = await harness(t);
+  let tokens = 0;
+  h.tokenResponse = () => Response.json({ accessToken: 'PRIVATE_SOURCE_TOKEN', expires_in: ++tokens === 1 ? 385 : 20 });
+  h.rateResponse = () => { h.advance(8_000); return Response.json(FIXTURE); };
+  const result = await h.run();
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.summary.published, 34);
+  assert.equal(result.summary.failed, 1);
+  assert.equal(result.summary.notAttempted, 3);
+  assert.equal(result.summary.sourceRequestCount, 37, '34 rate POSTs and three token GETs');
+  assert.equal(result.summary.failedAttempts, 2);
+  assert.deepEqual(result.summary.retries, { reserved: 1, sent: 1, recovered: 0, exhausted: 1, budgetSkipped: 0 });
+  assert.equal(tokens, 3);
+  const failed = result.summary.attempts[34].attempts;
+  assert.equal(failed.length, 2);
+  assert.equal(failed[0].result.diagnostics[0].tokenReissued, 1);
+  assert.ok(failed.every(attempt => attempt.result.diagnostics.at(-1).reason === 'near_expiry_token'));
+  assert.ok(failed[1].startedAtMs >= Date.parse(failed[0].result.retryAt));
+  assert.equal(h.sourceGuardStore.entries.get(SOURCE_GUARD_KEY).data.leaseId, null);
+  assert.equal(h.store.entries.get(BRANCH_GATE_KEY).data.leaseId, null);
+  for (const slug of SLUGS.slice(0, 34)) assert.ok(h.store.entries.has(branchCacheKey(slug)));
+  for (const slug of SLUGS.slice(34)) assert.equal(h.store.entries.has(branchCacheKey(slug)), false);
+  const replay = await h.run();
+  assert.equal(replay.summary.sourceRequestCount, 0);
+  assert.equal(replay.summary.historicalSourceRequestCount, 37);
+  assert.equal(h.calls.length, 37);
+  assert.doesNotMatch(JSON.stringify(result), /PRIVATE_SOURCE_TOKEN/);
 });
 
 test('same-run replay preserves a failed token challenge instead of turning cooldown into green skip', async t => {
@@ -715,6 +739,170 @@ test('cancellation immediately before requester startup does not leave an unknow
 });
 
 const rateTimeout = () => recordTransportTimeout(new Error('python_source_timeout'), 'headers');
+
+test('a first token with 14 seconds left settles, waits with released leases and refreshes all 38 branches', async t => {
+  const h = await harness(t);
+  const shortToken = [Buffer.from('{}').toString('base64url'),
+    Buffer.from(JSON.stringify({ exp: (START + 14_000) / 1_000 })).toString('base64url'), 'synthetic-test'].join('.');
+  let tokens = 0, retryWaits = 0;
+  h.tokenResponse = () => Response.json({ accessToken: ++tokens === 1 ? shortToken : 'PRIVATE_FRESH_TOKEN', expires_in: 3600 });
+  h.input.sleepImpl = async ms => {
+    if (ms >= 60_000) {
+      retryWaits++;
+      assert.equal(h.calls.length, 1, 'no rate POST or immediate token re-fetch before the protected wait');
+      assert.equal(h.sourceGuardStore.entries.get(SOURCE_GUARD_KEY).data.leaseId, null);
+      assert.equal(h.sourceGuardStore.entries.get(SOURCE_GUARD_KEY).data.unresolvedAttempt, null);
+      assert.equal(h.store.entries.get(BRANCH_GATE_KEY).data.leaseId, null);
+      const job = h.store.entries.get(ACTIONS_JOB_KEY).data;
+      const attempt = h.store.entries.get(job.operationKey).data.attempts[0];
+      assert.equal(attempt[0].state, 'settled');
+      assert.equal(attempt[0].retryEligible, true);
+      assert.equal(attempt[1].state, 'reserved');
+      assert.equal(attempt[1].startedAtMs, null);
+      assert.ok(ms <= 120_000);
+    }
+    h.advance(ms);
+  };
+  const result = await h.run();
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.summary.published, 38);
+  assert.equal(result.summary.failed, 0);
+  assert.equal(result.summary.notAttempted, 0);
+  assert.equal(result.summary.sourceValidated, true);
+  assert.equal(result.summary.sourceRequestCount, 40, 'two token GETs and 38 rate POSTs');
+  assert.equal(result.summary.failedAttempts, 1);
+  assert.deepEqual(result.summary.retries, { reserved: 1, sent: 1, recovered: 1, exhausted: 0, budgetSkipped: 0 });
+  assert.equal(retryWaits, 1);
+  assert.equal(tokens, 2);
+  const attempts = result.summary.attempts[0].attempts;
+  assert.deepEqual(attempts[0].result.diagnostics, [{ stage: 'token', status: 200, challenge: false,
+    reason: 'near_expiry_token', tokenRemainingSeconds: 14 }]);
+  const gets = h.calls.filter(call => call.url.includes('oauth2/callback'));
+  const posts = h.calls.filter(call => !call.url.includes('oauth2/callback'));
+  assert.ok(gets[1].at >= Date.parse(attempts[0].result.retryAt));
+  assert.ok(gets[1].at > START + 14_000);
+  assert.ok(posts.every(call => call.options.headers.Authorization === 'Bearer PRIVATE_FRESH_TOKEN'));
+  assert.equal(result.summary.coverage.valid, 38);
+  const guard = h.sourceGuardStore.entries.get(SOURCE_GUARD_KEY).data;
+  assert.equal(guard.breaker.consecutiveFailedRuns, 0);
+  assert.equal(guard.leaseId, null);
+  assert.equal(guard.unresolvedAttempt, null);
+  for (const slug of SLUGS) {
+    const quote = h.store.entries.get(branchCacheKey(slug)).data;
+    assert.equal(Date.parse(quote.expiresAt), quoteExpiryMs(Date.parse(quote.attemptedAt)));
+  }
+  const count = h.calls.length;
+  const replay = await h.run();
+  assert.equal(replay.summary.replayed, true);
+  assert.equal(replay.summary.sourceRequestCount, 0);
+  assert.equal(replay.summary.historicalSourceRequestCount, count);
+  assert.equal(h.calls.length, count);
+  assert.equal(JSON.stringify(result).includes(shortToken), false);
+  assert.doesNotMatch(JSON.stringify(result), /PRIVATE_FRESH_TOKEN/);
+});
+
+test('a second fresh but near-expiry token stops without a rate POST or a third attempt', async t => {
+  const h = await harness(t);
+  h.tokenResponse = () => Response.json({ accessToken: 'PRIVATE_SHORT_TOKEN', expires_in: 14 });
+  const result = await h.run();
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.summary.published, 0);
+  assert.equal(result.summary.failed, 1);
+  assert.equal(result.summary.notAttempted, 37);
+  assert.equal(result.summary.sourceRequestCount, 2);
+  assert.equal(result.summary.failedAttempts, 2);
+  assert.deepEqual(result.summary.retries, { reserved: 1, sent: 1, recovered: 0, exhausted: 1, budgetSkipped: 0 });
+  assert.equal(h.calls.length, 2);
+  assert.ok(h.calls.every(call => call.url.includes('oauth2/callback')));
+  assert.equal(h.sourceGuardStore.entries.get(SOURCE_GUARD_KEY).data.breaker.consecutiveFailedRuns, 2);
+  const replay = await h.run();
+  assert.equal(replay.summary.sourceRequestCount, 0);
+  assert.equal(replay.summary.historicalSourceRequestCount, 2);
+  assert.equal(h.calls.length, 2);
+});
+
+test('a token timeout recovered with a short-lived token can use one outer retry without losing HTTP counts', async t => {
+  const h = await harness(t);
+  let tokens = 0;
+  h.tokenResponse = () => {
+    tokens++;
+    if (tokens === 1) { h.advance(25_000); throw rateTimeout(); }
+    return Response.json({ accessToken: 'PRIVATE_TOKEN', expires_in: tokens === 2 ? 14 : 3600 });
+  };
+  const result = await h.run();
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.summary.published, 38);
+  assert.equal(result.summary.sourceRequestCount, 41, 'three token GETs and 38 rate POSTs');
+  assert.equal(result.summary.failedAttempts, 1);
+  assert.equal(result.summary.retries.sent, 1);
+  assert.equal(result.summary.retries.recovered, 1);
+  const attempts = result.summary.attempts[0].attempts;
+  assert.equal(attempts[0].result.sourceRequestCount, 2);
+  assert.deepEqual(attempts[0].result.diagnostics.map(({ stage, status, reason }) => ({ stage, status, reason })),
+    [{ stage: 'token', status: null, reason: 'timeout' }, { stage: 'token', status: 200, reason: 'near_expiry_token' }]);
+  assert.equal(result.summary.results[0].sourceRequestCount, 4);
+  assert.equal(tokens, 3);
+  assert.equal(h.calls.length, 41);
+});
+
+test('near-expiry and rate failures share the existing two-extra-attempt quota for a round', async t => {
+  const h = await harness(t);
+  let tokens = 0, posts = 0;
+  h.tokenResponse = () => Response.json({ accessToken: 'PRIVATE_TOKEN', expires_in: ++tokens === 1 ? 14 : 3600 });
+  h.rateResponse = () => {
+    if ([5, 10].includes(++posts)) { h.advance(25_000); throw rateTimeout(); }
+    return Response.json(FIXTURE);
+  };
+  const result = await h.run();
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.summary.published, 8);
+  assert.equal(result.summary.failed, 1);
+  assert.equal(result.summary.notAttempted, 29);
+  assert.equal(result.summary.failedAttempts, 3);
+  assert.equal(result.summary.retries.reserved, 2);
+  assert.equal(result.summary.retries.sent, 2);
+  assert.equal(result.summary.retries.recovered, 2);
+  assert.equal(result.summary.attempts[8].attempts.length, 1, 'the third eligible failure gets no extra quote attempt');
+  assert.equal(tokens, 3);
+  assert.equal(posts, 10);
+  assert.equal(result.summary.sourceRequestCount, h.calls.length);
+});
+
+for (const change of ['cancelled', 'control_changed', 'target_changed', 'source_paused']) {
+  test(`a near-expiry token cannot start a second HTTP request after ${change} during the retry wait`, async t => {
+    const h = await harness(t), controller = new AbortController();
+    let currentTarget = true, waits = 0;
+    Object.assign(h.target, { alias: 'production', kind: 'production', branch: 'main', context: 'production' });
+    delete h.target.deployID;
+    h.input.signal = controller.signal;
+    h.input.openTargetImpl = async () => ({ target: h.target, store: h.store, sourceGuardStore: h.sourceGuardStore,
+      metadata: { state: 'ready' }, verifyCurrent: async () => currentTarget });
+    h.tokenResponse = () => Response.json({ accessToken: 'PRIVATE_SHORT_TOKEN', expires_in: 14 });
+    h.input.sleepImpl = async (ms, signal) => {
+      assert.ok(ms >= 60_000);
+      waits++;
+      assert.equal(h.sourceGuardStore.entries.get(SOURCE_GUARD_KEY).data.leaseId, null);
+      assert.equal(h.store.entries.get(BRANCH_GATE_KEY).data.leaseId, null);
+      h.advance(ms);
+      if (change === 'cancelled') controller.abort();
+      if (change === 'control_changed') h.store.seed(EXCHANGE_KEYS.control, createControl({ enabled: true,
+        controlVersion: uuid(999), nowMs: h.input.nowImpl(), updatedBy: 'manual' }));
+      if (change === 'target_changed') currentTarget = false;
+      if (change === 'source_paused') await setSourceGuardPaused({ store: h.sourceGuardStore, paused: true, nowMs: h.input.nowImpl() });
+      signal?.throwIfAborted();
+    };
+    const result = await runActionsCommand(['publish-all-python', '--target', 'production'], h.input);
+    assert.equal(result.exitCode, 1);
+    assert.equal(waits, 1);
+    assert.equal(h.calls.length, 1);
+    assert.equal(result.summary.sourceRequestCount, 1);
+    assert.equal(result.summary.retries.reserved, 1);
+    assert.equal(result.summary.retries.sent, 0);
+    assert.equal(result.summary.published, 0);
+    assert.equal(h.sourceGuardStore.entries.get(SOURCE_GUARD_KEY).data.unresolvedAttempt, null);
+    assert.doesNotMatch(JSON.stringify(result), /PRIVATE_SHORT_TOKEN/);
+  });
+}
 
 test('a rate timeout settles, waits, opens a new session and recovers all remaining branches', async t => {
   const h = await harness(t);
