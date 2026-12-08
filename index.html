@@ -432,6 +432,34 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   </div>
 </dialog>
 
+<!-- DIALOG: USD COST — "bring USD or TWD?" comparison setting.
+     Centered on desktop, bottom sheet on mobile; opened from exchange panels. -->
+<dialog class="fx-cost-dialog" id="fx-cost-dialog" aria-labelledby="fx-cost-title" aria-describedby="fx-cost-desc">
+  <form class="fx-cost-form" id="fx-cost-form" novalidate>
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="fx-cost-head">
+      <h2 id="fx-cost-title" data-i18n="fx_cost_title"></h2>
+      <button class="fx-cost-close" id="fx-cost-close" type="button" data-i18n-aria="fx_cost_cancel">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>
+      </button>
+    </div>
+    <p class="fx-cost-desc" id="fx-cost-desc" data-i18n="fx_cost_desc"></p>
+    <label class="fx-cost-label" for="fx-usd-cost" data-i18n="fx_usd_cost_label"></label>
+    <div class="fx-cost-input-wrap">
+      <span class="fx-cost-prefix" aria-hidden="true">NT$</span>
+      <input class="fx-usd-cost" id="fx-usd-cost" type="text" inputmode="decimal" autocomplete="off"
+        enterkeyhint="done" data-i18n-ph="fx_usd_cost_ph" aria-describedby="fx-usd-cost-hint">
+    </div>
+    <p class="fx-cost-hint" id="fx-usd-cost-hint" data-i18n="fx_usd_cost_hint" aria-live="polite"></p>
+    <a class="fx-cost-ref" id="fx-cost-ref" href="https://rate.bot.com.tw/xrt?Lang=zh-TW" target="_blank" rel="noopener noreferrer"
+      data-i18n="fx_cost_reference"></a>
+    <div class="fx-cost-actions">
+      <button class="fx-cost-clear" id="fx-cost-clear" type="button" data-i18n="fx_cost_clear"></button>
+      <button class="fx-cost-save" id="fx-cost-save" type="submit" data-i18n="fx_cost_save"></button>
+    </div>
+  </form>
+</dialog>
+
 <!-- MODAL: ISSUE REPORT -->
 <div class="modal-overlay" id="issue-modal">
   <div class="modal">
