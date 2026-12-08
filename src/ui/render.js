@@ -236,13 +236,18 @@ export function renderRouteCompare(slug, brand, { compact = false } = {}) {
     return `<div class="fx-compare is-compact"><div class="${verdictClass}">${verdict}</div></div>`;
   }
   const cost = state.fxUsdCost && comparison.verdict ? formatUsdCost(state.fxUsdCost) : null;
+  // Inside the 0.1% band a cost just under the break-even is "about the same",
+  // so "USD wins below X" would contradict the verdict: show only the basis.
+  const basis = !cost ? ''
+    : comparison.verdict === 'even' ? t('fx_compare_your_cost_even', cost)
+      : t('fx_compare_your_cost', cost, breakeven);
   const button = cost
     ? `<button type="button" class="fx-compare-edit" ${USD_COST_TRIGGER_ATTRIBUTE} aria-label="${t('fx_compare_edit_aria')}" onclick="event.stopPropagation();openUsdCostDialog(this)">${t('fx_compare_edit')}</button>`
     : `<button type="button" class="fx-compare-set" ${USD_COST_TRIGGER_ATTRIBUTE} onclick="event.stopPropagation();openUsdCostDialog(this)">${t('fx_compare_set_cost')}</button>`;
   return `<div class="fx-compare">
       <div class="fx-compare-label">${t('fx_compare_label')}</div>
       <div class="${verdictClass}">${verdict}</div>
-      <div class="fx-compare-detail">${cost ? `<span>${t('fx_compare_your_cost', cost, breakeven)}</span> ` : ''}${button}</div>
+      <div class="fx-compare-detail">${basis ? `<span>${basis}</span> ` : ''}${button}</div>
     </div>`;
 }
 

@@ -145,6 +145,7 @@ export const T = {
     fx_compare_even: '兩者差不多（差距小於 0.1%）',
     fx_compare_your_cost: (/** @type {string} */ cost, /** @type {string} */ breakeven) =>
       `以你的美金成本 NT$${cost} 計算；低於 NT$${breakeven} 帶美金就划算`,
+    fx_compare_your_cost_even: (/** @type {string} */ cost) => `以你的美金成本 NT$${cost} 計算`,
     fx_compare_set_cost: '輸入我的美金成本',
     fx_compare_edit: '修改',
     fx_compare_edit_aria: '修改美金成本',
@@ -367,6 +368,7 @@ export const T = {
     fx_compare_even: 'About the same (under 0.1% apart)',
     fx_compare_your_cost: (/** @type {string} */ cost, /** @type {string} */ breakeven) =>
       `Based on your USD cost of NT$${cost}; USD wins below NT$${breakeven}`,
+    fx_compare_your_cost_even: (/** @type {string} */ cost) => `Based on your USD cost of NT$${cost}`,
     fx_compare_set_cost: 'Enter my USD cost',
     fx_compare_edit: 'Edit',
     fx_compare_edit_aria: 'Edit USD cost',

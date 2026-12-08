@@ -16,6 +16,7 @@ import {
 import {
   USD_COST_STORAGE_KEY,
   USD_COST_TRIGGER_ATTRIBUTE,
+  bankOfTaiwanRatesUrl,
   commitUsdCost,
   initUsdCostDialog,
   loadStoredUsdCost,
@@ -92,7 +93,11 @@ test('parseUsdCost accepts plausible TWD-per-USD values only', () => {
   assert.deepEqual(parseUsdCost('３２．５'), { rateScaledE6: 32_500_000, displayDecimals: 1 });
   assert.deepEqual(parseUsdCost('20'), { rateScaledE6: 20_000_000, displayDecimals: 0 });
   assert.deepEqual(parseUsdCost('50'), { rateScaledE6: 50_000_000, displayDecimals: 0 });
-  for (const value of ['19.99', '50.01', '', '  ', '-32', '32,15', '1e2', '32.', 'NT$32', 32, null]) {
+  // Comma-decimal keypads (iOS regional setting) and Chinese IME punctuation.
+  assert.deepEqual(parseUsdCost('32,15'), { rateScaledE6: 32_150_000, displayDecimals: 2 });
+  assert.deepEqual(parseUsdCost('３２，１５'), { rateScaledE6: 32_150_000, displayDecimals: 2 });
+  assert.deepEqual(parseUsdCost('32。5'), { rateScaledE6: 32_500_000, displayDecimals: 1 });
+  for (const value of ['19.99', '50.01', '', '  ', '-32', '32,1,5', '3,2.15', '32.1,5', '32.。1', '1,000', '32,', '1e2', '32.', 'NT$32', 32, null]) {
     assert.equal(parseUsdCost(value), null, `${JSON.stringify(value)} should be rejected`);
   }
   assert.equal(formatUsdCost({ rateScaledE6: 32_100_000, displayDecimals: 2 }), '32.10');
@@ -206,15 +211,21 @@ function dialogDom() {
   };
   const clear = fakeTarget({ hidden: false, click() { this.listeners.click?.(); } });
   const closeButton = fakeTarget({ click() { this.listeners.click?.(); } });
+  const reference = { href: 'https://rate.bot.com.tw/xrt?Lang=zh-TW' };
   const replacement = { focus() { focus.current = this; } };
-  const scope = { id: 'place-detail-body', querySelector: selector => (selector === `[${USD_COST_TRIGGER_ATTRIBUTE}]` ? replacement : null) };
+  const title = { focus() { focus.current = this; } };
+  const scope = {
+    id: 'place-detail-body',
+    hasTrigger: true,
+    querySelector(selector) { return this.hasTrigger && selector === `[${USD_COST_TRIGGER_ATTRIBUTE}]` ? replacement : null; },
+  };
   const trigger = { isConnected: true, focus() { focus.current = this; }, closest: () => scope };
   const elements = {
     'fx-cost-dialog': dialog, 'fx-cost-form': form, 'fx-usd-cost': input,
     'fx-usd-cost-hint': hint, 'fx-cost-clear': clear, 'fx-cost-close': closeButton,
-    'place-detail-body': scope,
+    'fx-cost-ref': reference, 'place-detail-body': scope, 'place-detail-title': title,
   };
-  return { elements, dialog, form, input, hint, clear, closeButton, trigger, replacement, focus };
+  return { elements, dialog, form, input, hint, clear, closeButton, reference, trigger, replacement, title, scope, focus };
 }
 
 test('opening the dialog prefills the saved cost, focuses the input and shows Clear only when saved', t => {
@@ -252,12 +263,86 @@ test('saving a new cost persists it, closes, re-renders once and returns focus',
   assert.equal(changes, 1);
   assert.equal(dom.focus.current, dom.trigger);
 
-  // Saving the same effective value closes without a re-render.
+  // Saving the same value at the same precision closes without a re-render.
   openUsdCostDialog(dom.trigger);
-  dom.input.value = '31.5';
+  dom.input.value = '31.50';
   dom.form.submit();
   assert.equal(dom.dialog.open, false);
   assert.equal(changes, 1);
+
+  // The panel shows the cost as typed, so a precision change re-renders.
+  openUsdCostDialog(dom.trigger);
+  dom.input.value = '31.5';
+  dom.form.submit();
+  assert.equal(storage.getItem(USD_COST_STORAGE_KEY), '31.5');
+  assert.equal(changes, 2);
+});
+
+test('saving a blank field is an input error and keeps the saved cost', t => {
+  const dom = dialogDom();
+  const { storage } = setup(t, { storage: memoryStorage({ [USD_COST_STORAGE_KEY]: '32.1' }), elements: dom.elements });
+  let changes = 0;
+  initUsdCostDialog(() => { changes++; }, globalThis.document);
+
+  openUsdCostDialog(dom.trigger);
+  dom.input.value = '  ';
+  dom.form.submit();
+  assert.equal(dom.dialog.open, true);
+  assert.equal(dom.input.getAttribute('aria-invalid'), 'true');
+  assert.equal(dom.hint.dataset.i18n, 'fx_usd_cost_invalid');
+  assert.equal(state.fxUsdCost?.rateScaledE6, 32_100_000);
+  assert.equal(storage.getItem(USD_COST_STORAGE_KEY), '32.1');
+  assert.equal(changes, 0);
+});
+
+test('a comma-decimal cost from a regional keypad saves as typed', t => {
+  const dom = dialogDom();
+  const { storage } = setup(t, { elements: dom.elements });
+  initUsdCostDialog(() => {}, globalThis.document);
+  openUsdCostDialog(dom.trigger);
+  dom.input.value = '32,15';
+  dom.form.submit();
+  assert.equal(dom.dialog.open, false);
+  assert.equal(state.fxUsdCost?.rateScaledE6, 32_150_000);
+  assert.equal(storage.getItem(USD_COST_STORAGE_KEY), '32.15');
+});
+
+test('the Bank of Taiwan link follows the UI language', t => {
+  const dom = dialogDom();
+  setup(t, { elements: dom.elements });
+  initUsdCostDialog(() => {}, globalThis.document);
+  openUsdCostDialog(dom.trigger);
+  assert.equal(dom.reference.href, 'https://rate.bot.com.tw/xrt?Lang=zh-TW');
+  dom.closeButton.click();
+  setLang('en');
+  openUsdCostDialog(dom.trigger);
+  assert.equal(dom.reference.href, 'https://rate.bot.com.tw/xrt?Lang=en-US');
+  assert.equal(bankOfTaiwanRatesUrl('zh'), 'https://rate.bot.com.tw/xrt?Lang=zh-TW');
+});
+
+test('a cost saved or cleared in another tab applies here and re-renders', t => {
+  const dom = dialogDom();
+  const { storage } = setup(t, { storage: memoryStorage({ [USD_COST_STORAGE_KEY]: '32' }), elements: dom.elements });
+  const view = fakeTarget();
+  globalThis.document.defaultView = view;
+  let changes = 0;
+  initUsdCostDialog(() => { changes++; }, globalThis.document);
+  assert.equal(typeof view.listeners.storage, 'function');
+
+  storage.setItem(USD_COST_STORAGE_KEY, '31');
+  view.listeners.storage({ key: USD_COST_STORAGE_KEY });
+  assert.deepEqual(state.fxUsdCost, { rateScaledE6: 31_000_000, displayDecimals: 0 });
+  assert.equal(changes, 1);
+
+  // Unrelated keys and unchanged values do not re-render.
+  view.listeners.storage({ key: 'lang' });
+  view.listeners.storage({ key: USD_COST_STORAGE_KEY });
+  assert.equal(changes, 1);
+
+  storage.removeItem(USD_COST_STORAGE_KEY);
+  view.listeners.storage({ key: null }); // localStorage.clear() in another tab
+  assert.equal(state.fxUsdCost, null);
+  assert.equal(changes, 2);
 });
 
 test('an invalid cost keeps the dialog open with an error until the user edits it', t => {
@@ -335,6 +420,18 @@ test('focus moves to the re-rendered panel button when the trigger was replaced'
   assert.equal(dom.focus.current, dom.replacement);
 });
 
+test('focus falls back to the place title when the comparison disappeared', t => {
+  const dom = dialogDom();
+  setup(t, { elements: dom.elements });
+  initUsdCostDialog(() => {}, globalThis.document);
+  openUsdCostDialog(dom.trigger);
+  // The quote expired while the dialog was open: the panel re-rendered without a button.
+  dom.trigger.isConnected = false;
+  dom.scope.hasTrigger = false;
+  dom.dialog.close(); // Escape
+  assert.equal(dom.focus.current, dom.title);
+});
+
 test('a page without the dialog still restores the saved cost', t => {
   setup(t, { storage: memoryStorage({ [USD_COST_STORAGE_KEY]: '31.9' }) });
   assert.equal(initUsdCostDialog(() => {}, globalThis.document), null);
@@ -369,7 +466,19 @@ test('with a saved cost the detail panel names the better route, the THB gained 
   state.fxUsdCost = { rateScaledE6: 32_350_000, displayDecimals: 2 };
   assert.match(renderExchangeRates(state.data[0]), /class="fx-compare-verdict is-even">兩者差不多/);
 
+  // Just under the break-even but inside the 0.1% band: no "USD wins below" clause.
+  state.fxUsdCost = { rateScaledE6: 32_340_000, displayDecimals: 2 };
+  html = renderExchangeRates(state.data[0]);
+  assert.match(html, /is-even">兩者差不多/);
+  assert.match(html, /<span>以你的美金成本 NT\$32\.34 計算<\/span>/);
+  assert.doesNotMatch(html, /低於 NT\$32\.35/);
+
   setLang('en');
+  state.fxUsdCost = { rateScaledE6: 32_340_000, displayDecimals: 2 };
+  html = renderExchangeRates(state.data[0]);
+  assert.match(html, /<span>Based on your USD cost of NT\$32\.34<\/span>/);
+  assert.doesNotMatch(html, /USD wins below/);
+
   state.fxUsdCost = { rateScaledE6: 31_500_000, displayDecimals: 2 };
   html = renderExchangeRates(state.data[0]);
   assert.match(html, /Bring USD or TWD\?/);
@@ -464,7 +573,7 @@ test('the cost lives in its own dialog, not in the filter sheet', async () => {
 
 test('every new string is translated in both languages', () => {
   const keys = Object.keys(T.zh).filter(key => /^fx_(compare|usd_cost|cost)_/.test(key));
-  assert.equal(keys.length, 23);
+  assert.equal(keys.length, 24);
   for (const key of keys) {
     assert.equal(typeof T.en[key], typeof T.zh[key], `en ${key}`);
     assert.notEqual(String(T.en[key]), String(T.zh[key]), `${key} should be translated`);

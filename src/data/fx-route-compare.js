@@ -37,15 +37,21 @@ const CENT_STEP = BigInt(RATE_SCALE / 100);
 
 /**
  * Parse the user's TWD-per-USD cost. Accepts a plain decimal like "32.15"
- * (full-width digits included); rejects blanks, signs, separators and values
- * outside the plausible range.
+ * (full-width digits included) and a single "," "，" or "。" as the decimal
+ * separator; rejects blanks, signs, grouping and values outside the
+ * plausible range.
  * @param {unknown} text
  * @returns {{rateScaledE6:number, displayDecimals:number}|null}
  */
 export function parseUsdCost(text) {
   if (typeof text !== 'string') return null;
-  // Chinese IMEs can emit full-width digits and periods.
-  const ascii = text.replace(/[０-９．]/g, char => String.fromCharCode(char.charCodeAt(0) - 0xFEE0));
+  // Chinese IMEs can emit full-width digits, periods and commas, and "。" for ".".
+  const halfWidth = text
+    .replace(/[０-９．，]/g, char => String.fromCharCode(char.charCodeAt(0) - 0xFEE0))
+    .replace(/。/g, '.');
+  // iOS decimal keypads show only the region's separator, often ",". In the
+  // 20–50 range a lone comma can only be a decimal point, never grouping.
+  const ascii = /^[^.,]*,[^.,]*$/.test(halfWidth) ? halfWidth.replace(',', '.') : halfWidth;
   const parsed = parseRateText(ascii);
   if (!parsed) return null;
   if (parsed.rateScaledE6 < USD_COST_MIN_SCALED_E6 || parsed.rateScaledE6 > USD_COST_MAX_SCALED_E6) return null;
