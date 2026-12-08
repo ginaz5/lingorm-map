@@ -173,6 +173,9 @@ test('combined labels survive language switching and expiry restores unavailable
   assert.doesNotMatch(html, /USD 50\/100|fx-best|33\.00 THB/);
 });
 
+/** The rate panel minus the USD/TWD comparison block, which is compact on cards. */
+const withoutRouteCompare = panel => panel.replace(/<div class="fx-compare[\s\S]*?(?=\s*<div class="fx-update-info">)/, '');
+
 for (const provider of ['google', 'here']) {
   test(`${provider} place detail and list share merged and split USD presentation in both languages`, t => {
     const { elements } = setup(t);
@@ -187,7 +190,9 @@ for (const provider of ['google', 'here']) {
         assert.equal(refreshPlaceDetail(), true);
         const popup = elements['place-detail-body'].innerHTML;
         const panel = buildPlaceDetailContent(0).match(/<section class="fx-panel[\s\S]*?<\/section>/)[0];
-        assert.ok(elements['loc-list'].innerHTML.includes(panel));
+        const cardPanel = elements['loc-list'].innerHTML.match(/<section class="fx-panel[\s\S]*?<\/section>/)[0];
+        // Cards carry the compact USD/TWD line; everything else is shared.
+        assert.equal(withoutRouteCompare(cardPanel), withoutRouteCompare(panel));
         assert.ok(popup.includes(panel));
         assert.equal((panel.match(/class="fx-rate-row"/g) || []).length, same ? 2 : 3);
         assert.equal(panel.includes('USD 50/100'), same);
