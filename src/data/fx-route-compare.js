@@ -2,16 +2,15 @@
 // USD vs TWD ROUTE COMPARISON
 // Pure math for "bring USD or bring TWD to this branch?". No DOM, no storage.
 //
-// The user gives what they know before buying USD: the rate they would pay
-// in Taiwan (TWD per USD, any fee already folded in) and, optionally, how
-// many TWD they plan to exchange (default NT$10,000).
+// Inputs follow the bank counter: the user says how many USD to buy (Q,
+// default USD 1,000), the bank quotes its TWD-per-USD rate (R) and may add a
+// fee (F, whole TWD). The bank charges T = round(Q × R) + F TWD.
 //
-// TWD route:  B TWD → B × twdRate THB (branch TWD buying rate).
-// USD route:  B TWD → B / cost USD → B × usdRate / cost THB.
-// USD wins iff usdRate / cost > twdRate, i.e. cost < usdRate / twdRate.
+// USD route:  bring Q USD             → Q × usdRate THB (branch USD buying rate).
+// TWD route:  bring the same T TWD    → T × twdRate THB (branch TWD buying rate).
 //
 // Rates are integers scaled by RATE_SCALE (1e6), matching the exchange-rate
-// contract, so the decision, break-even and THB gap are exact BigInt math.
+// contract, and amounts are whole USD/TWD, so every step is exact BigInt math.
 // ═══════════════════════════════════════════════════
 
 import { RATE_SCALE, parseRateText } from './exchange-rates.js';
@@ -20,27 +19,29 @@ import { RATE_SCALE, parseRateText } from './exchange-rates.js';
 /** @typedef {{rateScaledE6:number, displayDecimals:number}} UsdCost */
 /**
  * @typedef {Object} RouteComparison
- * @property {number} breakevenScaledE6 largest 0.01-step USD rate at which USD still wins or ties
+ * @property {number} breakevenScaledE6 largest 0.01-step TWD-per-USD cost at which USD still wins or ties
  * @property {RouteVerdict|null} verdict null when no user rate is given
- * @property {number} budgetTwd the budget the amounts below are for
- * @property {number} twdThb whole THB from bringing the budget in TWD
- * @property {number|null} usdCents USD bought with the budget, in cents; null without a rate
- * @property {number|null} usdThb whole THB from bringing that USD; null without a rate
+ * @property {number} usdAmount USD bought (Q)
+ * @property {number} feeTwd extra bank fee in TWD (F)
+ * @property {number} usdThb whole THB from bringing Q USD
+ * @property {number|null} totalTwd whole TWD the bank charges (T); null without a rate
+ * @property {number|null} twdThb whole THB from bringing T TWD; null without a rate
  * @property {number|null} extraThb |usdThb − twdThb|, so the shown steps add up; null when even or no rate
  */
 
-/** Plausible TWD-per-USD range; anything outside is treated as a typo. */
+/** Plausible TWD-per-USD rate range; anything outside is treated as a typo. */
 export const USD_COST_MIN_SCALED_E6 = 20 * RATE_SCALE;
 export const USD_COST_MAX_SCALED_E6 = 50 * RATE_SCALE;
 
 /** Differences under 0.1% are within counter rounding, so call them even. */
 export const EVEN_THRESHOLD_BPS = 10n;
 
-/** Budget used when the user leaves it blank, and its accepted range. At the
- * minimum, a gap just past the 0.1% even band is still at least ฿1. */
-export const DEFAULT_BUDGET_TWD = 10_000;
-export const BUDGET_MIN_TWD = 1_000;
-export const BUDGET_MAX_TWD = 10_000_000;
+/** USD amount used when the user leaves it blank, and its accepted range.
+ * At the minimum, a gap just past the 0.1% even band is still at least ฿1. */
+export const DEFAULT_USD_AMOUNT = 1_000;
+export const USD_AMOUNT_MIN = 50;
+export const USD_AMOUNT_MAX = 1_000_000;
+export const FEE_MAX_TWD = 100_000;
 
 const SCALE = BigInt(RATE_SCALE);
 const CENT_STEP = BigInt(RATE_SCALE / 100);
@@ -54,7 +55,7 @@ function toHalfWidth(text) {
 }
 
 /**
- * Parse the user's TWD-per-USD rate, e.g. "32.15". A single "," is a decimal
+ * Parse the bank's TWD-per-USD rate, e.g. "32.15". A single "," is a decimal
  * point (iOS decimal keypads show only the region's separator); in the 20–50
  * range it cannot be a thousands separator. Rejects blanks, signs and values
  * outside the plausible range.
@@ -72,19 +73,30 @@ export function parseUsdCost(text) {
 }
 
 /**
- * Parse a whole-TWD budget such as "30000" or "30,000". Commas are only
- * accepted as thousands separators; decimals and out-of-range values are
- * rejected.
- * @param {unknown} text
+ * Whole amount such as "1000" or "1,000". Commas are only accepted as
+ * thousands separators; decimals and out-of-range values are rejected.
+ * @param {unknown} text @param {number} min @param {number} max
  * @returns {number|null}
  */
-export function parseBudgetTwd(text) {
+function parseWholeAmount(text, min, max) {
   if (typeof text !== 'string') return null;
   let ascii = toHalfWidth(text).replace(/\s+/g, '');
   if (/^\d{1,3}(?:,\d{3})+$/.test(ascii)) ascii = ascii.replaceAll(',', '');
   if (!/^\d+$/.test(ascii)) return null;
-  const budget = Number(ascii);
-  return budget >= BUDGET_MIN_TWD && budget <= BUDGET_MAX_TWD ? budget : null;
+  const amount = Number(ascii);
+  return amount >= min && amount <= max ? amount : null;
+}
+
+/** USD to buy: whole dollars (banks sell notes, not cents), 50–1,000,000.
+ * @param {unknown} text */
+export function parseUsdAmount(text) {
+  return parseWholeAmount(text, USD_AMOUNT_MIN, USD_AMOUNT_MAX);
+}
+
+/** Extra bank fee: whole TWD, 0–100,000.
+ * @param {unknown} text */
+export function parseFeeTwd(text) {
+  return parseWholeAmount(text, 0, FEE_MAX_TWD);
 }
 
 /**
@@ -113,60 +125,63 @@ function isPositiveScaled(value) {
   return Number.isSafeInteger(value) && /** @type {number} */ (value) > 0;
 }
 
+/** Nonnegative integer division rounded half-up.
+ * @param {bigint} numerator @param {bigint} denominator */
+function roundDiv(numerator, denominator) {
+  return (2n * numerator + denominator) / (2n * denominator);
+}
+
+/** @param {unknown} value @param {number} min @param {number} max @param {number} fallback */
+function wholeInRange(value, min, max, fallback) {
+  return Number.isSafeInteger(value) && /** @type {number} */ (value) >= min && /** @type {number} */ (value) <= max
+    ? /** @type {number} */ (value) : fallback;
+}
+
 /**
- * Compare the two routes at one branch for the user's budget.
- * @param {{usdRateScaledE6:unknown, twdRateScaledE6:unknown, usdCostScaledE6?:number|null, budgetTwd?:number|null}} input
+ * Compare bringing Q USD with bringing the TWD the bank would charge for them.
+ * @param {{usdRateScaledE6:unknown, twdRateScaledE6:unknown, usdCostScaledE6?:number|null, usdAmount?:number|null, feeTwd?:number|null}} input
  * @returns {RouteComparison|null} null when either branch rate is unusable
  */
-export function compareUsdTwdRoutes({ usdRateScaledE6, twdRateScaledE6, usdCostScaledE6 = null, budgetTwd = null }) {
+export function compareUsdTwdRoutes({ usdRateScaledE6, twdRateScaledE6, usdCostScaledE6 = null, usdAmount = null, feeTwd = null }) {
   if (!isPositiveScaled(usdRateScaledE6) || !isPositiveScaled(twdRateScaledE6)) return null;
   const usd = BigInt(usdRateScaledE6);
   const twd = BigInt(twdRateScaledE6);
+  const amount = wholeInRange(usdAmount, USD_AMOUNT_MIN, USD_AMOUNT_MAX, DEFAULT_USD_AMOUNT);
+  const fee = wholeInRange(feeTwd, 0, FEE_MAX_TWD, 0);
+  const viaUsd = BigInt(amount) * usd; // THB × SCALE
 
-  const budgetTwdUsed = Number.isSafeInteger(budgetTwd) && /** @type {number} */ (budgetTwd) > 0
-    ? /** @type {number} */ (budgetTwd) : DEFAULT_BUDGET_TWD;
-  const budget = BigInt(budgetTwdUsed);
-
-  // Floor to a whole cent: "USD wins below X" must stay true for every rate
-  // a user can type at the displayed precision.
+  // Floor to a whole cent: "USD wins below X" must stay true for every
+  // per-USD cost a user can reach at the displayed precision.
   const breakeven = (usd * SCALE / twd) / CENT_STEP * CENT_STEP;
   /** @type {RouteComparison} */
   const result = {
     breakevenScaledE6: Number(breakeven),
     verdict: null,
-    budgetTwd: budgetTwdUsed,
-    twdThb: Number(roundDiv(budget * twd, SCALE)),
-    usdCents: null,
-    usdThb: null,
+    usdAmount: amount,
+    feeTwd: fee,
+    usdThb: Number(roundDiv(viaUsd, SCALE)),
+    totalTwd: null,
+    twdThb: null,
     extraThb: null,
   };
   if (!isPositiveScaled(usdCostScaledE6)) return result;
 
-  const cost = BigInt(usdCostScaledE6);
-  // THB per TWD on both routes, multiplied by cost × SCALE to stay integral.
-  // The verdict uses these exact values, never the rounded totals.
-  const viaUsd = usd * SCALE;
-  const viaTwd = twd * cost;
+  // The bank charges whole TWD; that same cash is what the TWD route brings.
+  const totalTwd = roundDiv(BigInt(amount) * BigInt(usdCostScaledE6), SCALE) + BigInt(fee);
+  const viaTwd = totalTwd * twd; // THB × SCALE
   const difference = viaUsd - viaTwd;
   const absDifference = difference < 0n ? -difference : difference;
   /** @type {RouteVerdict} */
   const verdict = absDifference * 10_000n < EVEN_THRESHOLD_BPS * viaTwd ? 'even' : difference > 0n ? 'usd' : 'twd';
-
-  const usdThb = Number(roundDiv(budget * usd, cost));
+  const twdThb = Number(roundDiv(viaTwd, SCALE));
   // The gap is the difference of the two rounded totals, so an explanation
   // that shows both totals adds up exactly. Rounding is monotonic, so an
   // exact gap of at least ฿1 still shows at least ฿1.
   return {
     ...result,
     verdict,
-    usdCents: Number(roundDiv(budget * SCALE * 100n, cost)),
-    usdThb,
-    extraThb: verdict === 'even' ? null : Math.abs(usdThb - result.twdThb),
+    totalTwd: Number(totalTwd),
+    twdThb,
+    extraThb: verdict === 'even' ? null : Math.abs(result.usdThb - twdThb),
   };
-}
-
-/** Nonnegative integer division rounded half-up.
- * @param {bigint} numerator @param {bigint} denominator */
-function roundDiv(numerator, denominator) {
-  return (2n * numerator + denominator) / (2n * denominator);
 }

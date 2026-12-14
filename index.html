@@ -443,20 +443,28 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>
       </button>
     </div>
-    <label class="fx-cost-label" for="fx-usd-cost" data-i18n="fx_usd_cost_label"></label>
+    <label class="fx-cost-label" for="fx-usd-amount" data-i18n="fx_usd_amount_label"></label>
+    <div class="fx-cost-input-wrap">
+      <span class="fx-cost-prefix" aria-hidden="true">USD</span>
+      <input class="fx-usd-cost" id="fx-usd-amount" type="text" inputmode="numeric" autocomplete="off"
+        enterkeyhint="next" data-i18n-ph="fx_usd_amount_ph" aria-describedby="fx-usd-amount-hint">
+    </div>
+    <p class="fx-cost-hint" id="fx-usd-amount-hint" aria-live="polite"></p>
+    <label class="fx-cost-label fx-cost-label-next" for="fx-usd-cost" data-i18n="fx_usd_cost_label"></label>
     <div class="fx-cost-input-wrap">
       <span class="fx-cost-prefix" aria-hidden="true">NT$</span>
       <input class="fx-usd-cost" id="fx-usd-cost" type="text" inputmode="decimal" autocomplete="off"
         enterkeyhint="next" data-i18n-ph="fx_usd_cost_ph" aria-describedby="fx-usd-cost-hint">
     </div>
     <p class="fx-cost-hint" id="fx-usd-cost-hint" data-i18n="fx_usd_cost_hint" aria-live="polite"></p>
-    <label class="fx-cost-label fx-budget-label" for="fx-budget-twd" data-i18n="fx_budget_label"></label>
+    <label class="fx-cost-label fx-cost-label-next" for="fx-fee-twd" data-i18n="fx_fee_label"></label>
     <div class="fx-cost-input-wrap">
       <span class="fx-cost-prefix" aria-hidden="true">NT$</span>
-      <input class="fx-usd-cost" id="fx-budget-twd" type="text" inputmode="numeric" autocomplete="off"
-        enterkeyhint="done" data-i18n-ph="fx_budget_ph" aria-describedby="fx-budget-hint">
+      <input class="fx-usd-cost" id="fx-fee-twd" type="text" inputmode="numeric" autocomplete="off"
+        enterkeyhint="done" data-i18n-ph="fx_fee_ph" aria-describedby="fx-fee-hint">
     </div>
-    <p class="fx-cost-hint" id="fx-budget-hint" aria-live="polite"></p>
+    <p class="fx-cost-hint" id="fx-fee-hint" aria-live="polite"></p>
+    <output class="fx-cost-total" id="fx-cost-total" for="fx-usd-amount fx-usd-cost fx-fee-twd" aria-live="polite"></output>
     <a class="fx-cost-ref" id="fx-cost-ref" href="https://rate.bot.com.tw/xrt?Lang=zh-TW" target="_blank" rel="noopener noreferrer"
       data-i18n="fx_cost_reference"></a>
     <div class="fx-cost-actions">

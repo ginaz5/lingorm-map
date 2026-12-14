@@ -1,26 +1,37 @@
 // ═══════════════════════════════════════════════════
 // USD COMPARISON DIALOG — "bring USD or TWD?" settings
-// Two inputs, both saved per device: the TWD-per-USD rate the user would pay
-// in Taiwan (required) and how many TWD they plan to exchange (optional,
-// default NT$10,000). Exchange panels open this dialog from their
-// "enter / edit" button, so the place the user is reading stays open. It is a
-// native modal <dialog>: centered on desktop, a bottom sheet on mobile.
-// Panels read state.fxUsdCost and state.fxBudgetTwd.
+// Three inputs in bank-counter order, saved per device: how many USD to buy
+// (optional, default USD 1,000), the bank's TWD-per-USD rate (required) and
+// the bank's extra fee in TWD (optional). The dialog shows what the bank would
+// charge. Exchange panels open it from their "enter / edit" button, so the
+// place the user is reading stays open. It is a native modal <dialog>:
+// centered on desktop, a bottom sheet on mobile.
+// Panels read state.fxUsdCost, state.fxUsdAmount and state.fxFeeTwd.
 // ═══════════════════════════════════════════════════
 
 import { state } from '../core/state.js';
 import { lang, t } from '../core/i18n.js';
-import { formatUsdCost, parseBudgetTwd, parseUsdCost } from '../data/fx-route-compare.js';
+import {
+  DEFAULT_USD_AMOUNT,
+  formatUsdCost,
+  parseFeeTwd,
+  parseUsdAmount,
+  parseUsdCost,
+} from '../data/fx-route-compare.js';
 
 export const USD_COST_STORAGE_KEY = 'fx_usd_cost';
-export const BUDGET_STORAGE_KEY = 'fx_budget_twd';
+export const USD_AMOUNT_STORAGE_KEY = 'fx_usd_amount';
+export const FEE_STORAGE_KEY = 'fx_fee_twd';
+const STORAGE_KEYS = [USD_COST_STORAGE_KEY, USD_AMOUNT_STORAGE_KEY, FEE_STORAGE_KEY];
 
 /** Panel buttons carry these attributes so focus can return after a re-render. */
 export const USD_COST_TRIGGER_ATTRIBUTE = 'data-fx-cost-trigger';
 export const ROUTE_EXPLAIN_TRIGGER_ATTRIBUTE = 'data-fx-explain-trigger';
 
 /** @typedef {import('../data/fx-route-compare.js').UsdCost} UsdCost */
-/** @typedef {{ok:true}|{ok:false, field:'rate'|'budget'}} SaveResult */
+/** @typedef {'amount'|'rate'|'fee'} UsdField */
+/** @typedef {{ok:true}|{ok:false, field:UsdField}} SaveResult */
+/** @typedef {{cost:UsdCost|null, amount:number|null, fee:number|null}} UsdSettings */
 
 /**
  * Bank of Taiwan board rates in the UI language.
@@ -28,6 +39,16 @@ export const ROUTE_EXPLAIN_TRIGGER_ATTRIBUTE = 'data-fx-explain-trigger';
  */
 export function bankOfTaiwanRatesUrl(language) {
   return `https://rate.bot.com.tw/xrt?Lang=${language === 'en' ? 'en-US' : 'zh-TW'}`;
+}
+
+/**
+ * What the bank charges for `amount` USD at `cost` plus `fee`, in whole TWD.
+ * Mirrors compareUsdTwdRoutes so the dialog and the panel always agree.
+ * @param {number} amount @param {UsdCost} cost @param {number} fee
+ */
+export function bankTotalTwd(amount, cost, fee) {
+  const scaled = BigInt(amount) * BigInt(cost.rateScaledE6);
+  return Number((2n * scaled + 1_000_000n) / 2_000_000n) + fee;
 }
 
 /** @param {string} key @returns {string|null} */
@@ -44,7 +65,7 @@ export function loadStoredUsdCost() {
   const stored = readStorage(USD_COST_STORAGE_KEY);
   if (stored === null) return null;
   // Pre-release preview builds stored a JSON object with the base rate plus
-  // fee inputs; keep its rate and drop the retired fee fields.
+  // fee inputs; keep its rate.
   if (stored.startsWith('{')) {
     try {
       return parseUsdCost(JSON.parse(stored)?.baseCostText);
@@ -55,10 +76,15 @@ export function loadStoredUsdCost() {
   return parseUsdCost(stored);
 }
 
-/** @returns {number|null} */
-export function loadStoredBudget() {
-  const stored = readStorage(BUDGET_STORAGE_KEY);
-  return stored === null ? null : parseBudgetTwd(stored);
+/** @returns {UsdSettings} */
+export function loadStoredSettings() {
+  const amount = readStorage(USD_AMOUNT_STORAGE_KEY);
+  const fee = readStorage(FEE_STORAGE_KEY);
+  return {
+    cost: loadStoredUsdCost(),
+    amount: amount === null ? null : parseUsdAmount(amount),
+    fee: fee === null ? null : parseFeeTwd(fee),
+  };
 }
 
 /** @param {string} key @param {string|null} value */
@@ -71,46 +97,56 @@ function writeStorage(key, value) {
   }
 }
 
+/** @param {UsdSettings} settings */
+function applySettings(settings) {
+  state.fxUsdCost = settings.cost;
+  state.fxUsdAmount = settings.amount;
+  state.fxFeeTwd = settings.fee;
+}
+
+/** @returns {UsdSettings} */
+function currentSettings() {
+  return { cost: state.fxUsdCost, amount: state.fxUsdAmount, fee: state.fxFeeTwd };
+}
+
 /**
- * Validate and save both inputs together. A blank budget means the default.
- * Nothing changes unless both are valid.
- * @param {{rateText:string, budgetText:string}} input
+ * Validate and save all three inputs together. A blank amount means the
+ * default USD 1,000 and a blank fee means none. Nothing changes unless every
+ * field is valid; the first invalid field is reported in dialog order.
+ * @param {{amountText:string, rateText:string, feeText:string}} input
  * @returns {SaveResult}
  */
-export function saveUsdComparison({ rateText, budgetText }) {
+export function saveUsdComparison({ amountText, rateText, feeText }) {
+  const amount = amountText.trim() ? parseUsdAmount(amountText) : null;
+  if (amountText.trim() && amount === null) return { ok: false, field: 'amount' };
   const cost = parseUsdCost(rateText);
   if (!cost) return { ok: false, field: 'rate' };
-  const budget = budgetText.trim() ? parseBudgetTwd(budgetText) : null;
-  if (budgetText.trim() && budget === null) return { ok: false, field: 'budget' };
-  state.fxUsdCost = cost;
-  state.fxBudgetTwd = budget;
+  const fee = feeText.trim() ? parseFeeTwd(feeText) : null;
+  if (feeText.trim() && fee === null) return { ok: false, field: 'fee' };
+  // A zero fee is the same as no fee.
+  applySettings({ cost, amount, fee: fee === 0 ? null : fee });
   writeStorage(USD_COST_STORAGE_KEY, formatUsdCost(cost));
-  writeStorage(BUDGET_STORAGE_KEY, budget === null ? null : String(budget));
+  writeStorage(USD_AMOUNT_STORAGE_KEY, amount === null ? null : String(amount));
+  writeStorage(FEE_STORAGE_KEY, fee ? String(fee) : null);
   return { ok: true };
 }
 
-/** Remove the saved rate and budget. */
+/** Remove every saved setting. */
 export function clearUsdComparison() {
-  state.fxUsdCost = null;
-  state.fxBudgetTwd = null;
-  writeStorage(USD_COST_STORAGE_KEY, null);
-  writeStorage(BUDGET_STORAGE_KEY, null);
+  applySettings({ cost: null, amount: null, fee: null });
+  for (const key of STORAGE_KEYS) writeStorage(key, null);
 }
 
 /**
  * Panels show the rate as typed ("31.50" vs "31.5"), so a precision change
  * still counts as a change.
- * @param {{cost:UsdCost|null, budget:number|null}} left
- * @param {{cost:UsdCost|null, budget:number|null}} right
+ * @param {UsdSettings} left @param {UsdSettings} right
  */
 function sameSettings(left, right) {
   return left.cost?.rateScaledE6 === right.cost?.rateScaledE6
     && left.cost?.displayDecimals === right.cost?.displayDecimals
-    && left.budget === right.budget;
-}
-
-function currentSettings() {
-  return { cost: state.fxUsdCost, budget: state.fxBudgetTwd };
+    && left.amount === right.amount
+    && left.fee === right.fee;
 }
 
 /** @type {((trigger?: HTMLElement|null) => void)|null} */
@@ -130,14 +166,12 @@ export function openUsdCostDialog(trigger = null) {
  * @param {Document} [documentRoot]
  */
 export function initUsdCostDialog(onChange, documentRoot = document) {
-  state.fxUsdCost = loadStoredUsdCost();
-  state.fxBudgetTwd = loadStoredBudget();
+  applySettings(loadStoredSettings());
   // Another tab saved or cleared the settings (key null: storage was cleared).
   documentRoot.defaultView?.addEventListener('storage', event => {
-    if (event.key !== null && event.key !== USD_COST_STORAGE_KEY && event.key !== BUDGET_STORAGE_KEY) return;
+    if (event.key !== null && !STORAGE_KEYS.includes(event.key)) return;
     const before = currentSettings();
-    state.fxUsdCost = loadStoredUsdCost();
-    state.fxBudgetTwd = loadStoredBudget();
+    applySettings(loadStoredSettings());
     if (!sameSettings(before, currentSettings())) onChange();
   });
   const dialogElement = /** @type {HTMLDialogElement|null} */ (documentRoot.getElementById('fx-cost-dialog'));
@@ -146,11 +180,22 @@ export function initUsdCostDialog(onChange, documentRoot = document) {
   if (!dialogElement || !formElement || !rateElement) return null;
   const dialog = dialogElement;
   const rateInput = rateElement;
-  const budgetInput = /** @type {HTMLInputElement|null} */ (documentRoot.getElementById('fx-budget-twd'));
-  const rateHint = documentRoot.getElementById('fx-usd-cost-hint');
-  const budgetHint = documentRoot.getElementById('fx-budget-hint');
+  const amountInput = /** @type {HTMLInputElement|null} */ (documentRoot.getElementById('fx-usd-amount'));
+  const feeInput = /** @type {HTMLInputElement|null} */ (documentRoot.getElementById('fx-fee-twd'));
+  const hints = {
+    amount: documentRoot.getElementById('fx-usd-amount-hint'),
+    rate: documentRoot.getElementById('fx-usd-cost-hint'),
+    fee: documentRoot.getElementById('fx-fee-hint'),
+  };
+  const totalOutput = documentRoot.getElementById('fx-cost-total');
   const clearButton = documentRoot.getElementById('fx-cost-clear');
   const referenceLink = /** @type {HTMLAnchorElement|null} */ (documentRoot.getElementById('fx-cost-ref'));
+  /** @type {Record<UsdField, {input:HTMLInputElement|null, normalKey:string|null, errorKey:string}>} */
+  const fields = {
+    amount: { input: amountInput, normalKey: null, errorKey: 'fx_usd_amount_invalid' },
+    rate: { input: rateInput, normalKey: 'fx_usd_cost_hint', errorKey: 'fx_usd_cost_invalid' },
+    fee: { input: feeInput, normalKey: null, errorKey: 'fx_fee_invalid' },
+  };
 
   /** @type {HTMLElement|null} */
   let returnFocus = null;
@@ -159,27 +204,40 @@ export function initUsdCostDialog(onChange, documentRoot = document) {
   let changed = false;
   let startedOnBackdrop = false;
 
-  /**
-   * @param {HTMLInputElement|null} input @param {HTMLElement|null} hint
-   * @param {string|null} normalKey hint shown while valid; null leaves it empty (hidden)
-   * @param {string} errorKey @param {boolean} invalid
-   */
-  function showFieldState(input, hint, normalKey, errorKey, invalid) {
-    if (invalid) input?.setAttribute('aria-invalid', 'true');
-    else input?.removeAttribute('aria-invalid');
-    if (!hint) return;
-    const key = invalid ? errorKey : normalKey;
-    // data-i18n keeps the right message if the language changes.
-    if (key) hint.dataset.i18n = key;
-    else delete hint.dataset.i18n;
-    hint.textContent = key ? t(key) : '';
-    hint.classList.toggle('is-invalid', invalid);
+  /** @param {UsdField|null} invalidField */
+  function showErrors(invalidField) {
+    for (const [name, field] of /** @type {[UsdField, typeof fields.rate][]} */ (Object.entries(fields))) {
+      const invalid = name === invalidField;
+      if (invalid) field.input?.setAttribute('aria-invalid', 'true');
+      else field.input?.removeAttribute('aria-invalid');
+      const hint = hints[name];
+      if (!hint) continue;
+      const key = invalid ? field.errorKey : field.normalKey;
+      // data-i18n keeps the right message if the language changes.
+      if (key) hint.dataset.i18n = key;
+      else delete hint.dataset.i18n;
+      hint.textContent = key ? t(key) : '';
+      hint.classList.toggle('is-invalid', invalid);
+    }
   }
 
-  /** @param {'rate'|'budget'|null} invalidField */
-  function showErrors(invalidField) {
-    showFieldState(rateInput, rateHint, 'fx_usd_cost_hint', 'fx_usd_cost_invalid', invalidField === 'rate');
-    showFieldState(budgetInput, budgetHint, null, 'fx_budget_invalid', invalidField === 'budget');
+  /** Live "bank charges" line, shown once the rate and the other fields are valid. */
+  function updateTotal() {
+    if (!totalOutput) return;
+    const cost = parseUsdCost(rateInput.value);
+    const amountText = amountInput?.value.trim() ?? '';
+    const feeText = feeInput?.value.trim() ?? '';
+    const amount = amountText ? parseUsdAmount(amountText) : DEFAULT_USD_AMOUNT;
+    const fee = feeText ? parseFeeTwd(feeText) : 0;
+    if (!cost || amount === null || fee === null) {
+      totalOutput.textContent = '';
+      return;
+    }
+    const total = bankTotalTwd(amount, cost, fee).toLocaleString('en-US');
+    const amountLabel = amount.toLocaleString('en-US');
+    totalOutput.textContent = fee
+      ? t('fx_cost_total_fee', amountLabel, formatUsdCost(cost), fee.toLocaleString('en-US'), total)
+      : t('fx_cost_total', amountLabel, formatUsdCost(cost), total);
   }
 
   /** @param {HTMLElement|null} [trigger] */
@@ -190,14 +248,18 @@ export function initUsdCostDialog(onChange, documentRoot = document) {
     changed = false;
     startedOnBackdrop = false;
     rateInput.value = state.fxUsdCost ? formatUsdCost(state.fxUsdCost) : '';
-    if (budgetInput) budgetInput.value = state.fxBudgetTwd === null ? '' : String(state.fxBudgetTwd);
+    if (amountInput) amountInput.value = state.fxUsdAmount === null ? '' : String(state.fxUsdAmount);
+    if (feeInput) feeInput.value = state.fxFeeTwd === null ? '' : String(state.fxFeeTwd);
     showErrors(null);
+    updateTotal();
     if (clearButton) clearButton.hidden = !state.fxUsdCost;
     // The language cannot change while the modal is open, so set it here.
     if (referenceLink) referenceLink.href = bankOfTaiwanRatesUrl(lang);
     dialog.showModal();
-    rateInput.focus();
-    rateInput.select?.();
+    // Bank-counter order: how many USD first.
+    const first = amountInput ?? rateInput;
+    first.focus();
+    first.select?.();
   }
 
   /** @param {boolean} didChange */
@@ -220,15 +282,19 @@ export function initUsdCostDialog(onChange, documentRoot = document) {
   formElement.addEventListener('submit', event => {
     event.preventDefault();
     const before = currentSettings();
-    const result = saveUsdComparison({ rateText: rateInput.value, budgetText: budgetInput?.value ?? '' });
+    const result = saveUsdComparison({
+      amountText: amountInput?.value ?? '', rateText: rateInput.value, feeText: feeInput?.value ?? '',
+    });
     if (!result.ok) {
       showErrors(result.field);
-      (result.field === 'rate' ? rateInput : budgetInput)?.focus();
+      fields[result.field].input?.focus();
       return;
     }
     close(!sameSettings(before, currentSettings()));
   });
-  for (const input of [rateInput, budgetInput]) input?.addEventListener('input', () => showErrors(null));
+  for (const input of [amountInput, rateInput, feeInput]) {
+    input?.addEventListener('input', () => { showErrors(null); updateTotal(); });
+  }
   clearButton?.addEventListener('click', () => {
     const before = currentSettings();
     clearUsdComparison();

@@ -576,7 +576,9 @@ header {
 .fx-usd-cost{flex:1;min-width:0;height:100%;border:0;outline:none;background:none;color:var(--primary);
   font:inherit;font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}
 .fx-cost-hint{margin:6px 0 0;font-size:12px;line-height:1.5;color:var(--text-muted)}
-.fx-budget-label{margin-top:12px}
+.fx-cost-label-next{margin-top:12px}
+.fx-cost-total{display:block;margin-top:12px;font-size:14px;font-weight:600;color:var(--primary);font-variant-numeric:tabular-nums}
+.fx-cost-total:empty{display:none}
 .fx-cost-hint:empty{display:none}
 .fx-cost-hint.is-invalid{color:#c2410c}
 :root[data-theme="dark"] .fx-cost-hint.is-invalid{color:#fb923c}

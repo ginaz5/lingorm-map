@@ -13,7 +13,7 @@ import {
 import { DENOMS } from '../data/exchange-rates.js';
 import { getBranchQueryState, getExchangeRateCell1965 } from '../features/exchange-rates-1965-branch.js';
 import { DENOMS_1965 } from '../data/exchange-rates-1965.js';
-import { DEFAULT_BUDGET_TWD, compareUsdTwdRoutes, formatCents, formatUsdCost } from '../data/fx-route-compare.js';
+import { compareUsdTwdRoutes, formatCents, formatUsdCost } from '../data/fx-route-compare.js';
 import { ROUTE_EXPLAIN_TRIGGER_ATTRIBUTE, USD_COST_TRIGGER_ATTRIBUTE } from '../features/fx-route-compare.js';
 import {
   LOCATION_TYPES,
@@ -218,81 +218,92 @@ function formatWhole(value) {
   return value.toLocaleString('en-US');
 }
 
-/**
- * Body of the "How is it calculated?" dialog for one branch: the two routes
- * worked through with this branch's rates and the user's rate and budget, the
- * result and the break-even. Every number comes from the same comparison the
- * panel shows, so the steps add up to the panel's verdict.
- * @param {string} slug @param {'green'|'orange'} brand
- */
-export function renderRouteExplanation(slug, brand) {
+/** Compare for one branch with the saved settings. @param {string} slug @param {'green'|'orange'} brand */
+function compareForBranch(slug, brand) {
   const denoms = ROUTE_COMPARE_DENOMS[brand];
-  if (!denoms) return '';
+  if (!denoms) return null;
   const usdCell = exchangeRateCell(slug, denoms.usd, brand);
   const twdCell = exchangeRateCell(slug, denoms.twd, brand);
   const comparison = compareUsdTwdRoutes({
     usdRateScaledE6: usdCell?.rateScaledE6,
     twdRateScaledE6: twdCell?.rateScaledE6,
     usdCostScaledE6: state.fxUsdCost?.rateScaledE6 ?? null,
-    budgetTwd: state.fxBudgetTwd,
+    usdAmount: state.fxUsdAmount,
+    feeTwd: state.fxFeeTwd,
   });
-  if (!comparison || !usdCell || !twdCell || !Number.isInteger(usdCell.displayDecimals) || !Number.isInteger(twdCell.displayDecimals)) {
+  return comparison && usdCell && twdCell ? { comparison, denoms, usdCell, twdCell } : null;
+}
+
+/**
+ * Body of the "How is it calculated?" dialog for one branch: what the bank
+ * charges for the USD, what each route gets at this branch, the result and the
+ * break-even. Every number comes from the same comparison the panel shows, so
+ * the steps add up to the panel's verdict.
+ * @param {string} slug @param {'green'|'orange'} brand
+ */
+export function renderRouteExplanation(slug, brand) {
+  if (!ROUTE_COMPARE_DENOMS[brand]) return '';
+  const found = compareForBranch(slug, brand);
+  if (!found || !Number.isInteger(found.usdCell.displayDecimals) || !Number.isInteger(found.twdCell.displayDecimals)) {
     return `<p class="fx-explain-intro">${t('fx_explain_unavailable')}</p>`;
   }
+  const { comparison, denoms, usdCell, twdCell } = found;
   const usdRate = formatRateCell(usdCell);
   const twdRate = formatRateCell(twdCell);
-  const budget = formatWhole(comparison.budgetTwd);
-  const steps = [t('fx_explain_twd', budget, twdRate, formatWhole(comparison.twdThb))];
-  if (state.fxUsdCost && comparison.verdict && comparison.usdCents !== null && comparison.usdThb !== null) {
-    const usdAmount = (comparison.usdCents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    steps.push(t('fx_explain_usd', budget, formatUsdCost(state.fxUsdCost), usdAmount, usdRate, formatWhole(comparison.usdThb)));
+  const amount = formatWhole(comparison.usdAmount);
+  /** @type {string[]} */
+  const steps = [];
+  if (state.fxUsdCost && comparison.verdict && comparison.totalTwd !== null && comparison.twdThb !== null) {
+    const rate = formatUsdCost(state.fxUsdCost);
+    const total = formatWhole(comparison.totalTwd);
+    steps.push(comparison.feeTwd
+      ? t('fx_explain_buy_fee', amount, rate, formatWhole(comparison.feeTwd), total)
+      : t('fx_explain_buy', amount, rate, total));
+    steps.push(t('fx_explain_usd', amount, usdRate, formatWhole(comparison.usdThb)));
+    steps.push(t('fx_explain_twd', total, twdRate, formatWhole(comparison.twdThb)));
     steps.push(comparison.verdict === 'even' ? t('fx_explain_result_even')
       : t(`fx_explain_result_${comparison.verdict}`, formatWhole(comparison.extraThb ?? 0)));
   } else {
-    steps.push(t('fx_explain_usd_pending', budget, usdRate));
+    steps.push(t('fx_explain_buy_pending', amount));
+    steps.push(t('fx_explain_usd', amount, usdRate, formatWhole(comparison.usdThb)));
+    steps.push(t('fx_explain_twd_pending', twdRate));
     steps.push(t('fx_explain_result_pending'));
   }
   steps.push(t('fx_explain_breakeven', usdRate, twdRate, formatCents(comparison.breakevenScaledE6)));
   const intro = t('fx_explain_intro', t(`fx_denom_${denoms.usd.toLowerCase()}`), t(`fx_denom_${denoms.twd.toLowerCase()}`));
   return `<p class="fx-explain-intro">${intro}</p>
     <ol class="fx-explain-steps">${steps.map(step => `<li>${step}</li>`).join('')}</ol>
-    ${state.fxBudgetTwd === null ? `<p class="fx-explain-note">${t('fx_explain_budget_default')}</p>` : ''}
+    ${state.fxUsdAmount === null ? `<p class="fx-explain-note">${t('fx_explain_amount_default')}</p>` : ''}
     <p class="fx-explain-note">${t('fx_explain_note')}</p>`;
 }
 
 /**
  * "Bring USD or TWD?" for one branch, in one format everywhere: without a
  * saved rate it shows the break-even rate; with one it names the better
- * route and the extra THB for the user's budget (default NT$10,000).
+ * route and the extra THB for the USD the user buys (default USD 1,000).
  * Renders nothing unless both the USD and TWD quotes are valid.
  *
  * `compact` (list cards) is the verdict line alone; the place detail adds the
- * question with the compared banknotes, the user's rate and the edit button.
+ * question with the ⓘ, what the bank charges and the edit button.
  * @param {string} slug @param {'green'|'orange'} brand
  * @param {{compact?: boolean}} [options]
  */
 export function renderRouteCompare(slug, brand, { compact = false } = {}) {
-  const denoms = ROUTE_COMPARE_DENOMS[brand];
-  const budget = state.fxBudgetTwd ?? DEFAULT_BUDGET_TWD;
-  const comparison = compareUsdTwdRoutes({
-    usdRateScaledE6: exchangeRateCell(slug, denoms.usd, brand)?.rateScaledE6,
-    twdRateScaledE6: exchangeRateCell(slug, denoms.twd, brand)?.rateScaledE6,
-    usdCostScaledE6: state.fxUsdCost?.rateScaledE6 ?? null,
-    budgetTwd: budget,
-  });
-  if (!comparison) return '';
-  const breakeven = formatCents(comparison.breakevenScaledE6);
+  const found = compareForBranch(slug, brand);
+  if (!found) return '';
+  const { comparison } = found;
+  const amount = formatWhole(comparison.usdAmount);
   const { verdict: route } = comparison;
   const verdict = route === 'usd' || route === 'twd'
-    ? t(`fx_compare_${route}`, budget.toLocaleString('en-US'), (comparison.extraThb ?? 0).toLocaleString('en-US'))
-    : route === 'even' ? t('fx_compare_even') : t('fx_compare_breakeven', breakeven);
+    ? t(`fx_compare_${route}`, amount, formatWhole(comparison.extraThb ?? 0))
+    : route === 'even' ? t('fx_compare_even') : t('fx_compare_breakeven', formatCents(comparison.breakevenScaledE6));
   const verdictLine = `<div class="fx-compare-verdict${route ? ` is-${route}` : ''}">${verdict}</div>`;
   if (compact) return `<div class="fx-compare is-compact">${verdictLine}</div>`;
 
-  const rate = state.fxUsdCost && route ? formatUsdCost(state.fxUsdCost) : null;
-  // The break-even is in the verdict before a rate is entered, and in the ⓘ.
-  const basis = rate ? t('fx_compare_your_rate', rate) : '';
-  const button = rate
+  const hasRate = !!(state.fxUsdCost && route && comparison.totalTwd !== null);
+  // What the bank charges; the rate, fee and break-even are in the ⓘ.
+  const basis = hasRate ? t('fx_compare_bank_total', amount, formatWhole(/** @type {number} */ (comparison.totalTwd))) : '';
+  const button = hasRate
     ? `<button type="button" class="fx-compare-edit" ${USD_COST_TRIGGER_ATTRIBUTE} aria-label="${t('fx_compare_edit_aria')}" onclick="event.stopPropagation();openUsdCostDialog(this)">${t('fx_compare_edit')}</button>`
     : `<button type="button" class="fx-compare-set" ${USD_COST_TRIGGER_ATTRIBUTE} onclick="event.stopPropagation();openUsdCostDialog(this)">${t('fx_compare_set_cost')}</button>`;
   const infoButton = `<button type="button" class="fx-compare-info" ${ROUTE_EXPLAIN_TRIGGER_ATTRIBUTE} data-fx-slug="${escapeAttribute(slug)}" data-fx-brand="${brand}" aria-label="${t('fx_explain_btn')}" aria-haspopup="dialog" onclick="event.stopPropagation();openRouteExplanation(this)">${INFO_ICON}</button>`;
