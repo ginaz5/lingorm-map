@@ -125,8 +125,11 @@ test('a cached orange panel uses two compact denomination rows and the shared me
   assert.equal(getExchangeRateCell1965(orangeSlugs[1], 'USD_1965'), null);
 });
 
-/** The rate panel minus the USD/TWD comparison block, which is compact on cards. */
-const withoutRouteCompare = panel => panel.replace(/<div class="fx-compare[\s\S]*?(?=\s*<div class="fx-update-info">)/, '');
+/** The rate panel minus the parts that differ by placement: the USD/TWD
+ * comparison (one line on cards) and the disclaimer/official link (detail only). */
+const withoutRouteCompare = panel => panel
+  .replace(/<div class="fx-compare[\s\S]*?(?=\s*<div class="fx-update-info">)/, '')
+  .replace(/\s*<div class="fx-meta">[\s\S]*?<\/div>/, '');
 
 for (const language of ['zh', 'en']) {
   test(`${language} list cards and map popups share compact metadata while preserving each brand's denominations`, async t => {
@@ -169,19 +172,23 @@ for (const language of ['zh', 'en']) {
       const cardPanel = list.innerHTML.match(/<section class="fx-panel[\s\S]*?<\/section>/)?.[0];
       const popupPanel = popup.match(/<section class="fx-panel[\s\S]*?<\/section>/)?.[0];
       assert.ok(cardPanel);
-      // Only the USD/TWD comparison differs: one short line on cards, the full
-      // explanation with the cost button in the place detail.
+      // Cards and the place detail share the rate rows and update time. Cards
+      // show the comparison as one line and leave the disclaimer and official
+      // link to the detail; with valid quotes neither shows the update window.
       assert.equal(withoutRouteCompare(cardPanel), withoutRouteCompare(popupPanel), 'cards and popups expose the same rate panel');
       assert.match(cardPanel, /<div class="fx-compare is-compact">/);
       assert.match(popupPanel, /<div class="fx-compare">[\s\S]*class="fx-compare-set"/);
       assert.equal((cardPanel.match(/class="fx-rate-row"/g) || []).length, rowCount);
-      assert.ok(cardPanel.includes(officialHost));
-      assert.ok(cardPanel.includes(`>${translate('fx_source_link')}</a>`));
-      assert.ok(cardPanel.includes(`<span class="fx-disclaimer">${translate('fx_disclaimer')}</span>`));
-      assert.match(cardPanel, /class="fx-checked"/);
-      assert.ok(cardPanel.includes(`<div class="fx-schedule">${schedules[language][index]}</div>`));
-      assert.ok(cardPanel.indexOf('class="fx-checked"') < cardPanel.indexOf('class="fx-schedule"'));
-      assert.ok(cardPanel.indexOf('class="fx-schedule"') < cardPanel.indexOf('class="fx-disclaimer"'));
+      for (const panel of [cardPanel, popupPanel]) {
+        assert.match(panel, /class="fx-checked"/);
+        assert.ok(!panel.includes(schedules[language][index]), 'the update window only accompanies a missing quote');
+      }
+      assert.doesNotMatch(cardPanel, /fx-meta|fx-disclaimer/);
+      assert.ok(!cardPanel.includes(officialHost));
+      assert.ok(popupPanel.includes(officialHost));
+      assert.ok(popupPanel.includes(`>${translate('fx_source_link')}</a>`));
+      assert.ok(popupPanel.includes(`<span class="fx-disclaimer">${translate('fx_disclaimer')}</span>`));
+      assert.ok(popupPanel.indexOf('class="fx-checked"') < popupPanel.indexOf('class="fx-disclaimer"'));
       assert.doesNotMatch(cardPanel, /fx-query|data-orange-query|Company Limited|SuperRich 1965[:：]/);
     }
     assert.equal(fetch.mock.callCount(), 1, 'rendering never requests a manual branch refresh');

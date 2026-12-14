@@ -173,8 +173,11 @@ test('combined labels survive language switching and expiry restores unavailable
   assert.doesNotMatch(html, /USD 50\/100|fx-best|33\.00 THB/);
 });
 
-/** The rate panel minus the USD/TWD comparison block, which is compact on cards. */
-const withoutRouteCompare = panel => panel.replace(/<div class="fx-compare[\s\S]*?(?=\s*<div class="fx-update-info">)/, '');
+/** The rate panel minus the parts that differ by placement: the USD/TWD
+ * comparison (one line on cards) and the disclaimer/official link (detail only). */
+const withoutRouteCompare = panel => panel
+  .replace(/<div class="fx-compare[\s\S]*?(?=\s*<div class="fx-update-info">)/, '')
+  .replace(/\s*<div class="fx-meta">[\s\S]*?<\/div>/, '');
 
 for (const provider of ['google', 'here']) {
   test(`${provider} place detail and list share merged and split USD presentation in both languages`, t => {

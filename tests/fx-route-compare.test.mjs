@@ -388,7 +388,10 @@ test('an invalid rate or budget keeps the dialog open with an error on that fiel
 
   dom.budgetInput.type('30000');
   assert.equal(dom.budgetInput.getAttribute('aria-invalid'), null);
-  assert.equal(dom.budgetHint.dataset.i18n, 'fx_budget_hint');
+  // The budget field has no standing hint: its error clears to nothing.
+  assert.equal(dom.budgetHint.dataset.i18n, undefined);
+  assert.equal(dom.budgetHint.textContent, '');
+  assert.equal(dom.budgetHint.classList.contains('is-invalid'), false);
 
   // Reopening starts clean.
   dom.closeButton.click();
@@ -492,7 +495,8 @@ test('a page without the dialog still restores the saved settings', t => {
 test('without a saved rate the panel shows the break-even rate and an entry button', t => {
   setup(t);
   const html = renderExchangeRates(state.data[0]);
-  assert.match(html, /<div class="fx-compare-label">帶美金還是台幣？<button type="button" class="fx-compare-info"[^>]*>[\s\S]*?<\/button> <span class="fx-compare-denoms">USD 100・TWD 100–2,000<\/span><\/div>/);
+  assert.match(html, /<div class="fx-compare-label">帶美金還是台幣？<button type="button" class="fx-compare-info"[^>]*>[\s\S]*?<\/button><\/div>/);
+  assert.doesNotMatch(html, /fx-compare-denoms/, 'the rate rows above already name the banknotes');
   assert.match(html, /<div class="fx-compare-verdict">美金匯率低於 32\.35 就帶美金<\/div>/);
   assert.match(html, new RegExp(`<button type="button" class="fx-compare-set" ${USD_COST_TRIGGER_ATTRIBUTE} onclick="event\\.stopPropagation\\(\\);openUsdCostDialog\\(this\\)">輸入我的美金匯率</button>`));
   assert.doesNotMatch(html, /fx-compare-edit|你的匯率/);
@@ -503,11 +507,12 @@ test('with a saved rate the panel shows one verdict line for the budget and the 
   state.fxUsdCost = rate(31_500_000);
   let html = renderExchangeRates(state.data[0]);
   assert.match(html, /class="fx-compare-verdict is-usd">帶美金較划算・換 NT\$10,000 多 ฿276</);
-  assert.match(html, /<span>你的匯率 31\.50・低於 32\.35 就划算<\/span>/);
+  assert.match(html, /<span>你的匯率 31\.50<\/span>/);
+  assert.doesNotMatch(html, /就划算/, 'the break-even lives in the ⓘ explanation');
   assert.match(html, new RegExp(`class="fx-compare-edit" ${USD_COST_TRIGGER_ATTRIBUTE} aria-label="修改美金匯率與換匯金額"[^>]*>修改</button>`));
   const compareBlock = html.match(/<div class="fx-compare">[\s\S]*?\n {4}<\/div>/)?.[0] ?? '';
   assert.deepEqual([...compareBlock.matchAll(/class="(fx-compare[^"]*)"/g)].map(match => match[1]),
-    ['fx-compare', 'fx-compare-label', 'fx-compare-info', 'fx-compare-denoms', 'fx-compare-verdict is-usd', 'fx-compare-detail', 'fx-compare-edit'],
+    ['fx-compare', 'fx-compare-label', 'fx-compare-info', 'fx-compare-verdict is-usd', 'fx-compare-detail', 'fx-compare-edit'],
     'heading, verdict and one detail line only');
 
   state.fxBudgetTwd = 30_000;
@@ -516,20 +521,18 @@ test('with a saved rate the panel shows one verdict line for the budget and the 
   state.fxUsdCost = rate(33_000_000, 0);
   assert.match(renderExchangeRates(state.data[0]), /is-twd">帶台幣較划算・換 NT\$30,000 多 ฿600</);
 
-  // About the same: the break-even clause would contradict the verdict.
   state.fxUsdCost = rate(32_350_000);
   html = renderExchangeRates(state.data[0]);
   assert.match(html, /is-even">帶美金或台幣都差不多</);
   assert.match(html, /<span>你的匯率 32\.35<\/span>/);
-  assert.doesNotMatch(html, /就划算/);
 
   setLang('en');
   state.fxUsdCost = rate(31_500_000);
   state.fxBudgetTwd = null;
   html = renderExchangeRates(state.data[0]);
-  assert.match(html, /Bring USD or TWD\?<button[^>]*aria-label="How this is calculated"[\s\S]*?<\/button> <span class="fx-compare-denoms">USD 100 · TWD 100–2,000<\/span>/);
+  assert.match(html, /Bring USD or TWD\?<button[^>]*aria-label="How this is calculated"[\s\S]*?<\/button><\/div>/);
   assert.match(html, /Bring USD · ฿276 more on NT\$10,000/);
-  assert.match(html, /Your rate 31\.50 · USD wins under 32\.35/);
+  assert.match(html, /<span>Your rate 31\.50<\/span>/);
   assert.match(html, /aria-label="Edit USD rate and amount"[^>]*>Edit</);
 });
 
@@ -584,7 +587,6 @@ test('orange branches compare USD 50/100 against TWD 100–1,000 from the branch
   } };
   const html = renderExchangeRates(state.data[1]);
   assert.match(html, /fx-panel is-exchange-orange/);
-  assert.match(html, /class="fx-compare-denoms">USD 50\/100・TWD 100–1,000</);
   assert.match(html, /美金匯率低於 32\.39 就帶美金/);
   assert.equal(renderRouteCompare(orangeSlug, 'green'), '');
 
@@ -615,11 +617,11 @@ test('the explanation works the panel verdict through with the branch rates and 
   state.fxUsdCost = rate(32_100_000, 1);
   state.fxBudgetTwd = 30_000;
   assert.deepEqual(explanationText(renderRouteExplanation(greenSlug, 'green')), [
-    '用這家分店 USD 100 與 TWD 100–2,000 現鈔的買入價計算：',
+    '依這家分店現鈔買入價（USD 100・TWD 100–2,000）：',
     '帶台幣：NT$30,000 × 1.0185 ≈ ฿30,555',
     '帶美金：NT$30,000 ÷ 32.1 ≈ USD 934.58，再 × 32.90 ≈ ฿30,748',
     '相差 ฿193，帶美金較划算。',
-    '損益兩平：32.90 ÷ 1.0185 ≈ 32.30。你的美金匯率低於這個數字，帶美金就較划算。',
+    '損益兩平：32.90 ÷ 1.0185 ≈ 32.30（你的匯率低於此就帶美金）',
     T.zh.fx_explain_note,
   ]);
   // The steps add up to the panel verdict exactly.
@@ -639,11 +641,11 @@ test('without a rate the explanation shows the formula, the default amount and t
   setup(t);
   const lines = explanationText(renderRouteExplanation(greenSlug, 'green'));
   assert.deepEqual(lines, [
-    '用這家分店 USD 100 與 TWD 100–2,000 現鈔的買入價計算：',
+    '依這家分店現鈔買入價（USD 100・TWD 100–2,000）：',
     '帶台幣：NT$10,000 × 1.02 ≈ ฿10,200',
     '帶美金：NT$10,000 ÷ 你的美金匯率，再 × 33.00',
     T.zh.fx_explain_result_pending,
-    '損益兩平：33.00 ÷ 1.02 ≈ 32.35。你的美金匯率低於這個數字，帶美金就較划算。',
+    '損益兩平：33.00 ÷ 1.02 ≈ 32.35（你的匯率低於此就帶美金）',
     T.zh.fx_explain_budget_default,
     T.zh.fx_explain_note,
   ]);
@@ -666,7 +668,7 @@ test('the explanation covers orange branches and says so when quotes are gone', 
     expiresAtMs: Date.now() + 60_000, loading: false, reason: null, retryAtMs: null,
   } };
   const lines = explanationText(renderRouteExplanation(orangeSlug, 'orange'));
-  assert.equal(lines[0], '用這家分店 USD 50/100 與 TWD 100–1,000 現鈔的買入價計算：');
+  assert.equal(lines[0], '依這家分店現鈔買入價（USD 50/100・TWD 100–1,000）：');
   assert.match(lines[4], /33\.04 ÷ 1\.02 ≈ 32\.39/);
 
   state.exchangeRatesBySlug = {};
@@ -745,7 +747,9 @@ test('the dialog has exactly two fields: the rate and an optional budget', async
   assert.ok(filterSheet, 'filter sheet markup exists');
   assert.doesNotMatch(filterSheet, /fx-usd-cost|fx-budget/);
   const costDialog = html.match(/<dialog class="fx-cost-dialog"[\s\S]*?<\/dialog>/)?.[0] ?? '';
-  assert.match(costDialog, /id="fx-cost-dialog" aria-labelledby="fx-cost-title" aria-describedby="fx-cost-desc"/);
+  assert.match(costDialog, /id="fx-cost-dialog" aria-labelledby="fx-cost-title">/);
+  assert.doesNotMatch(costDialog, /fx-cost-desc/, 'the title already asks the question');
+  assert.match(costDialog, /<p class="fx-cost-hint" id="fx-budget-hint" aria-live="polite"><\/p>/);
   assert.deepEqual([...costDialog.matchAll(/<input[^>]*id="([^"]+)"/g)].map(match => match[1]), ['fx-usd-cost', 'fx-budget-twd']);
   assert.match(costDialog, /id="fx-usd-cost" type="text" inputmode="decimal"[\s\S]*?aria-describedby="fx-usd-cost-hint"/);
   assert.match(costDialog, /id="fx-budget-twd" type="text" inputmode="numeric"[\s\S]*?aria-describedby="fx-budget-hint"/);
@@ -768,7 +772,7 @@ test('the dialog has exactly two fields: the rate and an optional budget', async
 
 test('every comparison string is translated in both languages', () => {
   const keys = Object.keys(T.zh).filter(key => /^fx_(compare|usd_cost|cost|budget|explain)_/.test(key));
-  assert.equal(keys.length, 25 + 15, '25 for the comparison and dialog, 15 for the explanation');
+  assert.equal(keys.length, 21 + 15, '21 for the comparison and dialog, 15 for the explanation');
   assert.deepEqual(Object.keys(T.en).filter(key => /^fx_(compare|usd_cost|cost|budget|explain)_/.test(key)).sort(), [...keys].sort());
   for (const key of keys) {
     assert.equal(typeof T.en[key], typeof T.zh[key], `en ${key}`);

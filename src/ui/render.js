@@ -290,17 +290,14 @@ export function renderRouteCompare(slug, brand, { compact = false } = {}) {
   if (compact) return `<div class="fx-compare is-compact">${verdictLine}</div>`;
 
   const rate = state.fxUsdCost && route ? formatUsdCost(state.fxUsdCost) : null;
-  // Inside the 0.1% band a rate just under the break-even is "about the same",
-  // so "USD wins under X" would contradict the verdict: show only the rate.
-  const basis = !rate ? '' : route === 'even' ? t('fx_compare_your_rate_even', rate)
-    : t('fx_compare_your_rate', rate, breakeven);
+  // The break-even is in the verdict before a rate is entered, and in the ⓘ.
+  const basis = rate ? t('fx_compare_your_rate', rate) : '';
   const button = rate
     ? `<button type="button" class="fx-compare-edit" ${USD_COST_TRIGGER_ATTRIBUTE} aria-label="${t('fx_compare_edit_aria')}" onclick="event.stopPropagation();openUsdCostDialog(this)">${t('fx_compare_edit')}</button>`
     : `<button type="button" class="fx-compare-set" ${USD_COST_TRIGGER_ATTRIBUTE} onclick="event.stopPropagation();openUsdCostDialog(this)">${t('fx_compare_set_cost')}</button>`;
-  const denomTag = t('fx_compare_denoms', t(`fx_denom_${denoms.usd.toLowerCase()}`), t(`fx_denom_${denoms.twd.toLowerCase()}`));
   const infoButton = `<button type="button" class="fx-compare-info" ${ROUTE_EXPLAIN_TRIGGER_ATTRIBUTE} data-fx-slug="${escapeAttribute(slug)}" data-fx-brand="${brand}" aria-label="${t('fx_explain_btn')}" aria-haspopup="dialog" onclick="event.stopPropagation();openRouteExplanation(this)">${INFO_ICON}</button>`;
   return `<div class="fx-compare">
-      <div class="fx-compare-label">${t('fx_compare_label')}${infoButton} <span class="fx-compare-denoms">${denomTag}</span></div>
+      <div class="fx-compare-label">${t('fx_compare_label')}${infoButton}</div>
       ${verdictLine}
       <div class="fx-compare-detail">${basis ? `<span>${basis}</span> ` : ''}${button}</div>
     </div>`;
@@ -352,20 +349,25 @@ export function renderExchangeRates(row, { compact = false } = {}) {
   const unavailable = !hasValidRate && !loading
     ? `<p class="fx-status">${unavailableExchangeMessage(brandState.enabled,
       orange ? queried?.reason === 'expired' : state.exchangeRatesExpired, orange)}</p>` : '';
+  const checkedTime = checked && brandState.hasUsableSnapshot
+    ? `<time class="fx-checked" datetime="${escapeAttribute(brandState.completedAt || '')}">${t('fx_checked', checked)}</time>` : '';
+  // The update window only helps explain a missing quote; with valid rates
+  // the update time is enough.
+  const schedule = hasValidRate ? '' : `<div class="fx-schedule">${t(orange ? 'fx_schedule_1965' : 'fx_schedule')}</div>`;
+  const updateInfo = checkedTime || schedule ? `<div class="fx-update-info">${checkedTime}${schedule}</div>` : '';
+  // List cards stay short; the disclaimer and official link live in the place detail.
+  const meta = compact ? '' : `
+    <div class="fx-meta">
+      <span class="fx-disclaimer">${t('fx_disclaimer')}</span>
+      <a href="${OFFICIAL_EXCHANGE_URLS[brand]}" target="_blank" rel="noopener" aria-label="${t(orange ? 'fx_source_note_1965' : 'fx_source_note')}" onclick="event.stopPropagation()">${t('fx_source_link')}</a>
+    </div>`;
   return `<section class="fx-panel${orange ? ' is-exchange-orange' : ''}" aria-label="${t('fx_panel_label')}">
     <div class="fx-brand">${t(orange ? 'fx_brand_orange' : 'fx_brand_green')}</div>
     ${loading}
     <div class="fx-rates${loading ? ' is-loading' : ''}">${rows}</div>
     ${unavailable}
     ${brandState.hasUsableSnapshot ? renderRouteCompare(row.id, brand, { compact }) : ''}
-    <div class="fx-update-info">
-      ${checked && brandState.hasUsableSnapshot ? `<time class="fx-checked" datetime="${escapeAttribute(brandState.completedAt || '')}">${t('fx_checked', checked)}</time>` : ''}
-      <div class="fx-schedule">${t(orange ? 'fx_schedule_1965' : 'fx_schedule')}</div>
-    </div>
-    <div class="fx-meta">
-      <span class="fx-disclaimer">${t('fx_disclaimer')}</span>
-      <a href="${OFFICIAL_EXCHANGE_URLS[brand]}" target="_blank" rel="noopener" aria-label="${t(orange ? 'fx_source_note_1965' : 'fx_source_note')}" onclick="event.stopPropagation()">${t('fx_source_link')}</a>
-    </div>
+    ${updateInfo}${meta}
   </section>`;
 }
 

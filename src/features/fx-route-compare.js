@@ -161,7 +161,8 @@ export function initUsdCostDialog(onChange, documentRoot = document) {
 
   /**
    * @param {HTMLInputElement|null} input @param {HTMLElement|null} hint
-   * @param {string} normalKey @param {string} errorKey @param {boolean} invalid
+   * @param {string|null} normalKey hint shown while valid; null leaves it empty (hidden)
+   * @param {string} errorKey @param {boolean} invalid
    */
   function showFieldState(input, hint, normalKey, errorKey, invalid) {
     if (invalid) input?.setAttribute('aria-invalid', 'true');
@@ -169,15 +170,16 @@ export function initUsdCostDialog(onChange, documentRoot = document) {
     if (!hint) return;
     const key = invalid ? errorKey : normalKey;
     // data-i18n keeps the right message if the language changes.
-    hint.dataset.i18n = key;
-    hint.textContent = t(key);
+    if (key) hint.dataset.i18n = key;
+    else delete hint.dataset.i18n;
+    hint.textContent = key ? t(key) : '';
     hint.classList.toggle('is-invalid', invalid);
   }
 
   /** @param {'rate'|'budget'|null} invalidField */
   function showErrors(invalidField) {
     showFieldState(rateInput, rateHint, 'fx_usd_cost_hint', 'fx_usd_cost_invalid', invalidField === 'rate');
-    showFieldState(budgetInput, budgetHint, 'fx_budget_hint', 'fx_budget_invalid', invalidField === 'budget');
+    showFieldState(budgetInput, budgetHint, null, 'fx_budget_invalid', invalidField === 'budget');
   }
 
   /** @param {HTMLElement|null} [trigger] */

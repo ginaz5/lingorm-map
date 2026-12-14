@@ -534,7 +534,6 @@ header {
 .fx-compare-verdict{font-size:13px;font-weight:600;color:var(--primary)}
 .fx-compare-verdict.is-usd,.fx-compare-verdict.is-twd{color:var(--fx-status-color)}
 .fx-compare-detail{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:2px;color:var(--text-muted)}
-.fx-compare-denoms{margin-left:4px;font-size:11px;color:var(--text-muted);white-space:nowrap}
 /* ⓘ beside the comparison heading: 44px hit area without growing the line. */
 .fx-compare-info{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;
   margin:-14px -10px -14px -8px;padding:0;border:0;background:none;color:var(--text-muted);cursor:pointer;vertical-align:middle}
@@ -568,7 +567,6 @@ header {
   border:0;border-radius:999px;background:none;color:var(--text-muted);cursor:pointer}
 .fx-cost-close svg{width:20px;height:20px}
 .fx-cost-close:hover{background:var(--hairline)}
-.fx-cost-desc{margin:0 0 14px;font-size:13px;line-height:1.5;color:var(--text-muted)}
 .fx-cost-label{margin-bottom:6px;font-size:13px;font-weight:600}
 .fx-cost-input-wrap{display:flex;align-items:center;height:48px;padding:0 12px;border:1px solid var(--border);
   border-radius:10px;background:var(--canvas);transition:border-color .15s, box-shadow .15s}
@@ -579,6 +577,7 @@ header {
   font:inherit;font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}
 .fx-cost-hint{margin:6px 0 0;font-size:12px;line-height:1.5;color:var(--text-muted)}
 .fx-budget-label{margin-top:12px}
+.fx-cost-hint:empty{display:none}
 .fx-cost-hint.is-invalid{color:#c2410c}
 :root[data-theme="dark"] .fx-cost-hint.is-invalid{color:#fb923c}
 :root[data-theme="dark"] .fx-cost-input-wrap:has([aria-invalid="true"]){border-color:#fb923c;box-shadow:0 0 0 1px #fb923c}
