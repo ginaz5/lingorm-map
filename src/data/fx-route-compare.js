@@ -6,7 +6,9 @@
 // default USD 1,000), the bank quotes its TWD-per-USD rate (R) and may add a
 // fee (F, whole TWD). The bank charges T = round(Q × R) + F TWD.
 //
-// USD route:  bring Q USD             → Q × usdRate THB (branch USD buying rate).
+// USD route:  bring Q USD             → THB at the branch USD buying rate for
+//                                       each note: Q is a multiple of 50, so it
+//                                       is H USD in 100s plus at most one 50.
 // TWD route:  bring the same T TWD    → T × twdRate THB (branch TWD buying rate).
 //
 // Rates are integers scaled by RATE_SCALE (1e6), matching the exchange-rate
@@ -20,11 +22,16 @@ import { RATE_SCALE, parseRateText } from './exchange-rates.js';
 /**
  * @typedef {Object} RouteComparison
  * @property {number} breakevenScaledE6 largest 0.01-step TWD-per-USD cost at which USD still wins or ties
- * @property {RouteVerdict|null} verdict null when no user rate is given
+ * @property {RouteVerdict|null} verdict null when no user rate is given or a needed quote is missing
  * @property {number} usdAmount USD bought (Q)
+ * @property {number} hundredsUsd part of Q bought in USD 100 notes (H)
+ * @property {number} fiftyUsd part of Q bought as a USD 50 note: 0 or 50
+ * @property {boolean} missingFifty Q needs a USD 50 note but the branch has no USD 50 quote
  * @property {number} feeTwd extra bank fee in TWD (F)
- * @property {number} usdThb whole THB from bringing Q USD
+ * @property {number|null} usdThb whole THB from bringing Q USD; null when missingFifty
+ * @property {number|null} usdPerDollarScaledE6 average THB per USD on the USD route, rounded to the shared scale
  * @property {number|null} totalTwd whole TWD the bank charges (T); null without a rate
+ * @property {number|null} costPerDollarScaledE6 T / Q, the TWD each USD cost including the fee; null without a rate
  * @property {number|null} twdThb whole THB from bringing T TWD; null without a rate
  * @property {number|null} extraThb |usdThb − twdThb|, so the shown steps add up; null when even or no rate
  */
@@ -37,10 +44,13 @@ export const USD_COST_MAX_SCALED_E6 = 50 * RATE_SCALE;
 export const EVEN_THRESHOLD_BPS = 10n;
 
 /** USD amount used when the user leaves it blank, and its accepted range.
+ * Amounts are multiples of 50: the branch quotes only USD 100 and USD 50
+ * notes for this comparison, so smaller notes have no rate to compare with.
  * At the minimum, a gap just past the 0.1% even band is still at least ฿1. */
 export const DEFAULT_USD_AMOUNT = 1_000;
 export const USD_AMOUNT_MIN = 50;
 export const USD_AMOUNT_MAX = 1_000_000;
+export const USD_AMOUNT_STEP = 50;
 export const FEE_MAX_TWD = 100_000;
 
 const SCALE = BigInt(RATE_SCALE);
@@ -87,10 +97,11 @@ function parseWholeAmount(text, min, max) {
   return amount >= min && amount <= max ? amount : null;
 }
 
-/** USD to buy: whole dollars (banks sell notes, not cents), 50–1,000,000.
+/** USD to buy: a multiple of 50 from 50 to 1,000,000 (USD 100 and 50 notes).
  * @param {unknown} text */
 export function parseUsdAmount(text) {
-  return parseWholeAmount(text, USD_AMOUNT_MIN, USD_AMOUNT_MAX);
+  const amount = parseWholeAmount(text, USD_AMOUNT_MIN, USD_AMOUNT_MAX);
+  return amount !== null && amount % USD_AMOUNT_STEP === 0 ? amount : null;
 }
 
 /** Extra bank fee: whole TWD, 0–100,000.
@@ -139,30 +150,53 @@ function wholeInRange(value, min, max, fallback) {
 
 /**
  * Compare bringing Q USD with bringing the TWD the bank would charge for them.
- * @param {{usdRateScaledE6:unknown, twdRateScaledE6:unknown, usdCostScaledE6?:number|null, usdAmount?:number|null, feeTwd?:number|null}} input
- * @returns {RouteComparison|null} null when either branch rate is unusable
+ * `usdFiftyRateScaledE6` prices a leftover USD 50 note; it defaults to the
+ * main USD rate for a branch that quotes 50 and 100 notes together.
+ * @param {{usdRateScaledE6:unknown, usdFiftyRateScaledE6?:unknown, twdRateScaledE6:unknown, usdCostScaledE6?:number|null, usdAmount?:number|null, feeTwd?:number|null}} input
+ * @returns {RouteComparison|null} null when the USD 100 or TWD rate is unusable
  */
-export function compareUsdTwdRoutes({ usdRateScaledE6, twdRateScaledE6, usdCostScaledE6 = null, usdAmount = null, feeTwd = null }) {
+export function compareUsdTwdRoutes({
+  usdRateScaledE6, usdFiftyRateScaledE6 = usdRateScaledE6, twdRateScaledE6,
+  usdCostScaledE6 = null, usdAmount = null, feeTwd = null,
+}) {
   if (!isPositiveScaled(usdRateScaledE6) || !isPositiveScaled(twdRateScaledE6)) return null;
-  const usd = BigInt(usdRateScaledE6);
   const twd = BigInt(twdRateScaledE6);
-  const amount = wholeInRange(usdAmount, USD_AMOUNT_MIN, USD_AMOUNT_MAX, DEFAULT_USD_AMOUNT);
+  const amount = Number.isSafeInteger(usdAmount) && /** @type {number} */ (usdAmount) % USD_AMOUNT_STEP === 0
+    ? wholeInRange(usdAmount, USD_AMOUNT_MIN, USD_AMOUNT_MAX, DEFAULT_USD_AMOUNT) : DEFAULT_USD_AMOUNT;
   const fee = wholeInRange(feeTwd, 0, FEE_MAX_TWD, 0);
-  const viaUsd = BigInt(amount) * usd; // THB × SCALE
-
-  // Floor to a whole cent: "USD wins below X" must stay true for every
-  // per-USD cost a user can reach at the displayed precision.
-  const breakeven = (usd * SCALE / twd) / CENT_STEP * CENT_STEP;
+  const fiftyUsd = amount % 100;
+  const hundredsUsd = amount - fiftyUsd;
   /** @type {RouteComparison} */
-  const result = {
-    breakevenScaledE6: Number(breakeven),
+  const base = {
+    breakevenScaledE6: 0,
     verdict: null,
     usdAmount: amount,
+    hundredsUsd,
+    fiftyUsd,
+    missingFifty: false,
     feeTwd: fee,
-    usdThb: Number(roundDiv(viaUsd, SCALE)),
+    usdThb: null,
+    usdPerDollarScaledE6: null,
     totalTwd: null,
+    costPerDollarScaledE6: null,
     twdThb: null,
     extraThb: null,
+  };
+  if (fiftyUsd && !isPositiveScaled(usdFiftyRateScaledE6)) {
+    // Never price a USD 50 note at the USD 100 rate.
+    return { ...base, missingFifty: true, breakevenScaledE6: floorToCent(BigInt(usdRateScaledE6) * SCALE / twd) };
+  }
+  // THB × SCALE for each note at its own buying rate.
+  const viaUsd = BigInt(hundredsUsd) * BigInt(usdRateScaledE6)
+    + BigInt(fiftyUsd) * BigInt(/** @type {number} */ (fiftyUsd ? usdFiftyRateScaledE6 : 0));
+
+  // Break-even TWD-per-USD cost: the average THB per USD ÷ the TWD rate,
+  // floored to a whole cent so "USD wins below X" stays true.
+  const result = {
+    ...base,
+    breakevenScaledE6: floorToCent(viaUsd * SCALE / (BigInt(amount) * twd)),
+    usdThb: Number(roundDiv(viaUsd, SCALE)),
+    usdPerDollarScaledE6: Number(roundDiv(viaUsd, BigInt(amount))),
   };
   if (!isPositiveScaled(usdCostScaledE6)) return result;
 
@@ -181,7 +215,13 @@ export function compareUsdTwdRoutes({ usdRateScaledE6, twdRateScaledE6, usdCostS
     ...result,
     verdict,
     totalTwd: Number(totalTwd),
+    costPerDollarScaledE6: Number(roundDiv(totalTwd * SCALE, BigInt(amount))),
     twdThb,
-    extraThb: verdict === 'even' ? null : Math.abs(result.usdThb - twdThb),
+    extraThb: verdict === 'even' ? null : Math.abs(/** @type {number} */ (result.usdThb) - twdThb),
   };
+}
+
+/** @param {bigint} scaled */
+function floorToCent(scaled) {
+  return Number(scaled / CENT_STEP * CENT_STEP);
 }

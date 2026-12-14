@@ -199,11 +199,11 @@ function bestVisibleRate(denom, brand) {
   return best;
 }
 
-/** USD note compared against TWD per brand: green USD 100 (the note people
- * bring; USD 50 is not substituted when it is missing), orange USD 50/100. */
+/** Quotes compared per brand. Green prices USD 100 and USD 50 notes at their
+ * own rates (never one for the other); orange quotes USD 50/100 together. */
 const ROUTE_COMPARE_DENOMS = Object.freeze({
-  green: Object.freeze({ usd: 'USD_100', twd: 'TWD' }),
-  orange: Object.freeze({ usd: 'USD_1965', twd: 'TWD_1965' }),
+  green: Object.freeze({ usd: 'USD_100', usdFifty: 'USD_50', twd: 'TWD' }),
+  orange: Object.freeze({ usd: 'USD_1965', usdFifty: 'USD_1965', twd: 'TWD_1965' }),
 });
 
 const INFO_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v5M12 8h.01"></path></svg>';
@@ -223,22 +223,30 @@ function compareForBranch(slug, brand) {
   const denoms = ROUTE_COMPARE_DENOMS[brand];
   if (!denoms) return null;
   const usdCell = exchangeRateCell(slug, denoms.usd, brand);
+  const fiftyCell = denoms.usdFifty === denoms.usd ? usdCell : exchangeRateCell(slug, denoms.usdFifty, brand);
   const twdCell = exchangeRateCell(slug, denoms.twd, brand);
   const comparison = compareUsdTwdRoutes({
     usdRateScaledE6: usdCell?.rateScaledE6,
+    usdFiftyRateScaledE6: fiftyCell?.rateScaledE6 ?? null,
     twdRateScaledE6: twdCell?.rateScaledE6,
     usdCostScaledE6: state.fxUsdCost?.rateScaledE6 ?? null,
     usdAmount: state.fxUsdAmount,
     feeTwd: state.fxFeeTwd,
   });
-  return comparison && usdCell && twdCell ? { comparison, denoms, usdCell, twdCell } : null;
+  return comparison && usdCell && twdCell ? { comparison, denoms, usdCell, fiftyCell, twdCell } : null;
+}
+
+/** Up to four decimals, trailing zeros trimmed to two. @param {number} scaledE6 */
+function formatAverageRate(scaledE6) {
+  return (Math.round(scaledE6 / 100) / 10_000).toFixed(4).replace(/(\.\d\d\d?)0+$/, '$1').replace(/(\.\d\d)0$/, '$1');
 }
 
 /**
  * Body of the "How is it calculated?" dialog for one branch: what the bank
- * charges for the USD, what each route gets at this branch, the result and the
- * break-even. Every number comes from the same comparison the panel shows, so
- * the steps add up to the panel's verdict.
+ * charges for the USD, what each route gets at this branch, the result, the
+ * break-even and where the user's own per-dollar cost sits against it. Every
+ * number comes from the same comparison the panel shows, so the steps add up
+ * to the panel's verdict.
  * @param {string} slug @param {'green'|'orange'} brand
  */
 export function renderRouteExplanation(slug, brand) {
@@ -247,30 +255,55 @@ export function renderRouteExplanation(slug, brand) {
   if (!found || !Number.isInteger(found.usdCell.displayDecimals) || !Number.isInteger(found.twdCell.displayDecimals)) {
     return `<p class="fx-explain-intro">${t('fx_explain_unavailable')}</p>`;
   }
-  const { comparison, denoms, usdCell, twdCell } = found;
+  const { comparison, denoms, usdCell, fiftyCell, twdCell } = found;
+  const amount = formatWhole(comparison.usdAmount);
+  if (comparison.missingFifty || comparison.usdThb === null || comparison.usdPerDollarScaledE6 === null) {
+    return `<p class="fx-explain-intro">${t('fx_compare_no_fifty', amount)}</p>`;
+  }
   const usdRate = formatRateCell(usdCell);
   const twdRate = formatRateCell(twdCell);
-  const amount = formatWhole(comparison.usdAmount);
+  const green = denoms.usdFifty !== denoms.usd;
+  const usesFifty = green && comparison.fiftyUsd > 0;
+  const fiftyRate = usesFifty && fiftyCell && Number.isInteger(fiftyCell.displayDecimals) ? formatRateCell(fiftyCell) : usdRate;
+  // The USD line names each note's own rate.
+  const usdLine = usesFifty && comparison.hundredsUsd > 0
+    ? t('fx_explain_usd_mixed', formatWhole(comparison.hundredsUsd), usdRate, formatWhole(comparison.fiftyUsd), fiftyRate, formatWhole(comparison.usdThb))
+    : t('fx_explain_usd', amount, usesFifty ? fiftyRate : usdRate, formatWhole(comparison.usdThb));
+  // Per-USD THB on the USD route: a quoted rate, or the average for mixed notes.
+  const perDollar = usesFifty && comparison.hundredsUsd > 0 ? formatAverageRate(comparison.usdPerDollarScaledE6)
+    : usesFifty ? fiftyRate : usdRate;
+  const breakeven = formatCents(comparison.breakevenScaledE6);
   /** @type {string[]} */
   const steps = [];
-  if (state.fxUsdCost && comparison.verdict && comparison.totalTwd !== null && comparison.twdThb !== null) {
+  if (state.fxUsdCost && comparison.verdict && comparison.totalTwd !== null && comparison.twdThb !== null
+      && comparison.costPerDollarScaledE6 !== null) {
     const rate = formatUsdCost(state.fxUsdCost);
     const total = formatWhole(comparison.totalTwd);
     steps.push(comparison.feeTwd
       ? t('fx_explain_buy_fee', amount, rate, formatWhole(comparison.feeTwd), total)
       : t('fx_explain_buy', amount, rate, total));
-    steps.push(t('fx_explain_usd', amount, usdRate, formatWhole(comparison.usdThb)));
+    steps.push(usdLine);
     steps.push(t('fx_explain_twd', total, twdRate, formatWhole(comparison.twdThb)));
     steps.push(comparison.verdict === 'even' ? t('fx_explain_result_even')
       : t(`fx_explain_result_${comparison.verdict}`, formatWhole(comparison.extraThb ?? 0)));
+    // Neutral break-even, then the user's own per-dollar cost (fee included)
+    // with the direction that matches the verdict; none when about the same.
+    steps.push(t('fx_explain_breakeven', perDollar, twdRate, breakeven));
+    const ownCost = formatCents(comparison.costPerDollarScaledE6);
+    steps.push(comparison.verdict === 'usd' ? t('fx_explain_your_cost_below', ownCost, breakeven)
+      : comparison.verdict === 'twd' ? t('fx_explain_your_cost_above', ownCost, breakeven)
+        : t('fx_explain_your_cost_even', ownCost, breakeven));
   } else {
     steps.push(t('fx_explain_buy_pending', amount));
-    steps.push(t('fx_explain_usd', amount, usdRate, formatWhole(comparison.usdThb)));
+    steps.push(usdLine);
     steps.push(t('fx_explain_twd_pending', twdRate));
     steps.push(t('fx_explain_result_pending'));
+    steps.push(t('fx_explain_breakeven_pending', perDollar, twdRate, breakeven));
   }
-  steps.push(t('fx_explain_breakeven', usdRate, twdRate, formatCents(comparison.breakevenScaledE6)));
-  const intro = t('fx_explain_intro', t(`fx_denom_${denoms.usd.toLowerCase()}`), t(`fx_denom_${denoms.twd.toLowerCase()}`));
+  const usdNotes = !green ? t(`fx_denom_${denoms.usd.toLowerCase()}`)
+    : usesFifty && comparison.hundredsUsd > 0 ? `${t('fx_denom_usd_100')}、${t('fx_denom_usd_50')}`
+      : usesFifty ? t('fx_denom_usd_50') : t('fx_denom_usd_100');
+  const intro = t('fx_explain_intro', usdNotes, t(`fx_denom_${denoms.twd.toLowerCase()}`));
   return `<p class="fx-explain-intro">${intro}</p>
     <ol class="fx-explain-steps">${steps.map(step => `<li>${step}</li>`).join('')}</ol>
     ${state.fxUsdAmount === null ? `<p class="fx-explain-note">${t('fx_explain_amount_default')}</p>` : ''}
@@ -294,16 +327,20 @@ export function renderRouteCompare(slug, brand, { compact = false } = {}) {
   const { comparison } = found;
   const amount = formatWhole(comparison.usdAmount);
   const { verdict: route } = comparison;
-  const verdict = route === 'usd' || route === 'twd'
-    ? t(`fx_compare_${route}`, amount, formatWhole(comparison.extraThb ?? 0))
-    : route === 'even' ? t('fx_compare_even') : t('fx_compare_breakeven', formatCents(comparison.breakevenScaledE6));
+  // The amount needs a USD 50 note this branch does not quote: say so rather
+  // than pricing it at the USD 100 rate.
+  const verdict = comparison.missingFifty ? t('fx_compare_no_fifty', amount)
+    : route === 'usd' || route === 'twd' ? t(`fx_compare_${route}`, amount, formatWhole(comparison.extraThb ?? 0))
+      : route === 'even' ? t('fx_compare_even') : t('fx_compare_breakeven', formatCents(comparison.breakevenScaledE6));
   const verdictLine = `<div class="fx-compare-verdict${route ? ` is-${route}` : ''}">${verdict}</div>`;
   if (compact) return `<div class="fx-compare is-compact">${verdictLine}</div>`;
 
   const hasRate = !!(state.fxUsdCost && route && comparison.totalTwd !== null);
   // What the bank charges; the rate, fee and break-even are in the ⓘ.
   const basis = hasRate ? t('fx_compare_bank_total', amount, formatWhole(/** @type {number} */ (comparison.totalTwd))) : '';
-  const button = hasRate
+  // With a saved rate the button edits it, including when this branch cannot
+  // price the chosen amount, so the user can change the amount from here.
+  const button = state.fxUsdCost
     ? `<button type="button" class="fx-compare-edit" ${USD_COST_TRIGGER_ATTRIBUTE} aria-label="${t('fx_compare_edit_aria')}" onclick="event.stopPropagation();openUsdCostDialog(this)">${t('fx_compare_edit')}</button>`
     : `<button type="button" class="fx-compare-set" ${USD_COST_TRIGGER_ATTRIBUTE} onclick="event.stopPropagation();openUsdCostDialog(this)">${t('fx_compare_set_cost')}</button>`;
   const infoButton = `<button type="button" class="fx-compare-info" ${ROUTE_EXPLAIN_TRIGGER_ATTRIBUTE} data-fx-slug="${escapeAttribute(slug)}" data-fx-brand="${brand}" aria-label="${t('fx_explain_btn')}" aria-haspopup="dialog" onclick="event.stopPropagation();openRouteExplanation(this)">${INFO_ICON}</button>`;

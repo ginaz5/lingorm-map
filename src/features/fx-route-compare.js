@@ -19,10 +19,15 @@ import {
   parseUsdCost,
 } from '../data/fx-route-compare.js';
 
-export const USD_COST_STORAGE_KEY = 'fx_usd_cost';
-export const USD_AMOUNT_STORAGE_KEY = 'fx_usd_amount';
-export const FEE_STORAGE_KEY = 'fx_fee_twd';
-const STORAGE_KEYS = [USD_COST_STORAGE_KEY, USD_AMOUNT_STORAGE_KEY, FEE_STORAGE_KEY];
+/** All three settings live in one JSON record, written in one call, so a
+ * storage failure can never leave a saved rate with a stale amount or fee. */
+export const SETTINGS_STORAGE_KEY = 'fx_usd_compare';
+/** Earlier unreleased builds stored the fields under separate keys. */
+export const LEGACY_USD_COST_KEY = 'fx_usd_cost';
+export const LEGACY_USD_AMOUNT_KEY = 'fx_usd_amount';
+export const LEGACY_FEE_KEY = 'fx_fee_twd';
+const LEGACY_KEYS = [LEGACY_USD_COST_KEY, LEGACY_USD_AMOUNT_KEY, LEGACY_FEE_KEY];
+const STORAGE_KEYS = [SETTINGS_STORAGE_KEY, ...LEGACY_KEYS];
 
 /** Panel buttons carry these attributes so focus can return after a re-render. */
 export const USD_COST_TRIGGER_ATTRIBUTE = 'data-fx-cost-trigger';
@@ -60,40 +65,85 @@ function readStorage(key) {
   }
 }
 
-/** @returns {UsdCost|null} */
-export function loadStoredUsdCost() {
-  const stored = readStorage(USD_COST_STORAGE_KEY);
-  if (stored === null) return null;
-  // Pre-release preview builds stored a JSON object with the base rate plus
-  // fee inputs; keep its rate.
-  if (stored.startsWith('{')) {
-    try {
-      return parseUsdCost(JSON.parse(stored)?.baseCostText);
-    } catch {
-      return null;
-    }
-  }
-  return parseUsdCost(stored);
+/** @type {UsdSettings} */
+const EMPTY_SETTINGS = Object.freeze({ cost: null, amount: null, fee: null });
+
+/**
+ * Read a field saved as a string or number; anything else counts as unset.
+ * @param {unknown} value @param {(text: string) => number|null} parse
+ */
+function storedNumber(value, parse) {
+  return typeof value === 'string' || typeof value === 'number' ? parse(String(value)) : null;
 }
 
-/** @returns {UsdSettings} */
-export function loadStoredSettings() {
-  const amount = readStorage(USD_AMOUNT_STORAGE_KEY);
-  const fee = readStorage(FEE_STORAGE_KEY);
+/**
+ * Settings from the earlier per-field keys. The rate key may also hold a JSON
+ * object from an even earlier build; only its base rate is kept.
+ * @returns {UsdSettings}
+ */
+function loadLegacySettings() {
+  const storedRate = readStorage(LEGACY_USD_COST_KEY);
+  let cost = null;
+  if (storedRate?.startsWith('{')) {
+    try {
+      cost = parseUsdCost(JSON.parse(storedRate)?.baseCostText);
+    } catch {
+      cost = null;
+    }
+  } else if (storedRate !== null) {
+    cost = parseUsdCost(storedRate);
+  }
+  if (!cost) return EMPTY_SETTINGS;
   return {
-    cost: loadStoredUsdCost(),
-    amount: amount === null ? null : parseUsdAmount(amount),
-    fee: fee === null ? null : parseFeeTwd(fee),
+    cost,
+    amount: storedNumber(readStorage(LEGACY_USD_AMOUNT_KEY), parseUsdAmount),
+    fee: storedNumber(readStorage(LEGACY_FEE_KEY), parseFeeTwd) || null,
   };
 }
 
-/** @param {string} key @param {string|null} value */
-function writeStorage(key, value) {
+/**
+ * The saved settings. A record without a valid rate is ignored as a whole,
+ * and an invalid amount or fee falls back to its default.
+ * @returns {UsdSettings}
+ */
+export function loadStoredSettings() {
+  const stored = readStorage(SETTINGS_STORAGE_KEY);
+  if (stored === null) return loadLegacySettings();
   try {
-    if (value === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, value);
+    const record = JSON.parse(stored);
+    const cost = record?.v === 1 ? parseUsdCost(record.rate) : null;
+    if (!cost) return EMPTY_SETTINGS;
+    return {
+      cost,
+      amount: storedNumber(record.usd, parseUsdAmount),
+      fee: storedNumber(record.fee, parseFeeTwd) || null,
+    };
+  } catch {
+    return EMPTY_SETTINGS;
+  }
+}
+
+/** @param {UsdSettings} settings */
+function persistSettings(settings) {
+  try {
+    if (settings.cost) {
+      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({
+        v: 1, rate: formatUsdCost(settings.cost), usd: settings.amount, fee: settings.fee,
+      }));
+    } else {
+      localStorage.removeItem(SETTINGS_STORAGE_KEY);
+    }
   } catch {
     // Private mode or full storage: the value still applies for this visit.
+    return;
+  }
+  // The single record now wins; tidying the old keys may fail harmlessly.
+  for (const key of LEGACY_KEYS) {
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      // Ignored: the new record takes precedence when both exist.
+    }
   }
 }
 
@@ -124,17 +174,16 @@ export function saveUsdComparison({ amountText, rateText, feeText }) {
   const fee = feeText.trim() ? parseFeeTwd(feeText) : null;
   if (feeText.trim() && fee === null) return { ok: false, field: 'fee' };
   // A zero fee is the same as no fee.
-  applySettings({ cost, amount, fee: fee === 0 ? null : fee });
-  writeStorage(USD_COST_STORAGE_KEY, formatUsdCost(cost));
-  writeStorage(USD_AMOUNT_STORAGE_KEY, amount === null ? null : String(amount));
-  writeStorage(FEE_STORAGE_KEY, fee ? String(fee) : null);
+  const settings = { cost, amount, fee: fee || null };
+  applySettings(settings);
+  persistSettings(settings);
   return { ok: true };
 }
 
 /** Remove every saved setting. */
 export function clearUsdComparison() {
-  applySettings({ cost: null, amount: null, fee: null });
-  for (const key of STORAGE_KEYS) writeStorage(key, null);
+  applySettings(EMPTY_SETTINGS);
+  persistSettings(EMPTY_SETTINGS);
 }
 
 /**
@@ -330,12 +379,24 @@ export function initUsdCostDialog(onChange, documentRoot = document) {
 // ═══════════════════════════════════════════════════
 // "HOW IS IT CALCULATED?" DIALOG
 // Opened from the ⓘ next to the panel heading. The panel re-renders on every
-// rate poll, so the explanation lives in its own static <dialog> and is
-// filled once when opened, from the branch named on the trigger.
+// rate poll, so the explanation lives in its own static <dialog>, filled from
+// the branch named on the trigger. While open it is re-rendered on every
+// exchange change (refreshRouteExplanation), so an expired, disabled or
+// updated quote, or new settings, never leave old numbers on screen.
 // ═══════════════════════════════════════════════════
 
 /** @type {((trigger: HTMLElement|null) => void)|null} */
 let openExplanationDialog = null;
+/** @type {(() => void)|null} */
+let refreshExplanationDialog = null;
+
+/**
+ * Re-render the open explanation from current quotes and settings. Call on
+ * every exchange change; it does nothing while the dialog is closed.
+ */
+export function refreshRouteExplanation() {
+  refreshExplanationDialog?.();
+}
 
 /**
  * Open the explanation for the branch on the trigger's data attributes.
@@ -361,6 +422,8 @@ export function initRouteExplanation(renderBody, documentRoot = document) {
   let returnFocus = null;
   let returnScopeId = '';
   let startedOnBackdrop = false;
+  /** @type {{slug: string, brand: 'green'|'orange'}|null} */
+  let shown = null;
 
   /** @param {HTMLElement|null} trigger */
   function open(trigger) {
@@ -370,9 +433,16 @@ export function initRouteExplanation(renderBody, documentRoot = document) {
     returnFocus = trigger;
     returnScopeId = /** @type {HTMLElement|null} */ (trigger?.closest?.('#place-detail-body, .loc-card[id]') ?? null)?.id ?? '';
     startedOnBackdrop = false;
+    shown = { slug, brand };
     body.innerHTML = renderBody(slug, brand);
     dialog.showModal();
     closeButton?.focus();
+  }
+
+  function refresh() {
+    if (!dialog.open || !shown) return;
+    const html = renderBody(shown.slug, shown.brand);
+    if (body.innerHTML !== html) body.innerHTML = html;
   }
 
   function close() {
@@ -401,8 +471,10 @@ export function initRouteExplanation(renderBody, documentRoot = document) {
         ?? documentRoot.getElementById('place-detail-title'));
     target?.focus({ preventScroll: true });
     returnFocus = null;
+    shown = null;
   });
 
   openExplanationDialog = open;
-  return { open };
+  refreshExplanationDialog = refresh;
+  return { open, refresh };
 }
