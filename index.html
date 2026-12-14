@@ -448,29 +448,16 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <div class="fx-cost-input-wrap">
       <span class="fx-cost-prefix" aria-hidden="true">NT$</span>
       <input class="fx-usd-cost" id="fx-usd-cost" type="text" inputmode="decimal" autocomplete="off"
-        enterkeyhint="done" data-i18n-ph="fx_usd_cost_ph" aria-describedby="fx-usd-cost-hint">
+        enterkeyhint="next" data-i18n-ph="fx_usd_cost_ph" aria-describedby="fx-usd-cost-hint">
     </div>
     <p class="fx-cost-hint" id="fx-usd-cost-hint" data-i18n="fx_usd_cost_hint" aria-live="polite"></p>
-    <label class="fx-cost-label fx-amount-label" for="fx-usd-amount" data-i18n="fx_usd_amount_label"></label>
+    <label class="fx-cost-label fx-budget-label" for="fx-budget-twd" data-i18n="fx_budget_label"></label>
     <div class="fx-cost-input-wrap">
-      <span class="fx-cost-prefix" aria-hidden="true">USD</span>
-      <input class="fx-usd-cost" id="fx-usd-amount" type="text" inputmode="decimal" autocomplete="off"
-        data-i18n-ph="fx_usd_amount_ph" aria-describedby="fx-usd-amount-hint">
+      <span class="fx-cost-prefix" aria-hidden="true">NT$</span>
+      <input class="fx-usd-cost" id="fx-budget-twd" type="text" inputmode="numeric" autocomplete="off"
+        enterkeyhint="done" data-i18n-ph="fx_budget_ph" aria-describedby="fx-budget-hint">
     </div>
-    <p class="fx-cost-hint" id="fx-usd-amount-hint" data-i18n="fx_usd_amount_hint" aria-live="polite"></p>
-    <details class="fx-fee-fields" id="fx-fee-fields">
-      <summary data-i18n="fx_fee_title"></summary>
-      <div class="fx-fee-field">
-        <label class="fx-cost-label" for="fx-fee-twd" data-i18n="fx_fee_twd_label"></label>
-        <div class="fx-cost-input-wrap">
-          <span class="fx-cost-prefix" aria-hidden="true">NT$</span>
-          <input class="fx-usd-cost" id="fx-fee-twd" type="text" inputmode="decimal" autocomplete="off"
-            data-i18n-ph="fx_fee_twd_ph" aria-describedby="fx-fee-hint">
-        </div>
-      </div>
-      <p class="fx-cost-hint" id="fx-fee-hint" data-i18n="fx_fee_hint" aria-live="polite"></p>
-    </details>
-    <output class="fx-cost-effective" id="fx-cost-effective" for="fx-usd-cost fx-usd-amount fx-fee-twd" hidden></output>
+    <p class="fx-cost-hint" id="fx-budget-hint" data-i18n="fx_budget_hint" aria-live="polite"></p>
     <a class="fx-cost-ref" id="fx-cost-ref" href="https://rate.bot.com.tw/xrt?Lang=zh-TW" target="_blank" rel="noopener noreferrer"
       data-i18n="fx_cost_reference"></a>
     <div class="fx-cost-actions">

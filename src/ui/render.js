@@ -13,7 +13,7 @@ import {
 import { DENOMS } from '../data/exchange-rates.js';
 import { getBranchQueryState, getExchangeRateCell1965 } from '../features/exchange-rates-1965-branch.js';
 import { DENOMS_1965 } from '../data/exchange-rates-1965.js';
-import { compareUsdTwdPurchase, compareUsdTwdRoutes, formatCents, formatUsdCost, parseUsdFeeAmount } from '../data/fx-route-compare.js';
+import { DEFAULT_BUDGET_TWD, compareUsdTwdRoutes, formatCents, formatUsdCost } from '../data/fx-route-compare.js';
 import { USD_COST_TRIGGER_ATTRIBUTE } from '../features/fx-route-compare.js';
 import {
   LOCATION_TYPES,
@@ -206,76 +206,48 @@ const ROUTE_COMPARE_DENOMS = Object.freeze({
   orange: Object.freeze({ usd: 'USD_1965', twd: 'TWD_1965' }),
 });
 
-/** Group an exact decimal string without converting money through Number.
- * @param {string} text */
-function groupMoney(text) {
-  const [whole, fraction] = text.split('.');
-  return whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (fraction === undefined ? '' : `.${fraction}`);
-}
-
 /**
- * "Bring USD or TWD?" for one branch. Without a saved USD cost it shows the
- * break-even cost; with one it names the better route and the THB gained.
+ * "Bring USD or TWD?" for one branch, in one format everywhere: without a
+ * saved rate it shows the break-even rate; with one it names the better
+ * route and the extra THB for the user's budget (default NT$10,000).
  * Renders nothing unless both the USD and TWD quotes are valid.
  *
- * `compact` (list cards) is a single short line; the place detail adds the
- * question, the basis of the verdict and the button that opens the cost dialog.
+ * `compact` (list cards) is the verdict line alone; the place detail adds the
+ * question with the compared banknotes, the user's rate and the edit button.
  * @param {string} slug @param {'green'|'orange'} brand
  * @param {{compact?: boolean}} [options]
  */
 export function renderRouteCompare(slug, brand, { compact = false } = {}) {
   const denoms = ROUTE_COMPARE_DENOMS[brand];
-  const usdRate = exchangeRateCell(slug, denoms.usd, brand)?.rateScaledE6;
-  const twdRate = exchangeRateCell(slug, denoms.twd, brand)?.rateScaledE6;
+  const budget = state.fxBudgetTwd ?? DEFAULT_BUDGET_TWD;
   const comparison = compareUsdTwdRoutes({
-    usdRateScaledE6: usdRate,
-    twdRateScaledE6: twdRate,
+    usdRateScaledE6: exchangeRateCell(slug, denoms.usd, brand)?.rateScaledE6,
+    twdRateScaledE6: exchangeRateCell(slug, denoms.twd, brand)?.rateScaledE6,
     usdCostScaledE6: state.fxUsdCost?.rateScaledE6 ?? null,
+    budgetTwd: budget,
   });
   if (!comparison) return '';
-  const purchase = state.fxUsdCost?.feeInput ? compareUsdTwdPurchase({
-    usdRateScaledE6: usdRate, twdRateScaledE6: twdRate, ...state.fxUsdCost.feeInput,
-  }) : null;
-  const route = purchase?.verdict ?? comparison.verdict;
   const breakeven = formatCents(comparison.breakevenScaledE6);
-  const amount = purchase ? groupMoney(purchase.extraThbText ?? '0')
-    : (comparison.extraThbPer10kTwd ?? 0).toLocaleString('en-US');
-  const key = route === 'usd' ? 'usd' : route === 'twd' ? 'twd'
-    : route === 'even' ? 'even' : 'breakeven';
-  const prefix = purchase ? 'fx_compare_purchase_' : compact ? 'fx_compare_short_' : 'fx_compare_';
-  const verdict = purchase && purchase.extraThbText === '0' && key !== 'even'
-    ? t(`${prefix}${key}_small`)
-    : key === 'even' ? t(`${prefix}even`)
-    : t(`${prefix}${key}`, key === 'breakeven' ? breakeven : amount);
-  const verdictClass = `fx-compare-verdict${route ? ` is-${route}` : ''}`;
-  if (compact) {
-    return `<div class="fx-compare is-compact"><div class="${verdictClass}">${verdict}</div></div>`;
-  }
-  const cost = state.fxUsdCost && route ? formatUsdCost(state.fxUsdCost) : null;
-  const hasFees = (parseUsdFeeAmount(state.fxUsdCost?.feeInput?.feeTwdText)?.rateScaledE6 ?? 0) > 0;
-  const costBasisKey = hasFees ? 'fx_compare_your_cost_with_fees' : 'fx_compare_your_cost';
-  const evenBasisKey = hasFees ? 'fx_compare_your_cost_even_with_fees' : 'fx_compare_your_cost_even';
-  // Inside the 0.1% band a cost just under the break-even is "about the same",
-  // so "USD wins below X" would contradict the verdict: show only the basis.
-  const basis = !cost ? ''
-    : route === 'even' ? t(evenBasisKey, cost)
-      : t(costBasisKey, cost, breakeven);
-  const purchaseRows = purchase ? `<dl class="fx-compare-purchase">
-      <div><dt>${t(hasFees ? 'fx_compare_purchase_total_fees' : 'fx_compare_purchase_total')}</dt><dd>NT$${groupMoney(purchase.totalTwdText)}</dd></div>
-      <div><dt>${t('fx_compare_purchase_usd_amount', groupMoney(purchase.usdAmountText))}</dt><dd>≈ ฿${groupMoney(purchase.usdThbText)}</dd></div>
-      <div><dt>${t('fx_compare_purchase_twd_amount')}</dt><dd>≈ ฿${groupMoney(purchase.twdThbText)}</dd></div>
-    </dl>` : '';
-  const denomNote = t('fx_compare_denoms', t(`fx_denom_${denoms.usd.toLowerCase()}`), t(`fx_denom_${denoms.twd.toLowerCase()}`));
-  const button = cost
+  const { verdict: route } = comparison;
+  const verdict = route === 'usd' || route === 'twd'
+    ? t(`fx_compare_${route}`, budget.toLocaleString('en-US'), (comparison.extraThb ?? 0).toLocaleString('en-US'))
+    : route === 'even' ? t('fx_compare_even') : t('fx_compare_breakeven', breakeven);
+  const verdictLine = `<div class="fx-compare-verdict${route ? ` is-${route}` : ''}">${verdict}</div>`;
+  if (compact) return `<div class="fx-compare is-compact">${verdictLine}</div>`;
+
+  const rate = state.fxUsdCost && route ? formatUsdCost(state.fxUsdCost) : null;
+  // Inside the 0.1% band a rate just under the break-even is "about the same",
+  // so "USD wins under X" would contradict the verdict: show only the rate.
+  const basis = !rate ? '' : route === 'even' ? t('fx_compare_your_rate_even', rate)
+    : t('fx_compare_your_rate', rate, breakeven);
+  const button = rate
     ? `<button type="button" class="fx-compare-edit" ${USD_COST_TRIGGER_ATTRIBUTE} aria-label="${t('fx_compare_edit_aria')}" onclick="event.stopPropagation();openUsdCostDialog(this)">${t('fx_compare_edit')}</button>`
     : `<button type="button" class="fx-compare-set" ${USD_COST_TRIGGER_ATTRIBUTE} onclick="event.stopPropagation();openUsdCostDialog(this)">${t('fx_compare_set_cost')}</button>`;
+  const denomTag = t('fx_compare_denoms', t(`fx_denom_${denoms.usd.toLowerCase()}`), t(`fx_denom_${denoms.twd.toLowerCase()}`));
   return `<div class="fx-compare">
-      <div class="fx-compare-label">${t('fx_compare_label')}</div>
-      <div class="${verdictClass}">${verdict}</div>
-      ${purchaseRows}
-      ${cost && !purchase ? `<div class="fx-compare-normalized">${t('fx_compare_normalized_note')}</div>` : ''}
+      <div class="fx-compare-label">${t('fx_compare_label')} <span class="fx-compare-denoms">${denomTag}</span></div>
+      ${verdictLine}
       <div class="fx-compare-detail">${basis ? `<span>${basis}</span> ` : ''}${button}</div>
-      <div class="fx-compare-denoms">${denomNote}</div>
     </div>`;
 }
 
