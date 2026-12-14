@@ -18,17 +18,20 @@ import {
 } from '../src/data/fx-route-compare.js';
 import {
   BUDGET_STORAGE_KEY,
+  ROUTE_EXPLAIN_TRIGGER_ATTRIBUTE,
   USD_COST_STORAGE_KEY,
   USD_COST_TRIGGER_ATTRIBUTE,
   bankOfTaiwanRatesUrl,
   clearUsdComparison,
+  initRouteExplanation,
   initUsdCostDialog,
   loadStoredBudget,
   loadStoredUsdCost,
+  openRouteExplanation,
   openUsdCostDialog,
   saveUsdComparison,
 } from '../src/features/fx-route-compare.js';
-import { buildPlaceDetailContent, renderExchangeRates, renderList, renderRouteCompare } from '../src/ui/render.js';
+import { buildPlaceDetailContent, renderExchangeRates, renderList, renderRouteCompare, renderRouteExplanation } from '../src/ui/render.js';
 
 const greenSlug = Object.keys(GREEN.branches)[0];
 const orangeSlug = Object.keys(ORANGE_BRANCHES)[0];
@@ -142,11 +145,17 @@ test('verdict and extra THB for the budget use exact integer math', () => {
   });
   assert.equal(DEFAULT_BUDGET_TWD, 10_000);
   // 33 / 31.5 = 1.047619 THB per TWD vs 1.02 → 276.19 THB per NT$10,000.
-  assert.deepEqual(compare(31_500_000), { breakevenScaledE6: 32_350_000, verdict: 'usd', extraThb: 276 });
+  assert.deepEqual(compare(31_500_000), {
+    breakevenScaledE6: 32_350_000, verdict: 'usd', budgetTwd: 10_000,
+    twdThb: 10_200, usdCents: 31_746, usdThb: 10_476, extraThb: 276,
+  });
   // 33 / 32 = 1.03125 vs 1.02 → exactly 112.5, rounded half-up.
   assert.equal(compare(32_000_000).extraThb, 113);
   // 33 / 33 = 1.00 vs 1.02 → TWD gets 200 THB more per NT$10,000.
-  assert.deepEqual(compare(33_000_000), { breakevenScaledE6: 32_350_000, verdict: 'twd', extraThb: 200 });
+  assert.deepEqual(compare(33_000_000), {
+    breakevenScaledE6: 32_350_000, verdict: 'twd', budgetTwd: 10_000,
+    twdThb: 10_200, usdCents: 30_303, usdThb: 10_000, extraThb: 200,
+  });
   // The gap scales with the budget: NT$30,000 → 828.57.
   assert.equal(compare(31_500_000, 30_000).extraThb, 829);
   assert.equal(compare(33_000_000, 30_000).extraThb, 600);
@@ -157,7 +166,7 @@ test('verdict and extra THB for the budget use exact integer math', () => {
 test('differences under 0.1% are reported as even, including an exact tie', () => {
   assert.deepEqual(
     compareUsdTwdRoutes({ usdRateScaledE6: 32_640_000, twdRateScaledE6: 1_020_000, usdCostScaledE6: 32_000_000 }),
-    { breakevenScaledE6: 32_000_000, verdict: 'even', extraThb: null },
+    { breakevenScaledE6: 32_000_000, verdict: 'even', budgetTwd: 10_000, twdThb: 10_200, usdCents: 31_250, usdThb: 10_200, extraThb: null },
   );
   // 33 / 32.35 is 0.009% above 1.02; 33 / 32.36 is 0.022% below.
   for (const cost of [32_350_000, 32_360_000]) {
@@ -483,7 +492,7 @@ test('a page without the dialog still restores the saved settings', t => {
 test('without a saved rate the panel shows the break-even rate and an entry button', t => {
   setup(t);
   const html = renderExchangeRates(state.data[0]);
-  assert.match(html, /<div class="fx-compare-label">帶美金還是台幣？ <span class="fx-compare-denoms">USD 100・TWD 100–2,000<\/span><\/div>/);
+  assert.match(html, /<div class="fx-compare-label">帶美金還是台幣？<button type="button" class="fx-compare-info"[^>]*>[\s\S]*?<\/button> <span class="fx-compare-denoms">USD 100・TWD 100–2,000<\/span><\/div>/);
   assert.match(html, /<div class="fx-compare-verdict">美金匯率低於 32\.35 就帶美金<\/div>/);
   assert.match(html, new RegExp(`<button type="button" class="fx-compare-set" ${USD_COST_TRIGGER_ATTRIBUTE} onclick="event\\.stopPropagation\\(\\);openUsdCostDialog\\(this\\)">輸入我的美金匯率</button>`));
   assert.doesNotMatch(html, /fx-compare-edit|你的匯率/);
@@ -498,7 +507,7 @@ test('with a saved rate the panel shows one verdict line for the budget and the 
   assert.match(html, new RegExp(`class="fx-compare-edit" ${USD_COST_TRIGGER_ATTRIBUTE} aria-label="修改美金匯率與換匯金額"[^>]*>修改</button>`));
   const compareBlock = html.match(/<div class="fx-compare">[\s\S]*?\n {4}<\/div>/)?.[0] ?? '';
   assert.deepEqual([...compareBlock.matchAll(/class="(fx-compare[^"]*)"/g)].map(match => match[1]),
-    ['fx-compare', 'fx-compare-label', 'fx-compare-denoms', 'fx-compare-verdict is-usd', 'fx-compare-detail', 'fx-compare-edit'],
+    ['fx-compare', 'fx-compare-label', 'fx-compare-info', 'fx-compare-denoms', 'fx-compare-verdict is-usd', 'fx-compare-detail', 'fx-compare-edit'],
     'heading, verdict and one detail line only');
 
   state.fxBudgetTwd = 30_000;
@@ -518,7 +527,7 @@ test('with a saved rate the panel shows one verdict line for the budget and the 
   state.fxUsdCost = rate(31_500_000);
   state.fxBudgetTwd = null;
   html = renderExchangeRates(state.data[0]);
-  assert.match(html, /Bring USD or TWD\? <span class="fx-compare-denoms">USD 100 · TWD 100–2,000<\/span>/);
+  assert.match(html, /Bring USD or TWD\?<button[^>]*aria-label="How this is calculated"[\s\S]*?<\/button> <span class="fx-compare-denoms">USD 100 · TWD 100–2,000<\/span>/);
   assert.match(html, /Bring USD · ฿276 more on NT\$10,000/);
   assert.match(html, /Your rate 31\.50 · USD wins under 32\.35/);
   assert.match(html, /aria-label="Edit USD rate and amount"[^>]*>Edit</);
@@ -583,6 +592,151 @@ test('orange branches compare USD 50/100 against TWD 100–1,000 from the branch
   assert.doesNotMatch(renderExchangeRates(state.data[1]), /fx-compare/);
 });
 
+// ─── "How is it calculated?" ─────────────────────────
+
+/** Plain text of the explanation, one line per paragraph or step. */
+function explanationText(html) {
+  return html.replace(/<\/(?:p|li)>/g, '\n').replace(/<[^>]+>/g, '').split('\n').map(line => line.trim()).filter(Boolean);
+}
+
+test('the ⓘ sits on the detail heading only and names its branch', t => {
+  setup(t);
+  const html = renderExchangeRates(state.data[0]);
+  assert.match(html, new RegExp(`<button type="button" class="fx-compare-info" ${ROUTE_EXPLAIN_TRIGGER_ATTRIBUTE} data-fx-slug="${greenSlug}" data-fx-brand="green" aria-label="查看算法" aria-haspopup="dialog" onclick="event\\.stopPropagation\\(\\);openRouteExplanation\\(this\\)"><svg`));
+  assert.doesNotMatch(renderExchangeRates(state.data[0], { compact: true }), /fx-compare-info/);
+});
+
+test('the explanation works the panel verdict through with the branch rates and the user numbers', t => {
+  setup(t);
+  state.exchangeRatesBySlug = { [greenSlug]: { rates: {
+    USD_100: cell('USD_100', 32_900_000), USD_50: cell('USD_50', 32_850_000),
+    TWD: { denom: 'TWD', rateScaledE6: 1_018_500, displayDecimals: 4, unavailableReason: null },
+  } } };
+  state.fxUsdCost = rate(32_100_000, 1);
+  state.fxBudgetTwd = 30_000;
+  assert.deepEqual(explanationText(renderRouteExplanation(greenSlug, 'green')), [
+    '用這家分店 USD 100 與 TWD 100–2,000 現鈔的買入價計算：',
+    '帶台幣：NT$30,000 × 1.0185 ≈ ฿30,555',
+    '帶美金：NT$30,000 ÷ 32.1 ≈ USD 934.58，再 × 32.90 ≈ ฿30,748',
+    '相差 ฿193，帶美金較划算。',
+    '損益兩平：32.90 ÷ 1.0185 ≈ 32.30。你的美金匯率低於這個數字，帶美金就較划算。',
+    T.zh.fx_explain_note,
+  ]);
+  // The steps add up to the panel verdict exactly.
+  assert.match(renderExchangeRates(state.data[0]), /換 NT\$30,000 多 ฿193/);
+
+  // 30,000 × 32.90 / 33.5 = 29,462.69 → ฿29,463 against ฿30,555 in TWD.
+  state.fxUsdCost = rate(33_500_000, 1);
+  assert.deepEqual(explanationText(renderRouteExplanation(greenSlug, 'green')).slice(2, 4), [
+    '帶美金：NT$30,000 ÷ 33.5 ≈ USD 895.52，再 × 32.90 ≈ ฿29,463',
+    '相差 ฿1,092，帶台幣較划算。',
+  ]);
+  state.fxUsdCost = rate(32_300_000);
+  assert.equal(explanationText(renderRouteExplanation(greenSlug, 'green'))[3], '相差不到 0.1%，視為差不多。');
+});
+
+test('without a rate the explanation shows the formula, the default amount and the break-even', t => {
+  setup(t);
+  const lines = explanationText(renderRouteExplanation(greenSlug, 'green'));
+  assert.deepEqual(lines, [
+    '用這家分店 USD 100 與 TWD 100–2,000 現鈔的買入價計算：',
+    '帶台幣：NT$10,000 × 1.02 ≈ ฿10,200',
+    '帶美金：NT$10,000 ÷ 你的美金匯率，再 × 33.00',
+    T.zh.fx_explain_result_pending,
+    '損益兩平：33.00 ÷ 1.02 ≈ 32.35。你的美金匯率低於這個數字，帶美金就較划算。',
+    T.zh.fx_explain_budget_default,
+    T.zh.fx_explain_note,
+  ]);
+
+  setLang('en');
+  assert.deepEqual(explanationText(renderRouteExplanation(greenSlug, 'green')).slice(1, 3), [
+    'Bring TWD: NT$10,000 × 1.02 ≈ ฿10,200',
+    'Bring USD: NT$10,000 ÷ your USD rate, then × 33.00',
+  ]);
+});
+
+test('the explanation covers orange branches and says so when quotes are gone', t => {
+  setup(t);
+  const rates = {
+    USD_1965: { denom: 'USD_1965', rateScaledE6: 33_040_000, displayDecimals: 2, unavailableReason: null },
+    TWD_1965: { denom: 'TWD_1965', rateScaledE6: 1_020_000, displayDecimals: 2, unavailableReason: null },
+  };
+  state.exchange1965Branches = { [orangeSlug]: {
+    quote: { completedAt: '2026-12-01T03:00:00.000Z', branch: { slug: orangeSlug, rates } },
+    expiresAtMs: Date.now() + 60_000, loading: false, reason: null, retryAtMs: null,
+  } };
+  const lines = explanationText(renderRouteExplanation(orangeSlug, 'orange'));
+  assert.equal(lines[0], '用這家分店 USD 50/100 與 TWD 100–1,000 現鈔的買入價計算：');
+  assert.match(lines[4], /33\.04 ÷ 1\.02 ≈ 32\.39/);
+
+  state.exchangeRatesBySlug = {};
+  assert.deepEqual(explanationText(renderRouteExplanation(greenSlug, 'green')), [T.zh.fx_explain_unavailable]);
+  assert.equal(renderRouteExplanation(greenSlug, 'purple'), '');
+});
+
+/** A DOM double for the explanation dialog and an ⓘ trigger. */
+function explanationDom() {
+  const focus = { current: null };
+  const listeners = {};
+  const dialog = {
+    open: false,
+    addEventListener: (type, listener) => { listeners[type] = listener; },
+    showModal() { this.open = true; },
+    close() { if (!this.open) return; this.open = false; listeners.close?.(); },
+    getBoundingClientRect: () => ({ left: 0, right: 100, top: 0, bottom: 100 }),
+  };
+  const body = { innerHTML: '' };
+  const closeListeners = {};
+  const closeButton = { addEventListener: (type, listener) => { closeListeners[type] = listener; }, focus() { focus.current = this; }, click() { closeListeners.click?.(); } };
+  const replacement = { focus() { focus.current = this; } };
+  const title = { focus() { focus.current = this; } };
+  const scope = { id: 'place-detail-body', button: replacement, querySelector: selector => (selector === `[${ROUTE_EXPLAIN_TRIGGER_ATTRIBUTE}]` ? scope.button : null) };
+  const trigger = { isConnected: true, dataset: { fxSlug: greenSlug, fxBrand: 'green' }, focus() { focus.current = this; }, closest: () => scope };
+  const elements = {
+    'fx-explain-dialog': dialog, 'fx-explain-body': body, 'fx-explain-close': closeButton,
+    'place-detail-body': scope, 'place-detail-title': title,
+  };
+  return { elements, dialog, listeners, body, closeButton, trigger, replacement, title, scope, focus };
+}
+
+test('the ⓘ opens the explanation for its branch and returns focus on close', t => {
+  const dom = explanationDom();
+  setup(t, { elements: dom.elements });
+  const calls = [];
+  assert.ok(initRouteExplanation((slug, brand) => { calls.push([slug, brand]); return '<p>body</p>'; }, globalThis.document));
+
+  openRouteExplanation(dom.trigger);
+  assert.equal(dom.dialog.open, true);
+  assert.deepEqual(calls, [[greenSlug, 'green']]);
+  assert.equal(dom.body.innerHTML, '<p>body</p>');
+  assert.equal(dom.focus.current, dom.closeButton);
+
+  dom.closeButton.click();
+  assert.equal(dom.dialog.open, false);
+  assert.equal(dom.focus.current, dom.trigger);
+
+  // Backdrop click closes; a rate poll that replaced the ⓘ hands focus to its replacement.
+  openRouteExplanation(dom.trigger);
+  dom.trigger.isConnected = false;
+  const outside = { target: dom.dialog, clientX: 150, clientY: 150 };
+  dom.listeners.pointerdown(outside);
+  dom.listeners.click(outside);
+  assert.equal(dom.dialog.open, false);
+  assert.equal(dom.focus.current, dom.replacement);
+
+  // With no ⓘ left (quotes expired), focus goes to the place title.
+  dom.scope.button = null;
+  openRouteExplanation(dom.trigger);
+  dom.dialog.close(); // native Escape
+  assert.equal(dom.focus.current, dom.title);
+
+  // A trigger without a known branch does nothing.
+  openRouteExplanation({ dataset: { fxSlug: greenSlug, fxBrand: 'purple' } });
+  openRouteExplanation(null);
+  assert.equal(dom.dialog.open, false);
+  assert.equal(calls.length, 3);
+});
+
 // ─── Markup and strings ──────────────────────────────
 
 test('the dialog has exactly two fields: the rate and an optional budget', async () => {
@@ -605,12 +759,17 @@ test('the dialog has exactly two fields: the rate and an optional budget', async
     assert.equal(typeof T.zh[key[1]], 'string', `zh ${key[1]}`);
     assert.equal(typeof T.en[key[1]], 'string', `en ${key[1]}`);
   }
+  const explainDialog = html.match(/<dialog class="fx-cost-dialog fx-explain-dialog"[\s\S]*?<\/dialog>/)?.[0] ?? '';
+  assert.match(explainDialog, /id="fx-explain-dialog" aria-labelledby="fx-explain-title"/);
+  assert.match(explainDialog, /<h2 id="fx-explain-title" data-i18n="fx_explain_title"><\/h2>/);
+  assert.match(explainDialog, /id="fx-explain-close" type="button" data-i18n-aria="fx_explain_close"/);
+  assert.match(explainDialog, /<div class="fx-explain-body" id="fx-explain-body"><\/div>/);
 });
 
 test('every comparison string is translated in both languages', () => {
-  const keys = Object.keys(T.zh).filter(key => /^fx_(compare|usd_cost|cost|budget)_/.test(key));
-  assert.equal(keys.length, 25);
-  assert.deepEqual(Object.keys(T.en).filter(key => /^fx_(compare|usd_cost|cost|budget)_/.test(key)).sort(), [...keys].sort());
+  const keys = Object.keys(T.zh).filter(key => /^fx_(compare|usd_cost|cost|budget|explain)_/.test(key));
+  assert.equal(keys.length, 25 + 15, '25 for the comparison and dialog, 15 for the explanation');
+  assert.deepEqual(Object.keys(T.en).filter(key => /^fx_(compare|usd_cost|cost|budget|explain)_/.test(key)).sort(), [...keys].sort());
   for (const key of keys) {
     assert.equal(typeof T.en[key], typeof T.zh[key], `en ${key}`);
     assert.notEqual(String(T.en[key]), String(T.zh[key]), `${key} should be translated`);

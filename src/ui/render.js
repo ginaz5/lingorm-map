@@ -14,7 +14,7 @@ import { DENOMS } from '../data/exchange-rates.js';
 import { getBranchQueryState, getExchangeRateCell1965 } from '../features/exchange-rates-1965-branch.js';
 import { DENOMS_1965 } from '../data/exchange-rates-1965.js';
 import { DEFAULT_BUDGET_TWD, compareUsdTwdRoutes, formatCents, formatUsdCost } from '../data/fx-route-compare.js';
-import { USD_COST_TRIGGER_ATTRIBUTE } from '../features/fx-route-compare.js';
+import { ROUTE_EXPLAIN_TRIGGER_ATTRIBUTE, USD_COST_TRIGGER_ATTRIBUTE } from '../features/fx-route-compare.js';
 import {
   LOCATION_TYPES,
   locationTypeLabel,
@@ -206,6 +206,60 @@ const ROUTE_COMPARE_DENOMS = Object.freeze({
   orange: Object.freeze({ usd: 'USD_1965', twd: 'TWD_1965' }),
 });
 
+const INFO_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v5M12 8h.01"></path></svg>';
+
+/** A rate as the rate rows show it. @param {{rateScaledE6:number, displayDecimals:number}} cell */
+function formatRateCell(cell) {
+  return (cell.rateScaledE6 / 1_000_000).toFixed(cell.displayDecimals);
+}
+
+/** @param {number} value */
+function formatWhole(value) {
+  return value.toLocaleString('en-US');
+}
+
+/**
+ * Body of the "How is it calculated?" dialog for one branch: the two routes
+ * worked through with this branch's rates and the user's rate and budget, the
+ * result and the break-even. Every number comes from the same comparison the
+ * panel shows, so the steps add up to the panel's verdict.
+ * @param {string} slug @param {'green'|'orange'} brand
+ */
+export function renderRouteExplanation(slug, brand) {
+  const denoms = ROUTE_COMPARE_DENOMS[brand];
+  if (!denoms) return '';
+  const usdCell = exchangeRateCell(slug, denoms.usd, brand);
+  const twdCell = exchangeRateCell(slug, denoms.twd, brand);
+  const comparison = compareUsdTwdRoutes({
+    usdRateScaledE6: usdCell?.rateScaledE6,
+    twdRateScaledE6: twdCell?.rateScaledE6,
+    usdCostScaledE6: state.fxUsdCost?.rateScaledE6 ?? null,
+    budgetTwd: state.fxBudgetTwd,
+  });
+  if (!comparison || !usdCell || !twdCell || !Number.isInteger(usdCell.displayDecimals) || !Number.isInteger(twdCell.displayDecimals)) {
+    return `<p class="fx-explain-intro">${t('fx_explain_unavailable')}</p>`;
+  }
+  const usdRate = formatRateCell(usdCell);
+  const twdRate = formatRateCell(twdCell);
+  const budget = formatWhole(comparison.budgetTwd);
+  const steps = [t('fx_explain_twd', budget, twdRate, formatWhole(comparison.twdThb))];
+  if (state.fxUsdCost && comparison.verdict && comparison.usdCents !== null && comparison.usdThb !== null) {
+    const usdAmount = (comparison.usdCents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    steps.push(t('fx_explain_usd', budget, formatUsdCost(state.fxUsdCost), usdAmount, usdRate, formatWhole(comparison.usdThb)));
+    steps.push(comparison.verdict === 'even' ? t('fx_explain_result_even')
+      : t(`fx_explain_result_${comparison.verdict}`, formatWhole(comparison.extraThb ?? 0)));
+  } else {
+    steps.push(t('fx_explain_usd_pending', budget, usdRate));
+    steps.push(t('fx_explain_result_pending'));
+  }
+  steps.push(t('fx_explain_breakeven', usdRate, twdRate, formatCents(comparison.breakevenScaledE6)));
+  const intro = t('fx_explain_intro', t(`fx_denom_${denoms.usd.toLowerCase()}`), t(`fx_denom_${denoms.twd.toLowerCase()}`));
+  return `<p class="fx-explain-intro">${intro}</p>
+    <ol class="fx-explain-steps">${steps.map(step => `<li>${step}</li>`).join('')}</ol>
+    ${state.fxBudgetTwd === null ? `<p class="fx-explain-note">${t('fx_explain_budget_default')}</p>` : ''}
+    <p class="fx-explain-note">${t('fx_explain_note')}</p>`;
+}
+
 /**
  * "Bring USD or TWD?" for one branch, in one format everywhere: without a
  * saved rate it shows the break-even rate; with one it names the better
@@ -244,8 +298,9 @@ export function renderRouteCompare(slug, brand, { compact = false } = {}) {
     ? `<button type="button" class="fx-compare-edit" ${USD_COST_TRIGGER_ATTRIBUTE} aria-label="${t('fx_compare_edit_aria')}" onclick="event.stopPropagation();openUsdCostDialog(this)">${t('fx_compare_edit')}</button>`
     : `<button type="button" class="fx-compare-set" ${USD_COST_TRIGGER_ATTRIBUTE} onclick="event.stopPropagation();openUsdCostDialog(this)">${t('fx_compare_set_cost')}</button>`;
   const denomTag = t('fx_compare_denoms', t(`fx_denom_${denoms.usd.toLowerCase()}`), t(`fx_denom_${denoms.twd.toLowerCase()}`));
+  const infoButton = `<button type="button" class="fx-compare-info" ${ROUTE_EXPLAIN_TRIGGER_ATTRIBUTE} data-fx-slug="${escapeAttribute(slug)}" data-fx-brand="${brand}" aria-label="${t('fx_explain_btn')}" aria-haspopup="dialog" onclick="event.stopPropagation();openRouteExplanation(this)">${INFO_ICON}</button>`;
   return `<div class="fx-compare">
-      <div class="fx-compare-label">${t('fx_compare_label')} <span class="fx-compare-denoms">${denomTag}</span></div>
+      <div class="fx-compare-label">${t('fx_compare_label')}${infoButton} <span class="fx-compare-denoms">${denomTag}</span></div>
       ${verdictLine}
       <div class="fx-compare-detail">${basis ? `<span>${basis}</span> ` : ''}${button}</div>
     </div>`;

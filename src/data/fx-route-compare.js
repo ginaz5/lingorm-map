@@ -22,7 +22,11 @@ import { RATE_SCALE, parseRateText } from './exchange-rates.js';
  * @typedef {Object} RouteComparison
  * @property {number} breakevenScaledE6 largest 0.01-step USD rate at which USD still wins or ties
  * @property {RouteVerdict|null} verdict null when no user rate is given
- * @property {number|null} extraThb whole THB the winning route yields for the budget; null when even or no rate
+ * @property {number} budgetTwd the budget the amounts below are for
+ * @property {number} twdThb whole THB from bringing the budget in TWD
+ * @property {number|null} usdCents USD bought with the budget, in cents; null without a rate
+ * @property {number|null} usdThb whole THB from bringing that USD; null without a rate
+ * @property {number|null} extraThb |usdThb − twdThb|, so the shown steps add up; null when even or no rate
  */
 
 /** Plausible TWD-per-USD range; anything outside is treated as a typo. */
@@ -119,27 +123,50 @@ export function compareUsdTwdRoutes({ usdRateScaledE6, twdRateScaledE6, usdCostS
   const usd = BigInt(usdRateScaledE6);
   const twd = BigInt(twdRateScaledE6);
 
+  const budgetTwdUsed = Number.isSafeInteger(budgetTwd) && /** @type {number} */ (budgetTwd) > 0
+    ? /** @type {number} */ (budgetTwd) : DEFAULT_BUDGET_TWD;
+  const budget = BigInt(budgetTwdUsed);
+
   // Floor to a whole cent: "USD wins below X" must stay true for every rate
   // a user can type at the displayed precision.
   const breakeven = (usd * SCALE / twd) / CENT_STEP * CENT_STEP;
   /** @type {RouteComparison} */
-  const result = { breakevenScaledE6: Number(breakeven), verdict: null, extraThb: null };
+  const result = {
+    breakevenScaledE6: Number(breakeven),
+    verdict: null,
+    budgetTwd: budgetTwdUsed,
+    twdThb: Number(roundDiv(budget * twd, SCALE)),
+    usdCents: null,
+    usdThb: null,
+    extraThb: null,
+  };
   if (!isPositiveScaled(usdCostScaledE6)) return result;
 
   const cost = BigInt(usdCostScaledE6);
   // THB per TWD on both routes, multiplied by cost × SCALE to stay integral.
+  // The verdict uses these exact values, never the rounded totals.
   const viaUsd = usd * SCALE;
   const viaTwd = twd * cost;
   const difference = viaUsd - viaTwd;
   const absDifference = difference < 0n ? -difference : difference;
   /** @type {RouteVerdict} */
   const verdict = absDifference * 10_000n < EVEN_THRESHOLD_BPS * viaTwd ? 'even' : difference > 0n ? 'usd' : 'twd';
-  if (verdict === 'even') return { ...result, verdict };
 
-  // THB gap = absDifference × budget / (cost × SCALE), rounded half-up.
-  const budget = BigInt(Number.isSafeInteger(budgetTwd) && /** @type {number} */ (budgetTwd) > 0
-    ? /** @type {number} */ (budgetTwd) : DEFAULT_BUDGET_TWD);
-  const denominator = cost * SCALE;
-  const extra = (absDifference * budget * 2n + denominator) / (2n * denominator);
-  return { ...result, verdict, extraThb: Number(extra) };
+  const usdThb = Number(roundDiv(budget * usd, cost));
+  // The gap is the difference of the two rounded totals, so an explanation
+  // that shows both totals adds up exactly. Rounding is monotonic, so an
+  // exact gap of at least ฿1 still shows at least ฿1.
+  return {
+    ...result,
+    verdict,
+    usdCents: Number(roundDiv(budget * SCALE * 100n, cost)),
+    usdThb,
+    extraThb: verdict === 'even' ? null : Math.abs(usdThb - result.twdThb),
+  };
+}
+
+/** Nonnegative integer division rounded half-up.
+ * @param {bigint} numerator @param {bigint} denominator */
+function roundDiv(numerator, denominator) {
+  return (2n * numerator + denominator) / (2n * denominator);
 }

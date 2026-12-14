@@ -15,8 +15,9 @@ import { formatUsdCost, parseBudgetTwd, parseUsdCost } from '../data/fx-route-co
 export const USD_COST_STORAGE_KEY = 'fx_usd_cost';
 export const BUDGET_STORAGE_KEY = 'fx_budget_twd';
 
-/** Panel buttons carry this attribute so focus can return after a re-render. */
+/** Panel buttons carry these attributes so focus can return after a re-render. */
 export const USD_COST_TRIGGER_ATTRIBUTE = 'data-fx-cost-trigger';
+export const ROUTE_EXPLAIN_TRIGGER_ATTRIBUTE = 'data-fx-explain-trigger';
 
 /** @typedef {import('../data/fx-route-compare.js').UsdCost} UsdCost */
 /** @typedef {{ok:true}|{ok:false, field:'rate'|'budget'}} SaveResult */
@@ -255,5 +256,85 @@ export function initUsdCostDialog(onChange, documentRoot = document) {
   });
 
   openDialog = open;
+  return { open };
+}
+
+// ═══════════════════════════════════════════════════
+// "HOW IS IT CALCULATED?" DIALOG
+// Opened from the ⓘ next to the panel heading. The panel re-renders on every
+// rate poll, so the explanation lives in its own static <dialog> and is
+// filled once when opened, from the branch named on the trigger.
+// ═══════════════════════════════════════════════════
+
+/** @type {((trigger: HTMLElement|null) => void)|null} */
+let openExplanationDialog = null;
+
+/**
+ * Open the explanation for the branch on the trigger's data attributes.
+ * Used by inline panel buttons via `window`.
+ * @param {HTMLElement|null} trigger
+ */
+export function openRouteExplanation(trigger) {
+  openExplanationDialog?.(trigger);
+}
+
+/**
+ * @param {(slug: string, brand: 'green'|'orange') => string} renderBody builds the dialog body markup
+ * @param {Document} [documentRoot]
+ */
+export function initRouteExplanation(renderBody, documentRoot = document) {
+  const dialogElement = /** @type {HTMLDialogElement|null} */ (documentRoot.getElementById('fx-explain-dialog'));
+  const bodyElement = documentRoot.getElementById('fx-explain-body');
+  if (!dialogElement || !bodyElement) return null;
+  const dialog = dialogElement;
+  const body = bodyElement;
+  const closeButton = documentRoot.getElementById('fx-explain-close');
+  /** @type {HTMLElement|null} */
+  let returnFocus = null;
+  let returnScopeId = '';
+  let startedOnBackdrop = false;
+
+  /** @param {HTMLElement|null} trigger */
+  function open(trigger) {
+    const slug = trigger?.dataset?.fxSlug;
+    const brand = trigger?.dataset?.fxBrand;
+    if (dialog.open || !slug || (brand !== 'green' && brand !== 'orange')) return;
+    returnFocus = trigger;
+    returnScopeId = /** @type {HTMLElement|null} */ (trigger?.closest?.('#place-detail-body, .loc-card[id]') ?? null)?.id ?? '';
+    startedOnBackdrop = false;
+    body.innerHTML = renderBody(slug, brand);
+    dialog.showModal();
+    closeButton?.focus();
+  }
+
+  function close() {
+    if (dialog.open) dialog.close();
+  }
+
+  closeButton?.addEventListener('click', close);
+  /** @param {MouseEvent} event */
+  function isBackdrop(event) {
+    if (event.target !== dialog) return false;
+    const rect = dialog.getBoundingClientRect();
+    return event.clientX < rect.left || event.clientX > rect.right
+      || event.clientY < rect.top || event.clientY > rect.bottom;
+  }
+  dialog.addEventListener('pointerdown', event => { startedOnBackdrop = isBackdrop(event); });
+  dialog.addEventListener('click', event => {
+    if (startedOnBackdrop && isBackdrop(event)) close();
+    startedOnBackdrop = false;
+  });
+  dialog.addEventListener('close', () => {
+    // A rate poll may have re-rendered the panel meanwhile: fall back to the
+    // replacement ⓘ in the same region, then the place title.
+    const target = returnFocus?.isConnected ? returnFocus
+      : /** @type {HTMLElement|null} */ (documentRoot.getElementById(returnScopeId)
+        ?.querySelector?.(`[${ROUTE_EXPLAIN_TRIGGER_ATTRIBUTE}]`)
+        ?? documentRoot.getElementById('place-detail-title'));
+    target?.focus({ preventScroll: true });
+    returnFocus = null;
+  });
+
+  openExplanationDialog = open;
   return { open };
 }
