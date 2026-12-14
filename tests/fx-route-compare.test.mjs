@@ -173,6 +173,82 @@ test('committing persists valid values, clears on blank, and ignores invalid tex
   assert.equal(state.fxUsdCost?.rateScaledE6, 32_000_000);
 });
 
+test('fee inputs persist separately from the effective cost and reload without adding the fee twice', t => {
+  const { storage } = setup(t);
+  assert.equal(commitUsdCost('３２．１０', { usdAmountText: '1000', feeTwdText: '100' }), 'valid');
+  const expected = {
+    rateScaledE6: 32_200_000, displayDecimals: 2,
+    feeInput: { baseCostText: '32.10', usdAmountText: '1000', feeTwdText: '100' },
+  };
+  assert.deepEqual(state.fxUsdCost, expected);
+  assert.deepEqual(JSON.parse(storage.getItem(USD_COST_STORAGE_KEY)), {
+    version: 1, ...expected.feeInput,
+  });
+  assert.deepEqual(loadStoredUsdCost(), expected);
+
+  // A small exchange can legitimately cost more than NT$50 per USD after fees.
+  assert.equal(commitUsdCost('50', { usdAmountText: '10', feeTwdText: '100' }), 'valid');
+  assert.equal(state.fxUsdCost.rateScaledE6, 60_000_000);
+  assert.equal(loadStoredUsdCost().rateScaledE6, 60_000_000);
+});
+
+test('invalid stored fee inputs are rejected instead of trusting a saved effective cost', t => {
+  const { storage } = setup(t);
+  const valid = { version: 1, baseCostText: '32.1', usdAmountText: '1000', feeTwdText: '100' };
+  for (const value of [
+    '{', 'null', '[]',
+    JSON.stringify({ ...valid, version: 2 }),
+    JSON.stringify({ ...valid, usdAmountText: '0' }),
+    JSON.stringify({ ...valid, feeTwdText: '-100' }),
+    JSON.stringify({ ...valid, baseCostText: '99' }),
+    JSON.stringify({ ...valid, feeTwdText: 100 }),
+    JSON.stringify({ version: 1, rateScaledE6: 32_200_000, displayDecimals: 2 }),
+  ]) {
+    storage.setItem(USD_COST_STORAGE_KEY, value);
+    assert.equal(loadStoredUsdCost(), null, value);
+  }
+});
+
+test('blank or zero additional fees keep legacy cost storage and need no USD amount', t => {
+  const { storage } = setup(t);
+  for (const feeTwdText of ['', '0', '０．００']) {
+    assert.equal(commitUsdCost('32.10', { feeTwdText }), 'valid');
+    assert.deepEqual(state.fxUsdCost, { rateScaledE6: 32_100_000, displayDecimals: 2 });
+    assert.equal(storage.getItem(USD_COST_STORAGE_KEY), '32.10');
+  }
+  const before = state.fxUsdCost;
+  assert.equal(commitUsdCost('32.1', { usdAmountText: '', feeTwdText: '100' }), 'invalid');
+  assert.equal(state.fxUsdCost, before);
+  assert.equal(storage.getItem(USD_COST_STORAGE_KEY), '32.10');
+});
+
+test('a purchase amount is stored and restored even when no extra fee is charged', t => {
+  const { storage } = setup(t);
+  for (const feeTwdText of ['', '0']) {
+    assert.equal(commitUsdCost('32.10', { usdAmountText: '１０００', feeTwdText }), 'valid');
+    const expected = {
+      rateScaledE6: 32_100_000, displayDecimals: 2,
+      feeInput: { baseCostText: '32.10', usdAmountText: '1000', feeTwdText: '0' },
+    };
+    assert.deepEqual(state.fxUsdCost, expected);
+    assert.deepEqual(JSON.parse(storage.getItem(USD_COST_STORAGE_KEY)), { version: 1, ...expected.feeInput });
+    assert.deepEqual(loadStoredUsdCost(), expected);
+  }
+  assert.equal(commitUsdCost('32.10'), 'valid');
+  assert.equal(storage.getItem(USD_COST_STORAGE_KEY), '32.10', 'removing the amount restores the legacy normalized comparison setting');
+});
+
+test('an entered purchase amount must be valid and positive even without a fee', t => {
+  const { storage } = setup(t);
+  commitUsdCost('32.10');
+  const before = state.fxUsdCost;
+  for (const usdAmountText of ['0', '-1', 'abc', '1,000', '1000000001']) {
+    assert.equal(commitUsdCost('32.10', { usdAmountText }), 'invalid', usdAmountText);
+    assert.equal(state.fxUsdCost, before);
+    assert.equal(storage.getItem(USD_COST_STORAGE_KEY), '32.10');
+  }
+});
+
 // ─── Cost dialog ─────────────────────────────────────
 
 function fakeTarget(extra = {}) {
@@ -187,8 +263,25 @@ function fakeTarget(extra = {}) {
 /** A DOM double for the dialog, its form controls and a panel trigger. */
 function dialogDom() {
   const focus = { current: null };
-  const attributes = new Map();
-  const classes = new Set();
+  const makeInput = () => {
+    const attributes = new Map();
+    return fakeTarget({
+      value: '',
+      focus() { focus.current = this; },
+      select() {},
+      setAttribute: (name, value) => { attributes.set(name, value); },
+      removeAttribute: name => { attributes.delete(name); },
+      getAttribute: name => attributes.get(name) ?? null,
+      type(text) { this.value = text; this.listeners.input?.(); },
+    });
+  };
+  const makeHint = () => {
+    const classes = new Set();
+    return {
+      dataset: {}, textContent: '',
+      classList: { toggle: (name, on) => { if (on) classes.add(name); else classes.delete(name); }, contains: name => classes.has(name) },
+    };
+  };
   const dialog = fakeTarget({
     open: false,
     showModal() { this.open = true; },
@@ -196,19 +289,14 @@ function dialogDom() {
     getBoundingClientRect: () => ({ left: 0, right: 100, top: 0, bottom: 100 }),
   });
   const form = fakeTarget({ submit() { this.listeners.submit?.({ preventDefault() {} }); } });
-  const input = fakeTarget({
-    value: '',
-    focus() { focus.current = this; },
-    select() {},
-    setAttribute: (name, value) => { attributes.set(name, value); },
-    removeAttribute: name => { attributes.delete(name); },
-    getAttribute: name => attributes.get(name) ?? null,
-    type(text) { this.value = text; this.listeners.input?.(); },
-  });
-  const hint = {
-    dataset: {}, textContent: '',
-    classList: { toggle: (name, on) => { if (on) classes.add(name); else classes.delete(name); }, contains: name => classes.has(name) },
-  };
+  const input = makeInput();
+  const amount = makeInput();
+  const fee = makeInput();
+  const hint = makeHint();
+  const amountHint = makeHint();
+  const feeHint = makeHint();
+  const feeFields = { open: false };
+  const effective = { hidden: true, textContent: '', dataset: {} };
   const clear = fakeTarget({ hidden: false, click() { this.listeners.click?.(); } });
   const closeButton = fakeTarget({ click() { this.listeners.click?.(); } });
   const reference = { href: 'https://rate.bot.com.tw/xrt?Lang=zh-TW' };
@@ -224,8 +312,10 @@ function dialogDom() {
     'fx-cost-dialog': dialog, 'fx-cost-form': form, 'fx-usd-cost': input,
     'fx-usd-cost-hint': hint, 'fx-cost-clear': clear, 'fx-cost-close': closeButton,
     'fx-cost-ref': reference, 'place-detail-body': scope, 'place-detail-title': title,
+    'fx-usd-amount': amount, 'fx-usd-amount-hint': amountHint, 'fx-fee-twd': fee, 'fx-fee-fields': feeFields,
+    'fx-fee-hint': feeHint, 'fx-cost-effective': effective,
   };
-  return { elements, dialog, form, input, hint, clear, closeButton, reference, trigger, replacement, title, scope, focus };
+  return { elements, dialog, form, input, amount, fee, hint, amountHint, feeHint, feeFields, effective, clear, closeButton, reference, trigger, replacement, title, scope, focus };
 }
 
 test('opening the dialog prefills the saved cost, focuses the input and shows Clear only when saved', t => {
@@ -307,6 +397,132 @@ test('a comma-decimal cost from a regional keypad saves as typed', t => {
   assert.equal(storage.getItem(USD_COST_STORAGE_KEY), '32.15');
 });
 
+test('fee input previews and saves the effective cost, then reopens the original inputs', t => {
+  const dom = dialogDom();
+  const { storage } = setup(t, { elements: dom.elements });
+  let changes = 0;
+  initUsdCostDialog(() => { changes++; }, globalThis.document);
+  openUsdCostDialog(dom.trigger);
+  assert.equal(dom.feeFields.open, false);
+  assert.equal(dom.effective.hidden, true);
+  dom.input.type('32.10');
+  dom.amount.type('1000');
+  dom.fee.type('100');
+  assert.equal(dom.effective.hidden, false);
+  assert.match(dom.effective.textContent, /32\.20/);
+  assert.equal(state.fxUsdCost, null, 'a preview does not commit the cost');
+  dom.form.submit();
+  assert.equal(dom.dialog.open, false);
+  assert.equal(state.fxUsdCost.rateScaledE6, 32_200_000);
+  assert.equal(changes, 1);
+
+  const saved = storage.getItem(USD_COST_STORAGE_KEY);
+  openUsdCostDialog(dom.trigger);
+  assert.equal(dom.feeFields.open, true);
+  assert.equal(dom.input.value, '32.10', 'base rate is not replaced by the fee-inclusive cost');
+  assert.equal(dom.amount.value, '1000');
+  assert.equal(dom.fee.value, '100');
+  dom.form.submit();
+  assert.equal(state.fxUsdCost.rateScaledE6, 32_200_000);
+  assert.equal(storage.getItem(USD_COST_STORAGE_KEY), saved);
+  assert.equal(changes, 1, 'saving the unchanged fee inputs is a no-op');
+});
+
+test('a fee-free purchase amount reopens without showing a fee-inclusive cost or opening the fee fields', t => {
+  const dom = dialogDom();
+  setup(t, { elements: dom.elements });
+  initUsdCostDialog(() => {}, globalThis.document);
+  openUsdCostDialog(dom.trigger);
+  dom.input.type('32.10');
+  dom.amount.type('1000');
+  dom.form.submit();
+  assert.equal(dom.dialog.open, false);
+  assert.equal(state.fxUsdCost.feeInput.usdAmountText, '1000');
+
+  openUsdCostDialog(dom.trigger);
+  assert.equal(dom.input.value, '32.10');
+  assert.equal(dom.amount.value, '1000');
+  assert.equal(dom.feeFields.open, false, 'a purchase amount alone does not imply separate fees');
+  assert.doesNotMatch(dom.effective.textContent, /含手續費|including fees/i, 'do not label a zero-fee amount as a fee-inclusive preview');
+});
+
+test('an invalid fee-free purchase amount keeps the dialog open and focuses the amount', t => {
+  const dom = dialogDom();
+  const { storage } = setup(t, { storage: memoryStorage({ [USD_COST_STORAGE_KEY]: '32.1' }), elements: dom.elements });
+  initUsdCostDialog(() => {}, globalThis.document);
+  openUsdCostDialog(dom.trigger);
+  for (const value of ['0', 'abc']) {
+    dom.amount.type(value);
+    dom.form.submit();
+    assert.equal(dom.dialog.open, true);
+    assert.equal(dom.amount.getAttribute('aria-invalid'), 'true');
+    assert.equal(dom.amountHint.dataset.i18n, 'fx_usd_amount_invalid');
+    assert.equal(dom.focus.current, dom.amount);
+    assert.equal(storage.getItem(USD_COST_STORAGE_KEY), '32.1');
+  }
+});
+
+test('an additional fee requires a positive USD amount and invalid fee fields preserve saved data', t => {
+  const dom = dialogDom();
+  const { storage } = setup(t, { storage: memoryStorage({ [USD_COST_STORAGE_KEY]: '32.1' }), elements: dom.elements });
+  let changes = 0;
+  initUsdCostDialog(() => { changes++; }, globalThis.document);
+  openUsdCostDialog(dom.trigger);
+  dom.fee.type('100');
+  dom.form.submit();
+  assert.equal(dom.dialog.open, true);
+  assert.equal(dom.feeFields.open, true, 'reveal the invalid optional field');
+  assert.equal(dom.amount.getAttribute('aria-invalid'), 'true');
+  assert.equal(dom.focus.current, dom.amount);
+  assert.equal(dom.effective.hidden, true);
+  assert.equal(state.fxUsdCost.rateScaledE6, 32_100_000);
+  assert.equal(storage.getItem(USD_COST_STORAGE_KEY), '32.1');
+
+  dom.amount.type('1000');
+  dom.fee.type('-100');
+  dom.form.submit();
+  assert.equal(dom.dialog.open, true);
+  assert.equal(dom.fee.getAttribute('aria-invalid'), 'true');
+  assert.equal(dom.focus.current, dom.fee);
+  assert.equal(storage.getItem(USD_COST_STORAGE_KEY), '32.1');
+  assert.equal(changes, 0);
+
+  dom.fee.type('100');
+  dom.form.submit();
+  assert.equal(dom.dialog.open, false);
+  assert.equal(state.fxUsdCost.rateScaledE6, 32_200_000);
+  assert.equal(changes, 1);
+});
+
+test('cancel leaves saved fee inputs untouched and Clear removes the entire fee setting', t => {
+  const dom = dialogDom();
+  const { storage } = setup(t, { elements: dom.elements });
+  commitUsdCost('32.1', { usdAmountText: '1000', feeTwdText: '100' });
+  const saved = storage.getItem(USD_COST_STORAGE_KEY);
+  let changes = 0;
+  initUsdCostDialog(() => { changes++; }, globalThis.document);
+  openUsdCostDialog(dom.trigger);
+  dom.amount.type('2000');
+  dom.fee.type('200');
+  dom.closeButton.click();
+  assert.equal(storage.getItem(USD_COST_STORAGE_KEY), saved);
+  assert.equal(changes, 0);
+
+  openUsdCostDialog(dom.trigger);
+  assert.equal(dom.amount.value, '1000');
+  assert.equal(dom.fee.value, '100');
+  dom.clear.click();
+  assert.equal(state.fxUsdCost, null);
+  assert.equal(storage.getItem(USD_COST_STORAGE_KEY), null);
+  assert.equal(changes, 1);
+  openUsdCostDialog(dom.trigger);
+  assert.equal(dom.input.value, '');
+  assert.equal(dom.amount.value, '');
+  assert.equal(dom.fee.value, '');
+  assert.equal(dom.feeFields.open, false);
+  assert.equal(dom.effective.hidden, true);
+});
+
 test('the Bank of Taiwan link follows the UI language', t => {
   const dom = dialogDom();
   setup(t, { elements: dom.elements });
@@ -343,6 +559,47 @@ test('a cost saved or cleared in another tab applies here and re-renders', t => 
   view.listeners.storage({ key: null }); // localStorage.clear() in another tab
   assert.equal(state.fxUsdCost, null);
   assert.equal(changes, 2);
+});
+
+test('another tab updates the fee breakdown even when the effective cost is unchanged', t => {
+  const dom = dialogDom();
+  const { storage } = setup(t, { elements: dom.elements });
+  commitUsdCost('32.10', { usdAmountText: '1000', feeTwdText: '100' });
+  const view = fakeTarget();
+  globalThis.document.defaultView = view;
+  let changes = 0;
+  initUsdCostDialog(() => { changes++; }, globalThis.document);
+  storage.setItem(USD_COST_STORAGE_KEY, JSON.stringify({
+    version: 1, baseCostText: '32.10', usdAmountText: '2000', feeTwdText: '200',
+  }));
+  view.listeners.storage({ key: USD_COST_STORAGE_KEY });
+  assert.equal(state.fxUsdCost.rateScaledE6, 32_200_000);
+  assert.equal(state.fxUsdCost.feeInput.usdAmountText, '2000');
+  assert.equal(state.fxUsdCost.feeInput.feeTwdText, '200');
+  openUsdCostDialog(dom.trigger);
+  assert.equal(dom.amount.value, '2000');
+  assert.equal(dom.fee.value, '200');
+  assert.equal(changes, 1);
+});
+
+test('another tab changes the purchase amount without changing the fee-free effective cost', t => {
+  const dom = dialogDom();
+  const { storage } = setup(t, { elements: dom.elements });
+  commitUsdCost('32.10', { usdAmountText: '1000' });
+  const view = fakeTarget();
+  globalThis.document.defaultView = view;
+  let changes = 0;
+  initUsdCostDialog(() => { changes++; }, globalThis.document);
+  storage.setItem(USD_COST_STORAGE_KEY, JSON.stringify({
+    version: 1, baseCostText: '32.10', usdAmountText: '2000', feeTwdText: '0',
+  }));
+  view.listeners.storage({ key: USD_COST_STORAGE_KEY });
+  assert.equal(state.fxUsdCost.rateScaledE6, 32_100_000);
+  assert.equal(state.fxUsdCost.feeInput.usdAmountText, '2000');
+  assert.equal(changes, 1, 'the displayed batch totals need a re-render even at the same cost');
+  openUsdCostDialog(dom.trigger);
+  assert.equal(dom.amount.value, '2000');
+  assert.equal(dom.feeFields.open, false);
 });
 
 test('an invalid cost keeps the dialog open with an error until the user edits it', t => {
@@ -451,17 +708,39 @@ test('without a saved cost the detail panel shows the break-even cost and an ent
   assert.doesNotMatch(html, /篩選/);
 });
 
+test('full comparisons explain the actual USD and TWD banknote denominations in both languages', t => {
+  setup(t);
+  state.exchange1965Branches = { [orangeSlug]: {
+    quote: { completedAt: '2026-12-01T03:00:00.000Z', branch: { slug: orangeSlug, rates: {
+      USD_1965: cell('USD_1965', 33_040_000), TWD_1965: cell('TWD_1965', 1_020_000),
+    } } },
+    expiresAtMs: Date.now() + 60_000, loading: false, reason: null, retryAtMs: null,
+  } };
+  for (const language of ['zh', 'en']) {
+    setLang(language);
+    for (const [index, usd, twd] of [[0, 'USD 100', 'TWD 100–2,000'], [1, 'USD 50/100', 'TWD 100–1,000']]) {
+      const html = renderExchangeRates(state.data[index]);
+      const note = html.match(/class="fx-compare-denoms"[^>]*>([\s\S]*?)<\//)?.[1];
+      assert.ok(note, `${language}: denomination explanation must be inside the comparison`);
+      assert.ok(note.includes(usd), `${language}: ${usd}`);
+      assert.ok(note.includes(twd), `${language}: ${twd}`);
+      assert.match(note, /小面額|較小面額|其他面額|smaller|other denominations/i);
+      assert.doesNotMatch(renderExchangeRates(state.data[index], { compact: true }), /fx-compare-denoms/, 'cards stay concise');
+    }
+  }
+});
+
 test('with a saved cost the detail panel names the better route, the THB gained and an edit button', t => {
   setup(t);
   state.fxUsdCost = { rateScaledE6: 31_500_000, displayDecimals: 2 };
   let html = renderExchangeRates(state.data[0]);
-  assert.match(html, /class="fx-compare-verdict is-usd">帶美金較划算，每 NT\$10,000 約多換 ฿276</);
+  assert.match(html, /class="fx-compare-verdict is-usd">[^<]*帶美金較划算[^<]*折算[^<]*฿276</);
   assert.match(html, /以你的美金成本 NT\$31\.50 計算；低於 NT\$32\.35 帶美金就划算/);
   assert.match(html, new RegExp(`class="fx-compare-edit" ${USD_COST_TRIGGER_ATTRIBUTE} aria-label="修改美金成本"[^>]*>修改</button>`));
 
   state.fxUsdCost = { rateScaledE6: 33_000_000, displayDecimals: 0 };
   html = renderExchangeRates(state.data[0]);
-  assert.match(html, /class="fx-compare-verdict is-twd">帶台幣較划算，每 NT\$10,000 約多換 ฿200</);
+  assert.match(html, /class="fx-compare-verdict is-twd">[^<]*帶台幣較划算[^<]*折算[^<]*฿200</);
 
   state.fxUsdCost = { rateScaledE6: 32_350_000, displayDecimals: 2 };
   assert.match(renderExchangeRates(state.data[0]), /class="fx-compare-verdict is-even">兩者差不多/);
@@ -482,9 +761,95 @@ test('with a saved cost the detail panel names the better route, the THB gained 
   state.fxUsdCost = { rateScaledE6: 31_500_000, displayDecimals: 2 };
   html = renderExchangeRates(state.data[0]);
   assert.match(html, /Bring USD or TWD\?/);
-  assert.match(html, /Bring USD: about ฿276 more per NT\$10,000/);
+  assert.match(html, /Bring USD[^<]*276[^<]*normalized/i);
   assert.match(html, /Based on your USD cost of NT\$31\.50; USD wins below NT\$32\.35/);
   assert.match(html, /aria-label="Edit USD cost"[^>]*>Edit</);
+});
+
+test('the comparison uses the fee-inclusive cost and identifies fees in the detail basis', t => {
+  setup(t);
+  commitUsdCost('32.3');
+  assert.match(renderExchangeRates(state.data[0]), /fx-compare-verdict is-usd/);
+  commitUsdCost('32.3', { usdAmountText: '1000', feeTwdText: '100' });
+  let html = renderExchangeRates(state.data[0]);
+  assert.match(html, /fx-compare-verdict is-twd/);
+  assert.match(html, /手續費/);
+  assert.match(html, /32\.40/);
+  const compact = renderExchangeRates(state.data[0], { compact: true });
+  assert.match(compact, /fx-compare-verdict is-twd/);
+  assert.doesNotMatch(compact, /<button|fx-compare-detail/);
+
+  setLang('en');
+  html = renderExchangeRates(state.data[0]);
+  assert.match(html, /fees/i);
+  assert.match(html, /32\.40/);
+});
+
+test('batch comparison uses the entered exchange size and equal total TWD spending in both languages', t => {
+  setup(t);
+  commitUsdCost('32.2', { usdAmountText: '1000', feeTwdText: '100' });
+  for (const language of ['zh', 'en']) {
+    setLang(language);
+    const detail = renderExchangeRates(state.data[0]);
+    const card = renderExchangeRates(state.data[0], { compact: true });
+    for (const html of [detail, card]) {
+      assert.match(html, /fx-compare-verdict is-usd/);
+      assert.match(html, /本次|this exchange/i);
+      assert.match(html, /฿54(?:\D|$)/, 'show the actual batch advantage, not the normalized 17 THB');
+      assert.doesNotMatch(html, /每(?:\s*NT\$10,000|萬)|per NT\$10(?:,000|k)/i);
+    }
+    for (const amount of ['32,300.00', '33,000.00', '32,946.00']) {
+      assert.ok(detail.includes(amount), `${language}: full comparison should show ${amount}`);
+    }
+    assert.match(detail, /USD\s*1,000/);
+    assert.doesNotMatch(card, /<dl|<button|fx-compare-detail/, 'the list remains a short conclusion');
+  }
+
+  // A smaller actual transaction pays the same fixed fee and reverses the result.
+  setLang('zh');
+  commitUsdCost('32.2', { usdAmountText: '100', feeTwdText: '100' });
+  const small = renderExchangeRates(state.data[0]);
+  assert.match(small, /fx-compare-verdict is-twd/);
+  assert.match(small, /฿86(?:\D|$)/);
+  assert.ok(small.includes('3,320.00'));
+  assert.ok(small.includes('3,386.40'));
+});
+
+test('a fee-free batch shows its actual amount without claiming that fees were added', t => {
+  setup(t);
+  commitUsdCost('32', { usdAmountText: '1000' });
+  for (const language of ['zh', 'en']) {
+    setLang(language);
+    const detail = renderExchangeRates(state.data[0]);
+    assert.match(detail, /本次|this exchange/i);
+    assert.match(detail, /฿360(?:\D|$)/);
+    assert.ok(detail.includes('32,000.00'));
+    assert.ok(detail.includes('33,000.00'));
+    assert.ok(detail.includes('32,640.00'));
+    assert.doesNotMatch(detail, /以含手續費成本|per USD including fees/i);
+  }
+});
+
+test('small batch advantages and the even band retain meaningful conclusions in both languages', t => {
+  setup(t);
+  commitUsdCost('32', { usdAmountText: '1' });
+  for (const language of ['zh', 'en']) {
+    setLang(language);
+    const detail = renderExchangeRates(state.data[0]);
+    assert.match(detail, /fx-compare-verdict is-usd/);
+    assert.match(detail, /不到 ฿1|less than ฿1/i);
+    assert.doesNotMatch(detail, /฿0(?:\D|$)/, 'do not round a known nonzero advantage to a zero-THB win');
+  }
+
+  commitUsdCost('32.35', { usdAmountText: '1000' });
+  for (const language of ['zh', 'en']) {
+    setLang(language);
+    const detail = renderExchangeRates(state.data[0]);
+    assert.match(detail, /fx-compare-verdict is-even/);
+    assert.match(detail, /本次|this exchange/i);
+    assert.ok(detail.includes('33,000.00'));
+    assert.ok(detail.includes('32,997.00'));
+  }
 });
 
 test('list cards show one short verdict line without the question or buttons', t => {
@@ -494,15 +859,15 @@ test('list cards show one short verdict line without the question or buttons', t
   assert.doesNotMatch(html, /fx-compare-label|<button/);
 
   state.fxUsdCost = { rateScaledE6: 31_500_000, displayDecimals: 2 };
-  assert.match(renderExchangeRates(state.data[0], { compact: true }), /is-usd">帶美金較划算・每萬台幣多 ฿276</);
+  assert.match(renderExchangeRates(state.data[0], { compact: true }), /is-usd">[^<]*帶美金較划算[^<]*折算[^<]*฿276</);
   state.fxUsdCost = { rateScaledE6: 33_000_000, displayDecimals: 0 };
-  assert.match(renderExchangeRates(state.data[0], { compact: true }), /is-twd">帶台幣較划算・每萬台幣多 ฿200</);
+  assert.match(renderExchangeRates(state.data[0], { compact: true }), /is-twd">[^<]*帶台幣較划算[^<]*折算[^<]*฿200</);
   state.fxUsdCost = { rateScaledE6: 32_350_000, displayDecimals: 2 };
   assert.match(renderExchangeRates(state.data[0], { compact: true }), /is-even">帶美金或台幣都差不多</);
   setLang('en');
   state.fxUsdCost = { rateScaledE6: 31_500_000, displayDecimals: 2 };
   html = renderExchangeRates(state.data[0], { compact: true });
-  assert.match(html, /Bring USD · ฿276 more per NT\$10k/);
+  assert.match(html, /Bring USD[^<]*276[^<]*normalized/i);
 });
 
 test('the list renders compact lines and the place detail renders the full comparison', t => {
@@ -546,6 +911,14 @@ test('orange branches compare USD 50/100 against TWD from the branch quote', t =
   assert.match(renderExchangeRates(state.data[1], { compact: true }), /美金成本低於 NT\$32\.39 就帶美金/);
   assert.equal(renderRouteCompare(orangeSlug, 'green'), '');
 
+  commitUsdCost('32.2', { usdAmountText: '1000', feeTwdText: '100' });
+  const batch = renderExchangeRates(state.data[1]);
+  assert.match(batch, /本次/);
+  assert.match(batch, /฿94(?:\D|$)/);
+  assert.ok(batch.includes('33,040.00'), 'orange uses its own USD 50/100 buying rate');
+  assert.ok(batch.includes('32,946.00'));
+  assert.doesNotMatch(batch, /每(?:\s*NT\$10,000|萬)/);
+
   state.exchange1965Branches[orangeSlug].expiresAtMs = Date.now() - 1;
   assert.doesNotMatch(renderExchangeRates(state.data[1]), /fx-compare/);
 });
@@ -565,6 +938,16 @@ test('the cost lives in its own dialog, not in the filter sheet', async () => {
   assert.match(costDialog, /href="https:\/\/rate\.bot\.com\.tw\/xrt\?Lang=zh-TW" target="_blank" rel="noopener noreferrer"/);
   assert.match(costDialog, /id="fx-cost-clear" type="button"/);
   assert.match(costDialog, /id="fx-cost-save" type="submit"/);
+  for (const id of ['fx-usd-amount', 'fx-fee-twd']) {
+    assert.match(costDialog, new RegExp(`<label[^>]*for="${id}"[^>]*data-i18n=`));
+    assert.match(costDialog, new RegExp(`<input[^>]*id="${id}"[^>]*inputmode="decimal"`));
+  }
+  assert.match(costDialog, /<details[^>]*id="fx-fee-fields"/);
+  const feeFields = costDialog.match(/<details[^>]*id="fx-fee-fields"[\s\S]*?<\/details>/)?.[0];
+  assert.ok(feeFields);
+  assert.doesNotMatch(feeFields, /id="fx-usd-amount"/, 'the batch amount must be available without opening optional fees');
+  assert.match(costDialog, /id="fx-usd-amount-hint"[^>]*aria-live="polite"/);
+  assert.match(costDialog, /id="fx-cost-effective"/);
   for (const key of costDialog.matchAll(/data-i18n(?:-ph|-aria)?="([^"]+)"/g)) {
     assert.equal(typeof T.zh[key[1]], 'string', `zh ${key[1]}`);
     assert.equal(typeof T.en[key[1]], 'string', `en ${key[1]}`);
@@ -572,8 +955,9 @@ test('the cost lives in its own dialog, not in the filter sheet', async () => {
 });
 
 test('every new string is translated in both languages', () => {
-  const keys = Object.keys(T.zh).filter(key => /^fx_(compare|usd_cost|cost)_/.test(key));
-  assert.equal(keys.length, 24);
+  const keys = Object.keys(T.zh).filter(key => /^fx_(compare|usd_cost|cost|fee|usd_amount)_/.test(key));
+  const englishKeys = Object.keys(T.en).filter(key => /^fx_(compare|usd_cost|cost|fee|usd_amount)_/.test(key));
+  assert.deepEqual(keys.sort(), englishKeys.sort());
   for (const key of keys) {
     assert.equal(typeof T.en[key], typeof T.zh[key], `en ${key}`);
     assert.notEqual(String(T.en[key]), String(T.zh[key]), `${key} should be translated`);

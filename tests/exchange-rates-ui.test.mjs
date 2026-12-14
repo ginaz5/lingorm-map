@@ -385,7 +385,12 @@ test('exchange panel contains three rows and compact metadata without a duplicat
     assert.match(enHtml, /USD 100/);
     assert.match(enHtml, /USD 50/);
     assert.match(enHtml, /TWD 100–2,000/);
-    assert.doesNotMatch(enHtml, /banknote/);
+    // Rate-row labels stay compact; the comparison now explains which
+    // banknotes its calculation uses in a separate note.
+    const denominationLabels = [...enHtml.matchAll(/<span class="fx-denom">([^<]+)<\/span>/g)]
+      .map(match => match[1]).join(' ');
+    assert.doesNotMatch(denominationLabels, /banknote/);
+    assert.match(enHtml, /class="fx-compare-denoms">Based on USD 100 and TWD 100–2,000 banknotes/);
     assert.doesNotMatch(enHtml, /Rate updates/);
     assert.match(enHtml, />Official website<\/a>/);
   } finally {

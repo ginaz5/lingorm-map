@@ -46,7 +46,7 @@
  * @property {number} exchange1965BranchObservedAtMs
  * @property {string|null} exchange1965BranchControlVersion
  * @property {boolean} exchangeHasUsableSnapshot
- * @property {{rateScaledE6:number, displayDecimals:number}|null} fxUsdCost
+ * @property {import('../features/fx-route-compare.js').UsdCost|null} fxUsdCost
  */
 
 /** @type {AppState} */
@@ -119,7 +119,7 @@ export const state = {
   exchange1965Branches: {},
   exchange1965BranchControlVersion: null,
   exchange1965BranchObservedAtMs: 0,
-  // User's own TWD-per-USD purchase cost for the USD vs TWD comparison;
+  // User's effective TWD-per-USD cost, including separately entered fees;
   // device-local (localStorage), null until entered.
   fxUsdCost: null,
 };
