@@ -17,6 +17,7 @@ export const COUNTRIES = Object.freeze([
   { code: 'MO', en: 'Macau', zh: '澳門', flag: '🇲🇴' },
   { code: 'JP', en: 'Japan', zh: '日本', flag: '🇯🇵' },
   { code: 'AE', en: 'United Arab Emirates', zh: '阿拉伯聯合大公國', flag: '🇦🇪' },
+  { code: 'KR', en: 'South Korea', zh: '韓國', flag: '🇰🇷' },
 ]);
 
 /** @type {readonly Destination[]} */
@@ -41,6 +42,7 @@ export const DESTINATIONS = Object.freeze([
   { key: 'macau', countryCode: 'MO', en: 'Macau', zh: '澳門' },
   { key: 'tokyo', countryCode: 'JP', en: 'Tokyo', zh: '東京' },
   { key: 'dubai', countryCode: 'AE', en: 'Dubai', zh: '杜拜' },
+  { key: 'seoul', countryCode: 'KR', en: 'Seoul', zh: '首爾' },
 ]);
 
 export const COUNTRY_CODES = Object.freeze(COUNTRIES.map(country => country.code));

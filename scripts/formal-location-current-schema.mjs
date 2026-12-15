@@ -84,6 +84,7 @@ const COUNTRY_OPTION_COLORS = Object.freeze({
   MO: 'orange',
   JP: 'red',
   AE: 'green',
+  KR: 'purple',
 });
 
 /** @type {Readonly<Record<string, string>>} */
@@ -108,6 +109,7 @@ const DESTINATION_OPTION_COLORS = Object.freeze({
   macau: 'red',
   tokyo: 'pink',
   dubai: 'orange',
+  seoul: 'blue',
 });
 
 export const CURRENT_FORMAL_COUNTRY_OPTIONS = Object.freeze(
