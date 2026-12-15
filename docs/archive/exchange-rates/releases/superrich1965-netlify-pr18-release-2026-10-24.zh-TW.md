@@ -1,9 +1,11 @@
 # SuperRich 1965：PR #18 正式上線與排程驗收
 
+> 封存：2026-12-15 自 `docs/` 移入。內容不變，只重寫相對連結；記錄當時狀態，不作為目前操作指令。
+
 日期：2026-10-24（Asia/Taipei）。使用者要求將
 [PR #18](https://github.com/ginaz5/lingorm-map/pull/18) 上線。
-前一日的排程失敗見[10/23 切換紀錄](archive/exchange-rates/releases/superrich1965-netlify-cutover-2026-10-23.zh-TW.md)，
-操作依[Netlify 維運手冊](superrich1965-netlify-runbook.zh-TW.md)。
+前一日的排程失敗見[10/23 切換紀錄](superrich1965-netlify-cutover-2026-10-23.zh-TW.md)，
+操作依[Netlify 維運手冊](../../../superrich1965-netlify-runbook.zh-TW.md)。
 
 ## 修正與驗證
 
@@ -162,5 +164,5 @@ source guard paused=false、lease／unresolved 均為空，原 epoch、blockLeve
 正常 Netlify 排程持續啟用。
 
 後續收據與清理後的 cache／guard 證據寫入
-[結構化證據](evidence/superrich1965-netlify-pr18-release-2026-10-24.json)。
+[結構化證據](../../../evidence/superrich1965-netlify-pr18-release-2026-10-24.json)。
 本地驗收文件不推送、合併或觸發另一個部署。

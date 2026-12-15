@@ -1,6 +1,7 @@
 # Local Testing Before Netlify Deploy
 
-本專案使用 Netlify 免費方案時，建議先在本機完整測試，確認沒問題後才 push 到 GitHub 觸發 Netlify deploy，以節省 deploy credits。
+建議先在本機完整測試，確認沒問題後才 push 到 GitHub。Netlify 只對 production deploy（merge 到 `main`）收 credits，
+Deploy Preview 免費，但仍會用到 Functions 運算；規則見下方「省 Netlify credits 的原則」。
 
 Location 資料以已驗證的 CSV 快照隨程式版本部署：由 Notion 匯出 → 驗證 → 更新
 `data/locations.csv` → 提交部署；回滾即 `git revert` 該筆 `data/locations.csv` 變更。
@@ -188,11 +189,12 @@ http://localhost:8888
 
 ```bash
 npm run typecheck
-node --test tests/*.test.mjs
+npm test
+python3 -I -B tests/exchange-rates-1965-python-http.test.py
 npm run build
 git status --short
 git add <changed-files>
-git commit -m "your commit message"
+git commit -m "Describe the change in one imperative sentence"
 ```
 
 最後才 push feature branch：
@@ -201,17 +203,25 @@ git commit -m "your commit message"
 git push -u origin <feature-branch>
 ```
 
-接著建立 PR：
+接著建立 PR，並使用 `.github/pull_request_template.md` 的格式：
 
-1. 等待 Netlify Deploy Preview 完成。
-2. 在 preview URL 重跑 API、地圖、篩選與 favorites 檢查。
-3. 確認 preview 正常後才 merge PR；merge 到 `main` 才會觸發 production deploy。
+1. 等待 CI `test` 與 Netlify Deploy Preview 完成。
+2. 有畫面變化時，先用本機 Playwright 截圖檢查手機（390px）與桌機寬度；在 preview URL 重跑 API、地圖、篩選與 favorites 檢查。
+3. 確認 preview 正常後才以 squash merge PR，merge 後刪除 feature branch；merge 到 `main` 才會觸發 production deploy。
+
+AI agent 可以自行 commit、push、開 PR；能否自行 merge 依變更類型分級（一般／UI／高風險），
+規則見 `AGENTS.md` 的 Git and Deployment。
 
 ## 省 Netlify credits 的原則
 
 - 可以多次 local edit、local test、local commit。
-- 不要直接 push 到 `main`；使用 feature branch + PR Deploy Preview。
+- 不要直接 push 到 `main`（`main` ruleset 也會擋）；使用 feature branch + PR Deploy Preview。
 - 等本機確認後再 push feature branch。
+- Netlify 只對 production deploy 收 credits：每次 merge 到 `main` 並 build 會用掉 15 credits。Deploy Preview 免費，
+  只有 preview 期間 Functions 用到的運算照計。要省 credits，就減少 merge 次數，小改動可以併進已開著的 PR。
+- 整個 PR 只改 `*.md` 時，在 PR 標題與每個 commit 標題加 `[skip netlify]`，merge 時就會跳過 production deploy。
+- PR 只要改到其他檔案，任何 commit 都不要加 `[skip netlify]`。squash 預設會把所有 commit 訊息寫進 `main` 的 commit，
+  留下的標記會讓這次 production deploy 被跳過。也不要用 `[skip ci]`，它會一併跳過 GitHub Actions 的 `test` 檢查，merge 前就無法確認 CI 結果。
 - PR preview 驗證完成後才 merge；production branch 的更新會觸發 production deploy。
 
 ## 換匯功能上線與維運手冊
@@ -448,29 +458,98 @@ Dispatcher 的本機／Preview 驗證只確認零派工；使用 mock 測試固�
 正式定時派工須在合併發布並完成專用 token 設定後，再以實際 Netlify log／Actions run 驗收。
 有 snapshot 或 mapping 變更時，另跑位置、收藏相容性與兩品牌 mapping validators。
 
+### localhost 完整匯率快取與 PR #28 操作驗收
+
+先準備 `.env` 地圖設定（見本文「本機環境變數」）。若尚未連結站台，先執行 `netlify link`，
+再建立快取，確保工具與 Netlify Dev 使用同一本機 site ID。
+
+終端機 A，在專案根目錄執行：
+
+```bash
+npm run fx:local -- seed --source fixture
+netlify dev
+```
+
+`fixture` 明確代表**模擬匯率，非真實報價**。工具建立全部 26 家綠標 snapshot 與 38 家橘標
+branch quotes，以及兩品牌 control，依正式資料契約、目前時間及正常有效期產生測試資料。
+使用 SDK 的本機 Blobs server 寫入被 Git 忽略的 `.netlify/blobs-serve`、deploy ID `0`，
+與 Netlify Dev 共用快取。只修改本機報價和 control，不修改遠端儲存、source guard 或 breaker。
+不載入 `.env`、不需要 Netlify PAT，也不呼叫匯率來源或 Actions。
+
+終端機 B（也可在 Netlify Dev 執行時重新 seed）：
+
+```bash
+npm run fx:local -- status
+curl -sS http://localhost:8888/api/exchange-rates
+curl -sS http://localhost:8888/api/exchange-rates-1965-cache
+curl -sS -X POST http://localhost:8888/api/exchange-rates-1965-branch \
+  -H 'Content-Type: application/json' \
+  -H 'Origin: http://localhost:8888' \
+  --data '{"slug":"superrich1965-58"}'
+```
+
+`status` 透過正式 API reader 查核，預期綠標 `validBranches: 26`、橘標 `validBranches: 38`；
+單店 POST 也應讀到同一份快取。`status` 自行啟動短暫的本機 Blobs server，不需要網站先啟動。
+shell 若帶有 Blobs runtime context，工具拒絕執行，避免 SDK 選到外部 store。
+
+開啟 <http://localhost:8888>，依序確認：
+
+1. 按「換匯」，64 家卡片均有報價，排序可用；綠標同價 USD 顯示合併面額。
+2. 開啟綠標或橘標地點詳細資訊，按「輸入我的美金成本」。
+3. 輸入 `32` 並儲存，顯示比較結果且保留原地點；改成 `35`，比較結果隨分店匯率變動。
+4. 重新整理後成本仍保留；輸入 `abc` 顯示錯誤、原成本不變；取消也不改成本。
+5. 按「清除」移除成本，恢復未輸入成本的比較文字。切英文與深色，並在手機寬度檢查。
+6. 以下指令可切換異常情境；重新整理網站或等下一次 60 秒輪詢，報價、比較與排序應依狀態撤下。
+
+```bash
+npm run fx:local -- seed --source fixture --state expired
+npm run fx:local -- seed --source fixture --state disabled
+npm run fx:local -- seed --source fixture --state missing
+```
+
+恢復可用報價時重新執行 `npm run fx:local -- seed --source fixture`。測試超過有效期也可重新 seed，
+不必清除瀏覽器成本、收藏或重啟網站。
+
+若要改用正式站的**實際快取副本**：
+
+```bash
+npm run fx:local -- seed --source production
+npm run fx:local -- status
+```
+
+工具只 GET 固定正式站的綠標與橘標公開 API，完整驗證後才寫入本機。
+更新時間、數字、control version 與有效期保持原值，不把舊價重標成新價。
+必須兩品牌全部 64 家均有有效報價；夜間、停用、缺價、過期、網路失敗或跳轉均會拒絕匯入，
+不修改既有快取。此時可等正常取價時段再匯入，或明確選擇 `fixture` 測完整 UI。
+本流程涵蓋快取寫入、API 讀取與網站操作，不代表實際官網取價或 GitHub 排程已驗收。
+
 ### 綠標／橘標 UI 本機驗收
 
 開啟 `/tests/fixtures/orange-branch-query.html`，並排比較綠標與橘標的正式卡片及地點詳細資訊 renderer。
 
 在 Netlify Dev 有有效報價時，另檢查帶美金或台幣比較：未填前，地點資訊面板顯示
-「損益兩平約 NT$X／美元（USD 100，含手續費）」（橘標為 USD 50/100）與「輸入我的美金匯率」，
-不出現「就帶美金」。開啟對話框，游標先停在「要換多少美金」；
+「換 USD 1,000，如果每美元成本（含手續費）低於 NT$X，帶美金通常較划算。」
+綠標兩種面額異價或缺 USD 50 報價時，清單和地點資訊都在 USD 1,000 後標明「（全用百元鈔）」。
+按「試算買美金的成本（含手續費）」後，對話框標題為「試算買美金的成本」，游標先停在「要換多少美金」，
+手續費欄標明「銀行另收的手續費（選填）」，無手續費時可留空。
 依序填 `1000`、匯率 `32,1`（逗號小數點也可）、手續費 `100`，下方應顯示
-「銀行應收：USD 1,000 × 32.1 ＋ 手續費 100 = NT$32,200」。儲存後對話框關閉、地點資訊保持開啟，
+「你的成本：USD 1,000 × 32.1 ＋ 手續費 100 = NT$32,200」。儲存後對話框關閉、地點資訊保持開啟，
+畫面下方出現「已儲存在這台裝置，所有分店都用這組數字比較。」（數值沒變時不出現；Safari 開啟「阻擋所有 Cookie」時應改為
+「只在這次瀏覽有效，重新整理後不會保留。」），
 面板與清單卡片顯示同一句「帶美金／台幣較划算・換 USD 1,000 …多 ฿…」，詳細資訊另列
-「USD 1,000 = NT$32,200」與「修改」。重開、重新整理後三欄仍為 `1000`、`32.1`、`100`。
+「你的成本：USD 1,000 = NT$32,200」與「修改」。重開、重新整理後三欄仍為 `1000`、`32.1`、`100`。
 美金填 `10` 或 `1020`（非 50 的倍數）、匯率填 `99` 或手續費填 `100.5` 時，儲存應被阻擋並只標示該欄錯誤；美金清空即回到
 預設 USD 1,000，手續費清空或填 0 視為沒有，「清除」會移除全部設定。iPhone 尺寸的對話框不需捲動即可看到「儲存」。
 按標題旁的 ⓘ 應開啟「怎麼算？」：第一行標明採用的現鈔面額（綠標 USD 100・TWD 100–2,000，
-橘標 USD 50/100・TWD 100–1,000）；未填匯率時列出公式與損益兩平點；填入後依序列出在台灣換美金的
-銀行應收、帶美金與帶同樣台幣可換到的泰銖、相差金額，且相差金額與面板結論相同；最後兩行是中性的損益兩平，
+橘標 USD 50/100・TWD 100–1,000）；未填匯率時列出公式與分界點；填入後依序列出在台灣換美金的
+你的成本、帶美金與帶同樣台幣可換到的泰銖、相差金額，且相差金額與面板結論相同；最後兩行是分界點算式，
 以及「你的每美元成本（含手續費）…，低於／高於 …」；差不多時只列「你的每美元成本（含手續費）…。」，
-不與損益兩平比大小。Escape 或關閉後焦點回到 ⓘ。
+不與分界點比大小。Escape 或關閉後焦點回到 ⓘ。
 美金填 `1050` 時，綠標的帶美金一行應分列 USD 1,000 與 USD 50 各自的買入價；沒有 USD 50 報價的分店改顯示
 「這家分店沒有 USD 50 報價，無法比較 USD 1,050」並保留「修改」。「怎麼算？」開著等報價到期，內容應同步改為
 「這家分店目前沒有有效報價」。設定只存在單一 `fx_usd_compare` 紀錄。
 開兩個分頁：A 開著對話框並改手續費，B 儲存另一組美金與匯率後，A 的美金與匯率應跟著變、手續費保留，
-「銀行應收」同步更新；A 儲存後紀錄為 B 的美金與匯率加 A 的手續費。
+「你的成本」同步更新；A 儲存後紀錄為 B 的美金與匯率加 A 的手續費。
 確認兩品牌使用相同資訊順序；清單卡片只到更新時間為止，「非即時匯率…・官網」只在地點資訊面板。
 預設 USD 同價時，兩品牌都顯示 USD 50/100 與 TWD 兩列。
 橘標品牌名為 SuperRich 1965（橘標），面額不再重複品牌前綴。

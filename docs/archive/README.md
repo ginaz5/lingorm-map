@@ -1,6 +1,6 @@
 # 歷史文件索引
 
-整理日期：2026-10-24。這裡保留當時的設計、決策、驗收與未完成事項，
+整理日期：2026-10-24，2026-12-15 增補。這裡保留當時的設計、決策、驗收與未完成事項，
 不作為現行需求、待辦或維運指令。請先閱讀[現行文件索引](../README.md)。
 本次搬移完整保留原內容，只新增歷史標示並重寫相對連結；既有 JSON evidence 路徑維持不變。
 
@@ -18,6 +18,11 @@
 - [superrich1965-github-actions-plan.zh-TW.md](exchange-rates/plans/superrich1965-github-actions-plan.zh-TW.md)
 - [superrich1965-local-fetch-plan.zh-TW.md](exchange-rates/plans/superrich1965-local-fetch-plan.zh-TW.md)
 - [superrich1965-on-demand-plan.zh-TW.md](exchange-rates/plans/superrich1965-on-demand-plan.zh-TW.md)
+
+### 決策歷史
+
+- [tech-decisions-exchange-history.zh-TW.md](exchange-rates/decisions/tech-decisions-exchange-history.zh-TW.md)：
+  2026-12-15 自 `note/TECH_DECISIONS.md` 移出的橘標上線歷程（2026-10-17～11-28），以及三個已被取代的 2026-12-14 美金／台幣比較方案。
 
 ### 平台研究與 bootstrap
 
@@ -38,12 +43,15 @@
 
 - [superrich1965-production-release.zh-TW.md](exchange-rates/releases/superrich1965-production-release.zh-TW.md)
 - [superrich1965-netlify-cutover-2026-10-23.zh-TW.md](exchange-rates/releases/superrich1965-netlify-cutover-2026-10-23.zh-TW.md)
+- [superrich1965-netlify-pr18-release-2026-10-24.zh-TW.md](exchange-rates/releases/superrich1965-netlify-pr18-release-2026-10-24.zh-TW.md)：2026-12-15 自 `docs/` 移入；JSON evidence 路徑不變。
 
 ## 其他已完成設計
 
 - [早期單檔 refactoring](implementation/REFACTORING.md)。
 - [JavaScript checkJs 設計](superpowers/specs/2026-06-21-javascript-type-checking-design.md)與[實作計畫](superpowers/plans/2026-06-21-javascript-type-checking.md)。
 - [檢視優先 UI 簡化計畫](superpowers/plans/2026-07-19-view-first-ui-simplification.md)：保留當時狀態矩陣，不回寫成目前 schema。
+- [Cal.com 設計參考](design-reference-calcom.md)：原根目錄 `DESIGN.md`，2026-07-19 加入的外部 design system 參考，不描述本站現行設計。
+- [Fan Resources GTM 盤點（2026-09-28）](fan-resources-gtm-audit-2026-09-28.md)：當時 GTM 草稿與本機 Preview／DebugView 驗證。
 
 ## 已退休的實驗程式
 

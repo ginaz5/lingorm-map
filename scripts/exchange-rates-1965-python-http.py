@@ -15,10 +15,7 @@ import urllib.request
 
 
 TOKEN_URL = "https://api.superrich1965.com/front/exchange-rate/oauth2/callback"
-RATE_URL = (
-    "https://www.superrich1965.com/api/exchange-rate-service/v1/"
-    "external-app-exchange-rate/get"
-)
+RATE_URL = "https://www.superrich1965.com/spr/front/exchange-rate/get"
 # ThaiCash's reviewed cafce7f3bbd20d77306a82364e61f349a4e2e45e profile.
 SAFARI_USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "

@@ -141,26 +141,30 @@ export const T = {
     fx_usd_cost_ph: '例如 32.15',
     fx_usd_cost_hint: '銀行「現金賣出」匯率',
     fx_usd_cost_invalid: '請輸入 20～50 之間的數字，例如 32.15。',
-    fx_fee_label: '手續費（選填）',
+    fx_fee_label: '銀行另收的手續費（選填）',
     fx_fee_ph: '沒有就留空',
     fx_fee_invalid: '請輸入 0～100,000 的台幣整數。',
     fx_cost_total: (/** @type {string} */ usd, /** @type {string} */ rate, /** @type {string} */ total) =>
-      `銀行應收：USD ${usd} × ${rate} = NT$${total}`,
+      `你的成本：USD ${usd} × ${rate} = NT$${total}`,
     fx_cost_total_fee: (/** @type {string} */ usd, /** @type {string} */ rate, /** @type {string} */ fee, /** @type {string} */ total) =>
-      `銀行應收：USD ${usd} × ${rate} ＋ 手續費 ${fee} = NT$${total}`,
+      `你的成本：USD ${usd} × ${rate} ＋ 手續費 ${fee} = NT$${total}`,
     fx_compare_label: '帶美金還是台幣？',
-    fx_compare_breakeven: (/** @type {string} */ rate, /** @type {string} */ notes) => `損益兩平約 NT$${rate}／美元（${notes}，含手續費）`,
+    fx_compare_hundreds: '（全用百元鈔）',
+    fx_compare_breakeven: (/** @type {string} */ usd, /** @type {string} */ rate, /** @type {string} */ notes) =>
+      `換 USD ${usd}${notes}，如果每美元成本（含手續費）低於 NT$${rate}，帶美金通常較划算。`,
     fx_compare_usd: (/** @type {string} */ usd, /** @type {string} */ thb) => `帶美金較划算・換 USD ${usd} 多 ฿${thb}`,
     fx_compare_twd: (/** @type {string} */ usd, /** @type {string} */ thb) => `帶台幣較划算・換 USD ${usd} 的錢多 ฿${thb}`,
     fx_compare_even: '帶美金或台幣都差不多',
     fx_compare_no_fifty: (/** @type {string} */ usd) => `這家分店沒有 USD 50 報價，無法比較 USD ${usd}`,
-    fx_compare_bank_total: (/** @type {string} */ usd, /** @type {string} */ total) => `USD ${usd} = NT$${total}`,
-    fx_compare_set_cost: '輸入我的美金匯率',
+    fx_compare_your_cost: (/** @type {string} */ usd, /** @type {string} */ total) => `你的成本：USD ${usd} = NT$${total}`,
+    fx_compare_set_cost: '試算買美金的成本（含手續費）',
     fx_compare_edit: '修改',
     fx_compare_edit_aria: '修改換匯金額、匯率與手續費',
-    fx_cost_title: '帶美金還是台幣？',
+    fx_cost_title: '試算買美金的成本',
     fx_cost_reference: '查看臺灣銀行牌告匯率',
     fx_cost_save: '儲存',
+    fx_cost_saved: '已儲存在這台裝置，所有分店都用這組數字比較。',
+    fx_cost_saved_session: '只在這次瀏覽有效，重新整理後不會保留。',
     fx_cost_clear: '清除',
     fx_cost_cancel: '關閉',
     fx_explain_btn: '查看算法',
@@ -168,10 +172,10 @@ export const T = {
     fx_explain_close: '關閉',
     fx_explain_intro: (/** @type {string} */ usd, /** @type {string} */ twd) => `依這家分店現鈔買入價（${usd}・${twd}）：`,
     fx_explain_buy: (/** @type {string} */ usd, /** @type {string} */ rate, /** @type {string} */ total) =>
-      `在台灣換 USD ${usd}：${usd} × ${rate} = NT$${total}`,
+      `你的成本：USD ${usd} × ${rate} = NT$${total}`,
     fx_explain_buy_fee: (/** @type {string} */ usd, /** @type {string} */ rate, /** @type {string} */ fee, /** @type {string} */ total) =>
-      `在台灣換 USD ${usd}：${usd} × ${rate} ＋ 手續費 ${fee} = NT$${total}`,
-    fx_explain_buy_pending: (/** @type {string} */ usd) => `在台灣換 USD ${usd}：${usd} × 你的美金匯率（＋手續費）`,
+      `你的成本：USD ${usd} × ${rate} ＋ 手續費 ${fee} = NT$${total}`,
+    fx_explain_buy_pending: (/** @type {string} */ usd) => `你的成本：USD ${usd} × 銀行匯率 ＋ 手續費（如有）`,
     fx_explain_usd: (/** @type {string} */ usd, /** @type {string} */ rate, /** @type {string} */ thb) =>
       `帶美金：USD ${usd} × ${rate} ≈ ฿${thb}`,
     fx_explain_twd: (/** @type {string} */ total, /** @type {string} */ rate, /** @type {string} */ thb) =>
@@ -180,18 +184,18 @@ export const T = {
     fx_explain_result_usd: (/** @type {string} */ thb) => `相差 ฿${thb}，帶美金較划算。`,
     fx_explain_result_twd: (/** @type {string} */ thb) => `相差 ฿${thb}，帶台幣較划算。`,
     fx_explain_result_even: '相差不到 0.1%，視為差不多。',
-    fx_explain_result_pending: '輸入你的美金匯率後，這裡會用你的數字算一次。',
+    fx_explain_cost_per_dollar: '每美元成本＝你的成本（含手續費）÷ 美元金額。',
     fx_explain_usd_mixed: (/** @type {string} */ hundreds, /** @type {string} */ rate, /** @type {string} */ fifty, /** @type {string} */ fiftyRate, /** @type {string} */ thb) =>
       `帶美金：USD ${hundreds} × ${rate} ＋ USD ${fifty} × ${fiftyRate} ≈ ฿${thb}`,
-    fx_explain_breakeven: (/** @type {string} */ usd, /** @type {string} */ twd, /** @type {string} */ breakeven) => `損益兩平：${usd} ÷ ${twd} ≈ ${breakeven}`,
-    fx_explain_breakeven_pending: (/** @type {string} */ usd, /** @type {string} */ twd, /** @type {string} */ breakeven) =>
-      `損益兩平：${usd} ÷ ${twd} ≈ ${breakeven}（和含手續費的每美元成本比較）`,
+    fx_explain_breakeven: (/** @type {string} */ usd, /** @type {string} */ twd, /** @type {string} */ breakeven) => `分界點：${usd} ÷ ${twd} ≈ ${breakeven}`,
+    fx_explain_breakeven_pending: (/** @type {string} */ usd, /** @type {string} */ twd, /** @type {string} */ breakeven, /** @type {string} */ amount) =>
+      `分界點：${usd} ÷ ${twd} ≈ ${breakeven}。換 USD ${amount} 時，如果每美元成本低於分界點，帶美金通常較划算。`,
     fx_explain_your_cost_below: (/** @type {string} */ cost, /** @type {string} */ breakeven) =>
       `你的每美元成本（含手續費）${cost}，低於 ${breakeven}，所以帶美金較划算。`,
     fx_explain_your_cost_above: (/** @type {string} */ cost, /** @type {string} */ breakeven) =>
       `你的每美元成本（含手續費）${cost}，高於 ${breakeven}，所以帶台幣較划算。`,
     fx_explain_your_cost_even: (/** @type {string} */ cost) => `你的每美元成本（含手續費）${cost}。`,
-    fx_explain_amount_default: '金額預設 USD 1,000，可在輸入匯率時一併修改。',
+    fx_explain_amount_default: '預設換 USD 1,000，試算時可以修改金額。',
     fx_explain_note: '換匯所報價非即時，以櫃檯為準。',
     fx_explain_unavailable: '這家分店目前沒有有效報價，暫時無法計算。',
     filter_option_count: (/** @type {string} */ label, /** @type {number} */ n) => `${label}（${n}）`,
@@ -399,26 +403,30 @@ export const T = {
     fx_usd_cost_ph: 'e.g. 32.15',
     fx_usd_cost_hint: 'A bank\'s cash selling rate',
     fx_usd_cost_invalid: 'Enter a number between 20 and 50, e.g. 32.15.',
-    fx_fee_label: 'Fee (optional)',
+    fx_fee_label: 'Extra bank fee (optional)',
     fx_fee_ph: 'Leave blank if none',
     fx_fee_invalid: 'Enter a whole TWD amount from 0 to 100,000.',
     fx_cost_total: (/** @type {string} */ usd, /** @type {string} */ rate, /** @type {string} */ total) =>
-      `Bank charges: USD ${usd} × ${rate} = NT$${total}`,
+      `Your cost: USD ${usd} × ${rate} = NT$${total}`,
     fx_cost_total_fee: (/** @type {string} */ usd, /** @type {string} */ rate, /** @type {string} */ fee, /** @type {string} */ total) =>
-      `Bank charges: USD ${usd} × ${rate} + fee ${fee} = NT$${total}`,
+      `Your cost: USD ${usd} × ${rate} + fee ${fee} = NT$${total}`,
     fx_compare_label: 'Bring USD or TWD?',
-    fx_compare_breakeven: (/** @type {string} */ rate, /** @type {string} */ notes) => `Break-even ≈ NT$${rate} per USD (${notes}, fee included)`,
+    fx_compare_hundreds: ' in $100 bills',
+    fx_compare_breakeven: (/** @type {string} */ usd, /** @type {string} */ rate, /** @type {string} */ notes) =>
+      `For USD ${usd}${notes}, USD usually wins if each dollar costs under NT$${rate} with fees.`,
     fx_compare_usd: (/** @type {string} */ usd, /** @type {string} */ thb) => `Bring USD · ฿${thb} more on USD ${usd}`,
     fx_compare_twd: (/** @type {string} */ usd, /** @type {string} */ thb) => `Bring TWD · ฿${thb} more than USD ${usd}`,
     fx_compare_even: 'USD or TWD: about the same',
     fx_compare_no_fifty: (/** @type {string} */ usd) => `No USD 50 quote here, so USD ${usd} can't be compared`,
-    fx_compare_bank_total: (/** @type {string} */ usd, /** @type {string} */ total) => `USD ${usd} = NT$${total}`,
-    fx_compare_set_cost: 'Enter my USD rate',
+    fx_compare_your_cost: (/** @type {string} */ usd, /** @type {string} */ total) => `Your cost: USD ${usd} = NT$${total}`,
+    fx_compare_set_cost: 'Estimate USD cost with fees',
     fx_compare_edit: 'Edit',
     fx_compare_edit_aria: 'Edit USD amount, rate and fee',
-    fx_cost_title: 'Bring USD or TWD?',
+    fx_cost_title: 'Cost of buying USD',
     fx_cost_reference: 'Check Bank of Taiwan rates',
     fx_cost_save: 'Save',
+    fx_cost_saved: 'Saved on this device. Every branch now compares with these numbers.',
+    fx_cost_saved_session: 'For this visit only: it won’t be kept after a reload.',
     fx_cost_clear: 'Clear',
     fx_cost_cancel: 'Close',
     fx_explain_btn: 'How this is calculated',
@@ -426,10 +434,10 @@ export const T = {
     fx_explain_close: 'Close',
     fx_explain_intro: (/** @type {string} */ usd, /** @type {string} */ twd) => `Using this branch's buying rates (${usd} · ${twd}):`,
     fx_explain_buy: (/** @type {string} */ usd, /** @type {string} */ rate, /** @type {string} */ total) =>
-      `Buy USD ${usd} in Taiwan: ${usd} × ${rate} = NT$${total}`,
+      `Your cost: USD ${usd} × ${rate} = NT$${total}`,
     fx_explain_buy_fee: (/** @type {string} */ usd, /** @type {string} */ rate, /** @type {string} */ fee, /** @type {string} */ total) =>
-      `Buy USD ${usd} in Taiwan: ${usd} × ${rate} + fee ${fee} = NT$${total}`,
-    fx_explain_buy_pending: (/** @type {string} */ usd) => `Buy USD ${usd} in Taiwan: ${usd} × your USD rate (+ fee)`,
+      `Your cost: USD ${usd} × ${rate} + fee ${fee} = NT$${total}`,
+    fx_explain_buy_pending: (/** @type {string} */ usd) => `Your cost: USD ${usd} × bank rate + any extra fee`,
     fx_explain_usd: (/** @type {string} */ usd, /** @type {string} */ rate, /** @type {string} */ thb) =>
       `Bring USD: USD ${usd} × ${rate} ≈ ฿${thb}`,
     fx_explain_twd: (/** @type {string} */ total, /** @type {string} */ rate, /** @type {string} */ thb) =>
@@ -438,18 +446,18 @@ export const T = {
     fx_explain_result_usd: (/** @type {string} */ thb) => `Difference ฿${thb}: bringing USD gets you more.`,
     fx_explain_result_twd: (/** @type {string} */ thb) => `Difference ฿${thb}: bringing TWD gets you more.`,
     fx_explain_result_even: 'Under 0.1% apart, so about the same.',
-    fx_explain_result_pending: 'Enter your USD rate to see this worked out with your numbers.',
+    fx_explain_cost_per_dollar: 'Cost per dollar = your cost (including any fee) ÷ USD amount.',
     fx_explain_usd_mixed: (/** @type {string} */ hundreds, /** @type {string} */ rate, /** @type {string} */ fifty, /** @type {string} */ fiftyRate, /** @type {string} */ thb) =>
       `Bring USD: USD ${hundreds} × ${rate} + USD ${fifty} × ${fiftyRate} ≈ ฿${thb}`,
     fx_explain_breakeven: (/** @type {string} */ usd, /** @type {string} */ twd, /** @type {string} */ breakeven) => `Break-even: ${usd} ÷ ${twd} ≈ ${breakeven}`,
-    fx_explain_breakeven_pending: (/** @type {string} */ usd, /** @type {string} */ twd, /** @type {string} */ breakeven) =>
-      `Break-even: ${usd} ÷ ${twd} ≈ ${breakeven} (compare with what each dollar costs you, fee included)`,
+    fx_explain_breakeven_pending: (/** @type {string} */ usd, /** @type {string} */ twd, /** @type {string} */ breakeven, /** @type {string} */ amount) =>
+      `Break-even: ${usd} ÷ ${twd} ≈ ${breakeven}. For USD ${amount}, USD usually wins if each dollar costs under this with fees.`,
     fx_explain_your_cost_below: (/** @type {string} */ cost, /** @type {string} */ breakeven) =>
       `Each dollar costs you ${cost} (fee included), below ${breakeven}, so bringing USD gets you more.`,
     fx_explain_your_cost_above: (/** @type {string} */ cost, /** @type {string} */ breakeven) =>
       `Each dollar costs you ${cost} (fee included), above ${breakeven}, so bringing TWD gets you more.`,
     fx_explain_your_cost_even: (/** @type {string} */ cost) => `Each dollar costs you ${cost} (fee included).`,
-    fx_explain_amount_default: 'The amount defaults to USD 1,000; you can change it where you enter your rate.',
+    fx_explain_amount_default: 'You can change the default USD 1,000 when you estimate your cost.',
     fx_explain_note: 'Counter rates are not real-time and may differ.',
     fx_explain_unavailable: 'This branch has no valid quotes right now, so there is nothing to calculate.',
     filter_option_count: (/** @type {string} */ label, /** @type {number} */ n) => `${label} (${n})`,

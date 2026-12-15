@@ -8,7 +8,7 @@
 [Netlify 維運手冊](../../../superrich1965-netlify-runbook.zh-TW.md)。
 
 後續更新：PR #18 已於 10/24 上線並重新綁定 collector，09:30、10:00 兩輪自動排程驗收通過，詳見
-[10/24 正式上線與新版驗收](../../../superrich1965-netlify-pr18-release-2026-10-24.zh-TW.md)。
+[10/24 正式上線與新版驗收](superrich1965-netlify-pr18-release-2026-10-24.zh-TW.md)。
 以下保留 10/23 當日的驗收紀錄與結論。
 
 ## 部署與控制

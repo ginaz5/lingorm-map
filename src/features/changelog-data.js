@@ -12,7 +12,8 @@
  */
 /** @typedef {{ dateKey: string, publishTime: number, items: ChangelogItem[] }} ChangelogDateGroup */
 
-export const CURRENT_CHANGELOG_RELEASE_ID = '2026-11-28-map-first-layout';
+export const CURRENT_CHANGELOG_RELEASE_ID = '2026-12-15-usd-twd-compare';
+const MAP_FIRST_RELEASE_ID = '2026-11-28-map-first-layout';
 const ORANGE_RATES_RELEASE_ID = '2026-10-31-orange-rates-home-and-resources';
 
 /**
@@ -22,6 +23,34 @@ const ORANGE_RATES_RELEASE_ID = '2026-10-31-orange-rates-home-and-resources';
  * @type {ChangelogItem[]}
  */
 export const CHANGELOG = [
+  {
+    id: 'feat-027',
+    title: {
+      zh: '帶美金還是台幣？',
+      en: 'Bring USD or TWD?',
+    },
+    description: {
+      zh: '綠標、橘標分店會幫你判斷該帶美金還是台幣。填入在台灣買美金的匯率與手續費，就能看到哪一種換到的泰銖較多、多換多少。',
+      en: 'Green and orange branches now help you decide whether to bring USD or TWD. Enter what your bank charges for USD, fee included, to see which gets you more baht and by how much.',
+    },
+    badge: { zh: '功能', en: 'Feature' },
+    publishTime: Date.parse('2026-12-15T00:00:00Z'),
+    releaseId: CURRENT_CHANGELOG_RELEASE_ID,
+  },
+  {
+    id: 'feat-028',
+    title: {
+      zh: '設定一次，每家分店都能比',
+      en: 'Set it once for every branch',
+    },
+    description: {
+      zh: '填一次金額與匯率，每家分店都用它比較，地點清單也會直接標出帶哪種較划算。想知道怎麼算，點 ⓘ 就能看完整算式。',
+      en: 'Enter your amount and rate once: every branch compares with them, and the place list shows which currency wins at each one. Tap ⓘ to see the full calculation.',
+    },
+    badge: { zh: '功能', en: 'Feature' },
+    publishTime: Date.parse('2026-12-15T00:00:00Z'),
+    releaseId: CURRENT_CHANGELOG_RELEASE_ID,
+  },
   {
     id: 'feat-024',
     title: {
@@ -34,7 +63,7 @@ export const CHANGELOG = [
     },
     badge: { zh: '設計', en: 'Design' },
     publishTime: Date.parse('2026-11-28T00:00:00Z'),
-    releaseId: CURRENT_CHANGELOG_RELEASE_ID,
+    releaseId: MAP_FIRST_RELEASE_ID,
   },
   {
     id: 'feat-025',
@@ -48,7 +77,7 @@ export const CHANGELOG = [
     },
     badge: { zh: '功能', en: 'Feature' },
     publishTime: Date.parse('2026-11-28T00:00:00Z'),
-    releaseId: CURRENT_CHANGELOG_RELEASE_ID,
+    releaseId: MAP_FIRST_RELEASE_ID,
   },
   {
     id: 'feat-026',
@@ -62,7 +91,7 @@ export const CHANGELOG = [
     },
     badge: { zh: '功能', en: 'Feature' },
     publishTime: Date.parse('2026-11-28T00:00:00Z'),
-    releaseId: CURRENT_CHANGELOG_RELEASE_ID,
+    releaseId: MAP_FIRST_RELEASE_ID,
   },
   {
     id: 'fix-007',
@@ -76,7 +105,7 @@ export const CHANGELOG = [
     },
     badge: { zh: '改善', en: 'Improvement' },
     publishTime: Date.parse('2026-11-28T00:00:00Z'),
-    releaseId: CURRENT_CHANGELOG_RELEASE_ID,
+    releaseId: MAP_FIRST_RELEASE_ID,
   },
   {
     id: 'fix-008',
@@ -90,7 +119,7 @@ export const CHANGELOG = [
     },
     badge: { zh: '改善', en: 'Improvement' },
     publishTime: Date.parse('2026-11-28T00:00:00Z'),
-    releaseId: CURRENT_CHANGELOG_RELEASE_ID,
+    releaseId: MAP_FIRST_RELEASE_ID,
   },
   {
     id: 'feat-020',

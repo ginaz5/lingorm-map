@@ -11,7 +11,7 @@ import { FakeBlobStore, uuid } from './helpers/exchange-rates-store.mjs';
 
 const START = Date.parse('2026-10-19T01:00:00.000Z');
 const TOKEN_URL = 'https://api.superrich1965.com/front/exchange-rate/oauth2/callback';
-const RATE_URL = 'https://www.superrich1965.com/api/exchange-rate-service/v1/external-app-exchange-rate/get';
+const RATE_URL = 'https://www.superrich1965.com/spr/front/exchange-rate/get';
 const slug = 'superrich1965-58';
 const otherSlug = Object.keys(ORANGE_BRANCHES).find(value => value !== slug);
 
