@@ -268,6 +268,21 @@ test('the per-dollar cost always sits on the verdict side of the shown break-eve
   }
 });
 
+test('a fee-included cost below the shown break-even never makes TWD the better route', () => {
+  // The hint compares the cost including any fee with the displayed threshold.
+  for (const [amount, fee] of [[1_000, 0], [1_000, 100], [100, 100], [50, 0], [1_050, 300]]) {
+    for (let cost = 31_000_000; cost <= 34_000_000; cost += 3_000) {
+      const r = compareUsdTwdRoutes({
+        usdRateScaledE6: 32_900_000, usdFiftyRateScaledE6: 32_800_000, twdRateScaledE6: 1_018_500,
+        usdCostScaledE6: cost, usdAmount: amount, feeTwd: fee,
+      });
+      if (/** @type {number} */ (r.costPerDollarScaledE6) < r.breakevenScaledE6) {
+        assert.notEqual(r.verdict, 'twd', `${amount} ${fee} ${cost}`);
+      }
+    }
+  }
+});
+
 test('at the minimum amount a winning route never shows ฿0', () => {
   for (let cost = 32_000_000; cost <= 32_700_000; cost += 1_000) {
     const result = compareUsdTwdRoutes({
@@ -306,7 +321,7 @@ test('earlier per-field keys are still read until the next save replaces them', 
   storage.setItem(LEGACY_USD_COST_KEY, JSON.stringify({ version: 1, baseCostText: '32.2' }));
   assert.deepEqual(loadStoredSettings().cost, rate(32_200_000, 1), 'an even older JSON rate keeps its base rate');
 
-  assert.deepEqual(saveUsdComparison({ amountText: '1000', rateText: '32', feeText: '' }), { ok: true });
+  assert.deepEqual(saveUsdComparison({ amountText: '1000', rateText: '32', feeText: '' }), { ok: true, persisted: true });
   assert.deepEqual([...storage.items.keys()].filter(key => key !== 'lang'), [SETTINGS_STORAGE_KEY], 'the save leaves one record');
 });
 
@@ -321,7 +336,7 @@ test('saving writes all three fields in one call and never half-applies (review 
   };
   setup(t, { storage: recording });
   writes.length = 0; // setup stores the UI language
-  assert.deepEqual(saveUsdComparison({ amountText: '1,550', rateText: '31,5', feeText: '100' }), { ok: true });
+  assert.deepEqual(saveUsdComparison({ amountText: '1,550', rateText: '31,5', feeText: '100' }), { ok: true, persisted: true });
   assert.deepEqual(writes, [SETTINGS_STORAGE_KEY], 'one write for every field');
   assert.deepEqual(JSON.parse(storage.getItem(SETTINGS_STORAGE_KEY)), { v: 1, rate: '31.5', usd: 1_550, fee: 100 });
   assert.deepEqual([state.fxUsdCost, state.fxUsdAmount, state.fxFeeTwd], [rate(31_500_000, 1), 1_550, 100]);
@@ -329,7 +344,8 @@ test('saving writes all three fields in one call and never half-applies (review 
   // The reviewer's case: storage fails during the save. Nothing is half-written, so a
   // reload shows the previous complete settings rather than a new rate with an old fee.
   globalThis.localStorage = { ...recording, setItem() { throw new Error('QuotaExceededError'); } };
-  assert.deepEqual(saveUsdComparison({ amountText: '100', rateText: '32.1', feeText: '' }), { ok: true });
+  assert.deepEqual(saveUsdComparison({ amountText: '100', rateText: '32.1', feeText: '' }), { ok: true, persisted: false },
+    'the caller learns the settings last only for this visit');
   assert.deepEqual([state.fxUsdAmount, state.fxFeeTwd], [100, null], 'the new values still apply for this visit');
   globalThis.localStorage = recording;
   assert.deepEqual(loadStoredSettings(), { cost: rate(31_500_000, 1), amount: 1_550, fee: 100 });
@@ -342,7 +358,7 @@ test('saving writes all three fields in one call and never half-applies (review 
 
   // Blank amount means the default; blank or zero fee means none.
   for (const feeText of ['  ', '0']) {
-    assert.deepEqual(saveUsdComparison({ amountText: '', rateText: '32', feeText }), { ok: true });
+    assert.deepEqual(saveUsdComparison({ amountText: '', rateText: '32', feeText }), { ok: true, persisted: true });
     assert.deepEqual(JSON.parse(storage.getItem(SETTINGS_STORAGE_KEY)), { v: 1, rate: '32', usd: null, fee: null });
   }
 
@@ -418,7 +434,7 @@ function dialogDom() {
   };
 }
 
-test('opening prefills all fields in bank order, focuses the USD amount and shows the bank total', t => {
+test('opening prefills all fields in bank order, focuses the USD amount and shows your cost', t => {
   const dom = dialogDom();
   setup(t, { storage: memoryStorage({ [SETTINGS_STORAGE_KEY]: record({ rate: '32.1', usd: 1_000, fee: 100 }) }), elements: dom.elements });
   assert.ok(initUsdCostDialog(() => {}, globalThis.document));
@@ -426,18 +442,18 @@ test('opening prefills all fields in bank order, focuses the USD amount and show
   assert.equal(dom.dialog.open, true);
   assert.deepEqual([dom.amountInput.value, dom.rateInput.value, dom.feeInput.value], ['1000', '32.1', '100']);
   assert.equal(dom.focus.current, dom.amountInput);
-  assert.equal(dom.total.textContent, '銀行應收：USD 1,000 × 32.1 ＋ 手續費 100 = NT$32,200');
+  assert.equal(dom.total.textContent, '你的成本：USD 1,000 × 32.1 ＋ 手續費 100 = NT$32,200');
   assert.equal(dom.clear.hidden, false);
   assert.equal(dom.referenceLink.href, bankOfTaiwanRatesUrl('zh'));
 
   // The total follows typing, uses the default amount when blank, and hides when a field is invalid.
   dom.feeInput.type('');
-  assert.equal(dom.total.textContent, '銀行應收：USD 1,000 × 32.1 = NT$32,100');
+  assert.equal(dom.total.textContent, '你的成本：USD 1,000 × 32.1 = NT$32,100');
   dom.amountInput.type('');
   dom.rateInput.type('32.5');
-  assert.equal(dom.total.textContent, '銀行應收：USD 1,000 × 32.5 = NT$32,500');
+  assert.equal(dom.total.textContent, '你的成本：USD 1,000 × 32.5 = NT$32,500');
   dom.amountInput.type('1,550');
-  assert.equal(dom.total.textContent, '銀行應收：USD 1,550 × 32.5 = NT$50,375');
+  assert.equal(dom.total.textContent, '你的成本：USD 1,550 × 32.5 = NT$50,375');
   dom.amountInput.type('1,520');
   assert.equal(dom.total.textContent, '', 'not a multiple of 50');
   dom.amountInput.type('1,550');
@@ -458,7 +474,9 @@ test('saving persists, closes, re-renders once and returns focus; unchanged valu
   const dom = dialogDom();
   const { storage } = setup(t, { elements: dom.elements });
   let changes = 0;
-  initUsdCostDialog(() => { changes++; }, globalThis.document);
+  /** @type {boolean[]} */
+  const saved = [];
+  initUsdCostDialog(() => { changes++; }, globalThis.document, { onSaved: ({ persisted }) => { saved.push(persisted); } });
 
   openUsdCostDialog(dom.trigger);
   dom.amountInput.value = '1,000';
@@ -468,16 +486,34 @@ test('saving persists, closes, re-renders once and returns focus; unchanged valu
   assert.equal(dom.dialog.open, false);
   assert.deepEqual(JSON.parse(storage.getItem(SETTINGS_STORAGE_KEY)), { v: 1, rate: '32.10', usd: 1_000, fee: 100 });
   assert.equal(changes, 1);
+  assert.deepEqual(saved, [true], 'a changed save says the numbers are kept for every branch');
   assert.equal(dom.focus.current, dom.trigger);
 
   openUsdCostDialog(dom.trigger);
   dom.form.submit();
   assert.equal(changes, 1, 'saving the same values closes without a re-render');
+  assert.deepEqual(saved, [true], 'nor a saved notice');
 
   openUsdCostDialog(dom.trigger);
   dom.feeInput.value = '';
   dom.form.submit();
   assert.equal(changes, 2, 'dropping the fee re-renders');
+  assert.deepEqual(saved, [true, true]);
+
+  // Storage refuses the write: the notice must not claim the device kept it.
+  globalThis.localStorage = { ...storage, setItem() { throw new Error('QuotaExceededError'); } };
+  openUsdCostDialog(dom.trigger);
+  dom.rateInput.value = '32.5';
+  dom.form.submit();
+  assert.equal(changes, 3, 'the new rate still applies for this visit');
+  assert.deepEqual(saved, [true, true, false]);
+  globalThis.localStorage = storage;
+
+  openUsdCostDialog(dom.trigger);
+  dom.rateInput.value = '99';
+  dom.form.submit();
+  assert.equal(dom.dialog.open, true, 'an invalid rate keeps the dialog open');
+  assert.deepEqual(saved, [true, true, false], 'and shows no saved notice');
 });
 
 test('an invalid field keeps the dialog open with an error on that field only', t => {
@@ -618,7 +654,7 @@ test('a save in another tab fills the untouched fields of an open dialog and kee
   view.listeners.storage({ key: SETTINGS_STORAGE_KEY });
   assert.equal(changes, 1, 'the panels behind the dialog follow the other tab');
   assert.deepEqual([dom.amountInput.value, dom.rateInput.value, dom.feeInput.value], ['2000', '31.8', '150']);
-  assert.equal(dom.total.textContent, '銀行應收：USD 2,000 × 31.8 ＋ 手續費 150 = NT$63,750');
+  assert.equal(dom.total.textContent, '你的成本：USD 2,000 × 31.8 ＋ 手續費 150 = NT$63,750');
 
   dom.form.submit();
   assert.equal(dom.dialog.open, false);
@@ -655,22 +691,22 @@ test('without a saved rate the panel shows the break-even rate and an entry butt
   setup(t);
   const html = renderExchangeRates(state.data[0]);
   assert.match(html, /<div class="fx-compare-label">帶美金還是台幣？<button type="button" class="fx-compare-info"[^>]*>[\s\S]*?<\/button><\/div>/);
-  // Neutral: the hint is worked out for the default USD 1,000, so it names the
-  // notes instead of advising a route that a USD 50 purchase could reverse.
-  assert.match(html, /<div class="fx-compare-verdict">損益兩平約 NT\$32\.35／美元（USD 100，含手續費）<\/div>/);
-  assert.doesNotMatch(html, /就帶美金|較划算/);
-  assert.match(html, new RegExp(`<button type="button" class="fx-compare-set" ${USD_COST_TRIGGER_ATTRIBUTE} onclick="event\\.stopPropagation\\(\\);openUsdCostDialog\\(this\\)">輸入我的美金匯率</button>`));
+  // The hint is worked out for the default USD 1,000, so it names that amount:
+  // a USD 50 purchase could reverse it. It is a rule, not a verdict.
+  assert.match(html, /<div class="fx-compare-verdict">換 USD 1,000，如果每美元成本（含手續費）低於 NT\$32\.35，帶美金通常較划算。<\/div>/);
+  assert.doesNotMatch(html, /fx-compare-verdict is-|就帶美金/);
+  assert.match(html, new RegExp(`<button type="button" class="fx-compare-set" ${USD_COST_TRIGGER_ATTRIBUTE} onclick="event\\.stopPropagation\\(\\);openUsdCostDialog\\(this\\)">試算買美金的成本（含手續費）</button>`));
   assert.doesNotMatch(html, /fx-compare-edit|USD 1,000 =/);
 });
 
-test('with a saved rate the panel shows the verdict for the USD bought and what the bank charges', t => {
+test('with a saved rate the panel shows the verdict for the USD bought and your cost', t => {
   setup(t);
   state.exchangeRatesBySlug = { [greenSlug]: exampleQuote() };
   state.fxUsdCost = rate(32_100_000, 1);
   state.fxFeeTwd = 100;
   let html = renderExchangeRates(state.data[0]);
   assert.match(html, /class="fx-compare-verdict is-usd">帶美金較划算・換 USD 1,000 多 ฿104</);
-  assert.match(html, /<span>USD 1,000 = NT\$32,200<\/span>/);
+  assert.match(html, /<span>你的成本：USD 1,000 = NT\$32,200<\/span>/);
   assert.match(html, new RegExp(`class="fx-compare-edit" ${USD_COST_TRIGGER_ATTRIBUTE} aria-label="修改換匯金額、匯率與手續費"[^>]*>修改</button>`));
   const compareBlock = html.match(/<div class="fx-compare">[\s\S]*?\n {4}<\/div>/)?.[0] ?? '';
   assert.deepEqual([...compareBlock.matchAll(/class="(fx-compare[^"]*)"/g)].map(match => match[1]),
@@ -681,7 +717,7 @@ test('with a saved rate the panel shows the verdict for the USD bought and what 
   state.fxUsdAmount = 100;
   html = renderExchangeRates(state.data[0]);
   assert.match(html, /is-twd">帶台幣較划算・換 USD 100 的錢多 ฿81</);
-  assert.match(html, /<span>USD 100 = NT\$3,310<\/span>/);
+  assert.match(html, /<span>你的成本：USD 100 = NT\$3,310<\/span>/);
 
   // An exact tie.
   state.exchangeRatesBySlug = { [greenSlug]: greenQuote({ hundred: 33_000_000, twd: 1_000_000 }) };
@@ -697,7 +733,7 @@ test('with a saved rate the panel shows the verdict for the USD bought and what 
   html = renderExchangeRates(state.data[0]);
   assert.match(html, /Bring USD or TWD\?<button[^>]*aria-label="How this is calculated"[\s\S]*?<\/button><\/div>/);
   assert.match(html, /Bring USD · ฿104 more on USD 1,000/);
-  assert.match(html, /<span>USD 1,000 = NT\$32,200<\/span>/);
+  assert.match(html, /<span>Your cost: USD 1,000 = NT\$32,200<\/span>/);
   assert.match(html, /aria-label="Edit USD amount, rate and fee"[^>]*>Edit</);
 });
 
@@ -720,14 +756,14 @@ test('an amount needing a USD 50 note the branch does not quote is named, with t
   assert.equal(lines[0], '依這家分店現鈔買入價（USD 100、USD 50・TWD 100–2,000）：');
   assert.equal(lines[2], '帶美金：USD 1,000 × 32.90 ＋ USD 50 × 32.85 ≈ ฿34,543');
   // The average per dollar is (32,900 + 1,642.5) / 1,050 = 32.8976; ÷ 1.0185 = 32.30007.
-  assert.equal(lines[5], '損益兩平：32.8976 ÷ 1.0185 ≈ 32.30');
+  assert.equal(lines[5], '分界點：32.8976 ÷ 1.0185 ≈ 32.30');
 });
 
-test('the no-rate hint stays neutral where a USD 50 purchase reverses it (review 2 P2)', t => {
+test('the no-rate hint names the USD 1,000 it holds for, since a USD 50 purchase can reverse it (review 2 P2)', t => {
   setup(t);
   state.exchangeRatesBySlug = { [greenSlug]: greenQuote({ hundred: 32_700_000, fifty: 32_600_000 }) };
   // 32.70 ÷ 1.02 = 32.0588: the break-even for the default USD 1,000 in 100s.
-  assert.match(renderExchangeRates(state.data[0]), />損益兩平約 NT\$32\.05／美元（USD 100，含手續費）</);
+  assert.match(renderExchangeRates(state.data[0]), />換 USD 1,000（全用百元鈔），如果每美元成本（含手續費）低於 NT\$32\.05，帶美金通常較划算。</);
   // 32.00 is below that, yet USD 50 at 32.60 gets ฿1,630 against 1,600 × 1.02 = ฿1,632.
   state.fxUsdCost = rate(32_000_000, 0);
   state.fxUsdAmount = 50;
@@ -736,7 +772,43 @@ test('the no-rate hint stays neutral where a USD 50 purchase reverses it (review
   setLang('en');
   state.fxUsdCost = null;
   state.fxUsdAmount = null;
-  assert.match(renderExchangeRates(state.data[0]), />Break-even ≈ NT\$32\.05 per USD \(USD 100, fee included\)</);
+  assert.match(renderExchangeRates(state.data[0]), />For USD 1,000 in \$100 bills, USD usually wins if each dollar costs under NT\$32\.05 with fees\.</);
+});
+
+test('the USD 50 sort cannot hide the $100 assumption on either the card or the detail', t => {
+  setup(t);
+  state.exchangeSort = 'USD_50';
+  for (const fifty of [32_600_000, null]) {
+    state.exchangeRatesBySlug = { [greenSlug]: greenQuote({ hundred: 32_700_000, fifty }) };
+    for (const language of ['zh', 'en']) {
+      setLang(language);
+      for (const compact of [false, true]) {
+        const html = renderExchangeRates(state.data[0], { compact });
+        assert.match(html, language === 'zh' ? /USD 1,000（全用百元鈔）/ : /USD 1,000 in \$100 bills/);
+        if (fifty) assert.match(html, /class="fx-best"/);
+      }
+    }
+  }
+});
+
+test('the cost estimate includes an optional fee even when the bank rate alone is below the threshold', t => {
+  setup(t);
+  quoteOrange();
+  const row = state.data[1];
+  for (const language of ['zh', 'en']) {
+    setLang(language);
+    const html = renderExchangeRates(row);
+    assert.match(html, language === 'zh' ? /試算買美金的成本（含手續費）/ : /Estimate USD cost with fees/);
+    assert.doesNotMatch(html, /全用百元鈔|in \$100 bills/);
+    assert.equal(T[language].fx_cost_title, language === 'zh' ? '試算買美金的成本' : 'Cost of buying USD');
+    assert.equal(T[language].fx_fee_label, language === 'zh' ? '銀行另收的手續費（選填）' : 'Extra bank fee (optional)');
+  }
+  setLang('zh');
+  state.fxUsdCost = rate(32_350_000);
+  assert.match(renderExchangeRates(row), /is-usd">帶美金較划算/);
+  state.fxFeeTwd = 100;
+  assert.match(renderExchangeRates(row), /is-twd">帶台幣較划算/);
+  assert.match(renderRouteExplanation(row.id, 'orange'), /每美元成本（含手續費）32\.45，高於 32\.39/);
 });
 
 test('an "about the same" explanation shows only the per-dollar cost (review 2 P3)', t => {
@@ -765,7 +837,7 @@ test('the English explanation lists mixed notes with an English comma', t => {
 test('list cards show only the verdict line, worded exactly as in the place detail', t => {
   setup(t);
   let html = renderExchangeRates(state.data[0], { compact: true });
-  assert.ok(html.includes('<div class="fx-compare is-compact"><div class="fx-compare-verdict">損益兩平約 NT$32.35／美元（USD 100，含手續費）</div></div>'));
+  assert.ok(html.includes('<div class="fx-compare is-compact"><div class="fx-compare-verdict">換 USD 1,000，如果每美元成本（含手續費）低於 NT$32.35，帶美金通常較划算。</div></div>'));
   assert.doesNotMatch(html, /fx-compare-label|<button/);
 
   state.exchangeRatesBySlug = { [greenSlug]: exampleQuote() };
@@ -807,7 +879,7 @@ test('orange branches price 50 and 100 notes at their shared USD 50/100 rate', t
   quoteOrange();
   let html = renderExchangeRates(state.data[1]);
   assert.match(html, /fx-panel is-exchange-orange/);
-  assert.match(html, /損益兩平約 NT\$32\.39／美元（USD 50\/100，含手續費）/);
+  assert.match(html, /換 USD 1,000，如果每美元成本（含手續費）低於 NT\$32\.39，帶美金通常較划算。/);
   state.fxUsdCost = rate(32_000_000, 0);
   state.fxUsdAmount = 1_050;
   html = renderExchangeRates(state.data[1]);
@@ -837,11 +909,11 @@ test('the explanation works the verdict through in bank order and adds up to the
   state.fxFeeTwd = 100;
   assert.deepEqual(explanationText(renderRouteExplanation(greenSlug, 'green')), [
     '依這家分店現鈔買入價（USD 100・TWD 100–2,000）：',
-    '在台灣換 USD 1,000：1,000 × 32.1 ＋ 手續費 100 = NT$32,200',
+    '你的成本：USD 1,000 × 32.1 ＋ 手續費 100 = NT$32,200',
     '帶美金：USD 1,000 × 32.90 ≈ ฿32,900',
     '帶台幣：同樣的 NT$32,200 × 1.0185 ≈ ฿32,796',
     '相差 ฿104，帶美金較划算。',
-    '損益兩平：32.90 ÷ 1.0185 ≈ 32.30',
+    '分界點：32.90 ÷ 1.0185 ≈ 32.30',
     '你的每美元成本（含手續費）32.20，低於 32.30，所以帶美金較划算。',
     T.zh.fx_explain_note,
   ]);
@@ -850,7 +922,7 @@ test('the explanation works the verdict through in bank order and adds up to the
   // No fee: the bank line drops the fee.
   state.fxFeeTwd = null;
   assert.deepEqual(explanationText(renderRouteExplanation(greenSlug, 'green')).slice(1, 5), [
-    '在台灣換 USD 1,000：1,000 × 32.1 = NT$32,100',
+    '你的成本：USD 1,000 × 32.1 = NT$32,100',
     '帶美金：USD 1,000 × 32.90 ≈ ฿32,900',
     '帶台幣：同樣的 NT$32,100 × 1.0185 ≈ ฿32,694',
     '相差 ฿206，帶美金較划算。',
@@ -864,7 +936,7 @@ test('the break-even never contradicts the verdict (review P2)', t => {
   state.fxUsdCost = rate(32_290_000);
   let lines = explanationText(renderRouteExplanation(greenSlug, 'green'));
   assert.equal(lines[4], '相差不到 0.1%，視為差不多。');
-  assert.equal(lines[5], '損益兩平：32.90 ÷ 1.0185 ≈ 32.30');
+  assert.equal(lines[5], '分界點：32.90 ÷ 1.0185 ≈ 32.30');
   assert.equal(lines[6], '你的每美元成本（含手續費）32.29。');
   assert.ok(lines.every(line => !/就帶美金|較划算/.test(line) || line.startsWith('相差')), lines.join('\n'));
 
@@ -895,24 +967,23 @@ test('without a rate the explanation shows the formula, the default amount and t
   setup(t);
   assert.deepEqual(explanationText(renderRouteExplanation(greenSlug, 'green')), [
     '依這家分店現鈔買入價（USD 100・TWD 100–2,000）：',
-    '在台灣換 USD 1,000：1,000 × 你的美金匯率（＋手續費）',
+    '你的成本：USD 1,000 × 銀行匯率 ＋ 手續費（如有）',
     '帶美金：USD 1,000 × 33.00 ≈ ฿33,000',
     '帶台幣：同樣的台幣 × 1.02',
-    T.zh.fx_explain_result_pending,
-    // Neutral, like the panel: the direction depends on the amount and fee entered.
-    '損益兩平：33.00 ÷ 1.02 ≈ 32.35（和含手續費的每美元成本比較）',
+    '每美元成本＝你的成本（含手續費）÷ 美元金額。',
+    '分界點：33.00 ÷ 1.02 ≈ 32.35。換 USD 1,000 時，如果每美元成本低於分界點，帶美金通常較划算。',
     T.zh.fx_explain_amount_default,
     T.zh.fx_explain_note,
   ]);
 
   setLang('en');
-  assert.deepEqual(explanationText(renderRouteExplanation(greenSlug, 'green')).slice(1, 4), [
-    'Buy USD 1,000 in Taiwan: 1,000 × your USD rate (+ fee)',
+  assert.deepEqual(explanationText(renderRouteExplanation(greenSlug, 'green')).slice(1, 6), [
+    'Your cost: USD 1,000 × bank rate + any extra fee',
     'Bring USD: USD 1,000 × 33.00 ≈ ฿33,000',
     'Bring TWD: the same TWD × 1.02',
+    'Cost per dollar = your cost (including any fee) ÷ USD amount.',
+    'Break-even: 33.00 ÷ 1.02 ≈ 32.35. For USD 1,000, USD usually wins if each dollar costs under this with fees.',
   ]);
-  assert.equal(explanationText(renderRouteExplanation(greenSlug, 'green'))[5],
-    'Break-even: 33.00 ÷ 1.02 ≈ 32.35 (compare with what each dollar costs you, fee included)');
 });
 
 test('the explanation says so when quotes are gone', t => {
@@ -1018,7 +1089,7 @@ test('an open explanation follows quote updates, expiry and new settings (review
 
 // ─── Markup and strings ──────────────────────────────
 
-test('the dialog asks in bank order: USD amount, bank rate, fee, then shows the bank total', async () => {
+test('the dialog asks in bank order: USD amount, bank rate, fee, then shows your cost', async () => {
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
   const filterSheet = html.match(/<dialog class="filter-sheet"[\s\S]*?<\/dialog>/)?.[0] ?? '';
   assert.ok(filterSheet, 'filter sheet markup exists');
@@ -1049,16 +1120,23 @@ test('the dialog asks in bank order: USD amount, bank rate, fee, then shows the 
   assert.match(explainDialog, /<div class="fx-explain-body" id="fx-explain-body"><\/div>/);
 });
 
+test('main wires onSaved to the snackbar: saved on this device, or this visit only', async () => {
+  // Source check only: when onSaved fires is covered by the dialog tests above.
+  const main = await readFile(new URL('../src/main.js', import.meta.url), 'utf8');
+  assert.match(main, /onSaved: \(\{ persisted \}\) => showSnackbar\(t\(persisted \? 'fx_cost_saved' : 'fx_cost_saved_session'\), 5000\)/);
+  assert.notEqual(T.zh.fx_cost_saved_session, T.zh.fx_cost_saved);
+  assert.doesNotMatch(T.zh.fx_cost_saved_session, /已儲存/);
+  assert.doesNotMatch(T.en.fx_cost_saved_session, /Saved/);
+});
+
 test('every comparison string is translated in both languages, and the fee is a field, not a note', () => {
   const pattern = /^fx_(compare|usd_cost|usd_amount|fee|cost|explain)_/;
   const keys = Object.keys(T.zh).filter(key => pattern.test(key));
-  assert.equal(keys.length, 50);
+  assert.equal(keys.length, 53);
   assert.deepEqual(Object.keys(T.en).filter(key => pattern.test(key)).sort(), [...keys].sort());
-  // "USD 1,000 = NT$32,200" is the same in both languages.
-  const languageNeutral = new Set(['fx_compare_bank_total']);
   for (const key of keys) {
     assert.equal(typeof T.en[key], typeof T.zh[key], `en ${key}`);
-    if (!languageNeutral.has(key)) assert.notEqual(String(T.en[key]), String(T.zh[key]), `${key} should be translated`);
+    assert.notEqual(String(T.en[key]), String(T.zh[key]), `${key} should be translated`);
   }
   assert.doesNotMatch(T.zh.fx_explain_note, /手續費/);
   assert.doesNotMatch(T.en.fx_explain_note, /fee/);

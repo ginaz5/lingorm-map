@@ -5,7 +5,8 @@ import { recordTransportTimeout } from '../netlify/functions/_shared/exchange-ra
 
 const HELPER = fileURLToPath(new URL('./exchange-rates-1965-python-http.py', import.meta.url));
 const TOKEN_URL = 'https://api.superrich1965.com/front/exchange-rate/oauth2/callback';
-const RATE_URL = 'https://www.superrich1965.com/api/exchange-rate-service/v1/external-app-exchange-rate/get';
+// Must equal RATE_URL in exchange-rates-1965-anonymous.mjs and the Python helper.
+const RATE_URL = 'https://www.superrich1965.com/spr/front/exchange-rate/get';
 const MAX_OUTPUT = 7 * 1024 * 1024; // JSON escaping can expand a bounded 1 MiB body sixfold.
 const DIAGNOSTIC_HEADERS = ['content-type', 'cf-mitigated', 'cf-ray', 'retry-after'];
 // Per-HTTP-call cap. Netlify egress to the source showed intermittent >12s stalls,

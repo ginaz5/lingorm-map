@@ -387,7 +387,9 @@ const handleExchangeChange = change => {
   // An open "How is it calculated?" must follow quote updates and expiry.
   refreshRouteExplanation();
 };
-initUsdCostDialog(() => handleExchangeChange({}));
+initUsdCostDialog(() => handleExchangeChange({}), document, {
+  onSaved: ({ persisted }) => showSnackbar(t(persisted ? 'fx_cost_saved' : 'fx_cost_saved_session'), 5000),
+});
 initRouteExplanation(renderRouteExplanation);
 initExchangeRates(handleExchangeChange);
 initBranchQueries(() => {

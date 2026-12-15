@@ -133,6 +133,8 @@ npm run build
 
 Merging to `main` triggers a Netlify production deploy. The `main` ruleset blocks direct pushes, force-pushes, and deletion; every change goes through a PR.
 
+Netlify charges credits only for production deploys: 15 credits for each merge to `main` that builds. Deploy Previews are free, apart from the function compute they use. Save credits by merging less often, not by avoiding previews.
+
 ### Permissions at a glance
 
 | Action | Without asking | Owner approval required |
@@ -151,7 +153,7 @@ Merging to `main` triggers a Netlify production deploy. The `main` ruleset block
 ### Branches
 
 - Branch from the latest `origin/main`. Use the branch name the platform assigns (for example `claude/...`). Otherwise use `codex/<topic>` or `claude/<topic>`.
-- One topic per branch and PR. An unrelated urgent fix may ride along only with its own PR section and risk level.
+- One topic per branch and PR. An unrelated urgent fix, or a small docs change that would otherwise need its own production deploy, may ride along on an open PR. Give it its own PR section and risk level.
 - Do not push to or rewrite another agent's or the owner's branch unless asked.
 
 ### Commits
@@ -159,7 +161,9 @@ Merging to `main` triggers a Netlify production deploy. The `main` ruleset block
 - Commit once verification for that change passes. Keep commits logical and self-contained.
 - Subject: imperative, sentence case, at most about 72 characters, no Conventional Commit prefix (for example `Retry SuperRich 1965 rate timeouts safely`). Body: what changed and why.
 - Keep any attribution trailers your platform requires.
-- Docs-only changes (every changed file is `*.md`): add `[skip netlify]` to the subject to save Netlify build credits. Never use it when the PR touches anything else, and never put it on the latest commit of a PR that changes code. Never use `[skip ci]`, because it also skips the required `test` check and blocks the merge.
+- Docs-only PRs (every changed file is `*.md`): put `[skip netlify]` in the PR title and every commit subject, so the merge skips the production deploy.
+- Never put `[skip netlify]` in any commit of a PR that changes anything else. The repository's squash message lists every commit, so a leftover marker would skip the production deploy of that code.
+- Never use `[skip ci]`, because it also skips the required `test` check and blocks the merge.
 - Stage files explicitly. Never commit `.env`, secrets, `dist/`, `data/locations.next.csv`, `.local-state/`, or local media.
 
 ### Pull requests
@@ -214,7 +218,7 @@ After merging, report the merge commit. For Tier 3 exchange-rate changes, list t
 - Skip hooks (`--no-verify`), or skip, disable, or weaken tests to get a green check.
 - Merge with failing or pending required checks, or bypass the ruleset.
 - Close or merge PRs, or delete branches, that are outside your task.
-- Repeatedly trigger Netlify builds. Verify locally first; Deploy Preview credits are limited.
+- Merge to `main` more often than needed. Each production deploy costs 15 Netlify credits; batch small follow-ups into an open PR instead.
 
 ## Completion Report
 

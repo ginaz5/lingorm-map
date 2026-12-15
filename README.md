@@ -39,14 +39,14 @@ USD／TWD 指定面額買入價、橘色 marker／群聚，以及地點資訊面
 排序選單保留並說明暫時不可用。地點載入失敗提供保留搜尋與篩選的重試入口；
 快捷篩選列提供更多選項箭頭，清單操作按鈕至少 44×44px，並允許頁面縮放。
 兩品牌分店面板在 USD（綠標 USD 100、橘標 USD 50/100）與 TWD 都有有效報價時，
-比較帶美金或台幣：未填匯率時以中性語句顯示預設 USD 1,000 的損益兩平點，標明採用的面額且含手續費
-（例如「損益兩平約 NT$32.35／美元（USD 100，含手續費）」），不直接建議帶哪一種；使用者在地點資訊面板按
-「輸入我的美金匯率」開啟對話框（桌機置中、手機底部 sheet），依銀行櫃檯順序填：要換多少美金
-（選填，50 的倍數，預設 USD 1,000）、銀行匯率 1 USD = ? TWD（必填）、手續費（選填，NT$），
-並即時顯示「銀行應收」台幣總額。比較帶這筆美金，與帶同樣台幣總額（含手續費）各換到多少泰銖。
-儲存後面板與清單卡片都顯示同一句結論，例如「帶美金較划算・換 USD 1,000 多 ฿104」；
-地點資訊面板另列「USD 1,000 = NT$32,200」與修改按鈕；標題旁的 ⓘ 開啟「怎麼算？」，用該分店的
-現鈔買入價（標明採用的面額）逐步算出銀行應收、兩條路線、差額與損益兩平點。
+比較帶美金或台幣。未填匯率時會提示「換 USD 1,000，如果每美元成本（含手續費）低於 NT$32.35，帶美金通常較划算。」
+綠標兩種面額價格不同或缺 USD 50 報價時，提示會註明「全用百元鈔」。在地點資訊面板按
+「試算買美金的成本（含手續費）」開啟對話框（桌機置中、手機底部 sheet），依銀行櫃檯順序填入要換多少美金
+（選填，50 的倍數，預設 USD 1,000）、銀行匯率 1 USD = ? TWD（必填）、銀行另收的手續費（選填，NT$），
+並即時顯示「你的成本」台幣總額。比較帶這筆美金，與帶同樣台幣總額（含手續費）各換到多少泰銖。
+儲存後短暫提示「已儲存在這台裝置，所有分店都用這組數字比較。」（瀏覽器拒絕寫入時改為「只在這次瀏覽有效，重新整理後不會保留。」），面板與清單卡片都顯示同一句結論，例如「帶美金較划算・換 USD 1,000 多 ฿104」；
+地點資訊面板另列「你的成本：USD 1,000 = NT$32,200」與修改按鈕；標題旁的 ⓘ 開啟「怎麼算？」，用該分店的
+現鈔買入價（標明採用的面額）逐步算出你的成本、兩條路線、差額與分界點。
 綠標的 USD 100 與 USD 50 鈔各用各自的買入價，分店沒有 USD 50 報價時直接說明無法比較；「怎麼算？」開著時會隨報價更新、
 到期與設定變更一起重算。設定以單一 JSON 紀錄存本機（`localStorage` 鍵 `fx_usd_compare`）；
 對話框開著時另一個分頁儲存，只更新還沒動過的欄位。
@@ -369,7 +369,9 @@ ruleset blocks direct pushes and force-pushes, so every change goes through a PR
 AI agents may commit, push, and open PRs on their own. Whether an agent may also
 merge depends on the merge tier of the changed files (general, UI, or high-risk);
 see [AGENTS.md § Git and Deployment](AGENTS.md#git-and-deployment). PRs that only
-change `*.md` files carry `[skip netlify]` in the title to save build credits.
+change `*.md` files carry `[skip netlify]` in the title. Netlify charges credits
+only for production deploys (15 per merge that builds); Deploy Previews are free
+apart from function compute.
 
 Location data ships as a committed snapshot: export from Notion, validate, then
 update `data/locations.csv` and deploy. See the Location data workflow commands
@@ -453,11 +455,11 @@ validation and therefore blocks the build/deploy path. Paused and inactive
 drafts may remain unclassified until they are ready to publish.
 
 The supported countries are Thailand (`TH`), Vietnam (`VN`), Taiwan (`TW`),
-Hong Kong (`HK`), Macau (`MO`), Japan (`JP`), and the United Arab Emirates (`AE`).
-Taiwan destinations are `taipei`,
-`taichung`, `kaohsiung`, `tainan`, and `hualien`; Hong Kong and Macau use
-`hong-kong` and `macau` respectively; Japan currently supports `tokyo` (東京 / Tokyo),
-and the United Arab Emirates supports `dubai` (杜拜 / Dubai).
+Hong Kong (`HK`), Macau (`MO`), Japan (`JP`), the United Arab Emirates (`AE`),
+and South Korea (`KR`). Taiwan destinations are `taipei`, `taichung`, `kaohsiung`,
+`tainan`, and `hualien`. Hong Kong and Macau use `hong-kong` and `macau` respectively.
+Japan supports `tokyo` (東京 / Tokyo), the United Arab Emirates supports `dubai`
+(杜拜 / Dubai), and South Korea supports `seoul` (首爾 / Seoul).
 Thailand also supports `nakhon-pathom` (佛統府 / Nakhon Pathom), including
 Sam Phran. The existing Thailand and Vietnam keys remain stable.
 

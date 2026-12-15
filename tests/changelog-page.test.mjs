@@ -19,8 +19,8 @@ test('changelog data is newest-first and has bilingual copy', () => {
 
   const latest = CHANGELOG[0];
   assert.equal(new Date(latest.publishTime).getUTCFullYear(), 2026);
-  assert.equal(localizeChangelogItem(latest, 'zh').title, '像地圖 App 一樣瀏覽');
-  assert.equal(localizeChangelogItem(latest, 'en').title, 'Browse like a maps app');
+  assert.equal(localizeChangelogItem(latest, 'zh').title, '帶美金還是台幣？');
+  assert.equal(localizeChangelogItem(latest, 'en').title, 'Bring USD or TWD?');
   assert.equal(new Set(CHANGELOG.map(item => item.id)).size, CHANGELOG.length);
   for (const item of CHANGELOG) {
     for (const language of ['zh', 'en']) {
@@ -32,13 +32,16 @@ test('changelog data is newest-first and has bilingual copy', () => {
   const currentReleaseItems = CHANGELOG.filter(
     item => item.releaseId === CURRENT_CHANGELOG_RELEASE_ID,
   );
-  assert.equal(CURRENT_CHANGELOG_RELEASE_ID, '2026-11-28-map-first-layout');
-  assert.deepEqual(currentReleaseItems.map(item => item.id), [
-    'feat-024', 'feat-025', 'feat-026', 'fix-007', 'fix-008',
-  ]);
+  assert.equal(CURRENT_CHANGELOG_RELEASE_ID, '2026-12-15-usd-twd-compare');
+  assert.deepEqual(currentReleaseItems.map(item => item.id), ['feat-027', 'feat-028']);
   assert.ok(currentReleaseItems.every(item => item.publishTime === latest.publishTime));
   assert.ok(currentReleaseItems.every(item =>
     item.title.zh && item.title.en && item.description.zh && item.description.en));
+  assert.deepEqual(
+    CHANGELOG.filter(item => item.releaseId === '2026-11-28-map-first-layout')
+      .map(item => item.id),
+    ['feat-024', 'feat-025', 'feat-026', 'fix-007', 'fix-008'],
+  );
   assert.deepEqual(
     CHANGELOG.filter(item => item.releaseId === '2026-10-31-orange-rates-home-and-resources')
       .map(item => item.id),
@@ -62,18 +65,20 @@ test('changelog data is newest-first and has bilingual copy', () => {
 test('changelog entries with the same UTC date share one group', () => {
   const groups = groupChangelogByDate(CHANGELOG);
 
-  assert.equal(groups[0].dateKey, '2026-11-28');
-  assert.equal(groups[0].items.length, 5);
-  assert.equal(groups[1].dateKey, '2026-10-31');
-  assert.equal(groups[1].items.length, 4);
-  assert.equal(groups[2].dateKey, '2026-09-28');
-  assert.equal(groups[2].items.length, 5);
-  assert.equal(groups[3].dateKey, '2026-09-25');
-  assert.equal(groups[3].items.length, 3);
-  assert.equal(groups[4].dateKey, '2026-08-09');
+  assert.equal(groups[0].dateKey, '2026-12-15');
+  assert.equal(groups[0].items.length, 2);
+  assert.equal(groups[1].dateKey, '2026-11-28');
+  assert.equal(groups[1].items.length, 5);
+  assert.equal(groups[2].dateKey, '2026-10-31');
+  assert.equal(groups[2].items.length, 4);
+  assert.equal(groups[3].dateKey, '2026-09-28');
+  assert.equal(groups[3].items.length, 5);
+  assert.equal(groups[4].dateKey, '2026-09-25');
   assert.equal(groups[4].items.length, 3);
-  assert.equal(groups[5].dateKey, '2026-07-30');
-  assert.equal(groups[5].items.length, 7);
+  assert.equal(groups[5].dateKey, '2026-08-09');
+  assert.equal(groups[5].items.length, 3);
+  assert.equal(groups[6].dateKey, '2026-07-30');
+  assert.equal(groups[6].items.length, 7);
   assert.equal(groups.length < CHANGELOG.length, true);
 });
 

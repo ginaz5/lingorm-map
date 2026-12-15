@@ -21,7 +21,7 @@ import { lang, setLang, t } from '../src/core/i18n.js';
 import { state } from '../src/core/state.js';
 
 test('destination taxonomy exposes stable countries and valid pairs', () => {
-  assert.deepEqual(COUNTRY_CODES, ['TH', 'VN', 'TW', 'HK', 'MO', 'JP', 'AE']);
+  assert.deepEqual(COUNTRY_CODES, ['TH', 'VN', 'TW', 'HK', 'MO', 'JP', 'AE', 'KR']);
   assert.deepEqual(DESTINATION_KEYS, [
     'bangkok',
     'khon-kaen',
@@ -43,6 +43,7 @@ test('destination taxonomy exposes stable countries and valid pairs', () => {
     'macau',
     'tokyo',
     'dubai',
+    'seoul',
   ]);
   assert.equal(isValidDestinationPair('TH', 'bangkok'), true);
   assert.equal(isValidDestinationPair('TH', 'chonburi'), true);
@@ -61,6 +62,9 @@ test('destination taxonomy exposes stable countries and valid pairs', () => {
   assert.equal(isValidDestinationPair('AE', 'dubai'), true);
   assert.equal(isValidDestinationPair('TH', 'dubai'), false);
   assert.equal(isValidDestinationPair('AE', 'bangkok'), false);
+  assert.equal(isValidDestinationPair('KR', 'seoul'), true);
+  assert.equal(isValidDestinationPair('JP', 'seoul'), false);
+  assert.equal(isValidDestinationPair('KR', 'tokyo'), false);
 });
 
 test('destination menu height stays above the mobile panel boundary', () => {
@@ -176,6 +180,7 @@ for (const [countryCode, destinationKey, translations] of [
   ['TH', 'nakhon-pathom', [['zh', '泰國', '佛統府'], ['en', 'Thailand', 'Nakhon Pathom']]],
   ['JP', 'tokyo', [['zh', '日本', '東京'], ['en', 'Japan', 'Tokyo']]],
   ['AE', 'dubai', [['zh', '阿拉伯聯合大公國', '杜拜'], ['en', 'United Arab Emirates', 'Dubai']]],
+  ['KR', 'seoul', [['zh', '韓國', '首爾'], ['en', 'South Korea', 'Seoul']]],
 ]) test(`${destinationKey} appears under its country in both languages only after a location is published`, () => {
   const groups = { innerHTML: '', querySelectorAll: () => [] };
   const elements = new Map([

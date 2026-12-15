@@ -297,10 +297,11 @@ HERE Maps 主題同步：依 `getHereBaseLayer()` 切換可用的日間／夜間
 **資料契約：** taxonomy 集中在 `src/data/destinations.js`。每個 `Published`
 地點必須具備受支援且互相匹配的 `Country Code` 與 `Destination Key`；
 匯出快照驗證失敗即阻擋 build/deploy。`Paused`／`Inactive` 草稿可暫時未分類。
-目前支援 `TH`、`VN`、`TW`、`HK`、`MO`、`JP`、`AE`；台灣目的地為 `taipei`、
+目前支援 `TH`、`VN`、`TW`、`HK`、`MO`、`JP`、`AE`、`KR`。台灣目的地為 `taipei`、
 `taichung`、`kaohsiung`、`tainan`、`hualien`，香港與澳門分別使用
 `hong-kong`、`macau`，日本目前支援 `tokyo`（東京 / Tokyo），阿拉伯聯合大公國
-支援 `dubai`（杜拜 / Dubai）。泰國新增 `nakhon-pathom`（佛統府 / Nakhon Pathom），
+支援 `dubai`（杜拜 / Dubai），韓國支援 `seoul`（首爾 / Seoul）。
+泰國新增 `nakhon-pathom`（佛統府 / Nakhon Pathom），
 涵蓋 Sam Phran；既有泰國與越南 key 保持不變。
 
 ---
@@ -1011,6 +1012,33 @@ PR #28 第二次審查重現三個問題，皆已修正並各補回歸測試：
 - 每美元成本不一定落在 0.01 上（例如 USD 1,000 × 32.175），原本用浮點數 `toFixed(2)` 顯示成 32.17。
   `formatCents` 改用整數四捨五入（沿用 `formatUsdCost`），顯示 32.18。判斷與差額本來就用 BigInt，不受影響。
 
+#### 2026-12-15：未填提示改為標明金額的白話規則
+
+未填匯率時，清單與面板顯示「換 USD 1,000，如果每美元成本（含手續費）低於 NT$32.35，帶美金通常較划算。」
+「怎麼算？」改稱「分界點」（英文維持 Break-even），並列出每美元成本的算法。
+
+- 以「如果」引出比較條件，將「含手續費」放在每美元成本旁。按「試算買美金的成本（含手續費）」後，
+  只需填銀行另收的手續費，避免重複計入匯率已含的費用。
+- 金額取自同一次比較的 `usdAmount`。同樣 USD 1,000 可以是十張百元鈔或二十張五十元鈔。
+  綠標異價或缺 USD 50 報價時，提示註明「全用百元鈔」，即使依 USD 50 排序也能看到計算依據。
+- 分界點無條件捨去到 0.01。每美元成本略低於分界點時，兩條路線的差額仍可能不到 0.1%，
+  因此提示使用「通常較划算」，填入後仍依實際差額判斷是否「差不多」。
+- 「怎麼算？」第一步在未填與填入後都以「你的成本：」開頭，與成本對話框的即時總額同一標籤，
+  不會在儲存後改稱「在台灣換 USD …」。標籤原為「銀行應收」（以銀行角度描述），
+  改為使用者角度的「你的成本」（英文 Your cost），每美元成本的定義也改寫為「你的成本（含手續費）÷ 美元金額」。
+  地點資訊面板儲存後的「USD 1,000 = NT$32,200」也加上同一標籤，成為「你的成本：USD 1,000 = NT$32,200」，
+  因此不再是中英文相同的字串。
+- 清單卡片沿用與地點資訊同一句（2026-12-14 的規則）。以 Playwright 套 `styles.css` 量卡片寬度（12px、約 300px），
+  中文提示由 1 行變 2 行；要縮回 1 行就得拿掉金額或「含手續費」，會回到第二次審查 P2 的問題，因此維持 2 行。
+  英文原句為 3 行，改為「For USD 1,000, USD usually wins if each dollar costs under NT$32.35 with fees.」後為 2 行。
+- 「試算」容易讓人以為不會保存，但儲存後設定留在本機並套用到所有分店。對話框不加說明
+  （2026-12-14 已移除對話框說明；以 Playwright 模擬 iPhone SE（320×568，未含鍵盤）量得底部 sheet 上方仍有 118px，
+  空間不是限制，而是維持精簡；未在實機或鍵盤開啟時確認），
+  改為設定有變的儲存後以 snackbar 提示「已儲存在這台裝置，所有分店都用這組數字比較。」。
+  `initUsdCostDialog` 以 `onSaved` callback 接收提示，模組不依賴 `ui.js`。
+  寫入失敗時（例如 Safari「阻擋所有 Cookie」或儲存空間已滿）設定仍套用到這次瀏覽，`saveUsdComparison` 回傳
+  `persisted: false`，提示改為「只在這次瀏覽有效，重新整理後不會保留。」，不宣稱已存在這台裝置。
+
 ### 2026-12-04：橘標整輪預算與既有 ledger 相容
 
 [14:07Z 輪次](https://github.com/ginaz5/lingorm-map/actions/runs/47350554559)在 36 店成功發布、
@@ -1058,3 +1086,25 @@ terminal replay 仍為零來源。新短效 token retry 紀錄需要能理解該
 只支援 rate-timeout retry 的舊 reader 即使能讀 15 分鐘期限，也無法驗證這類新紀錄，回滾須保留相容讀取能力。
 
 本項仍待部署與真實來源恢復驗收；本機 mock 不代表正式重試已成功。
+
+### 2026-12-15：橘標 rate 端點改回官網 `/spr/front/exchange-rate/get`
+
+[10:07Z 輪次](https://github.com/ginaz5/lingorm-map/actions/runs/49515014491)起，
+token GET 仍回 HTTP 200，但 rate POST `/api/exchange-rate-service/v1/external-app-exchange-rate/get`
+對 88、89 兩店都回 404（`application/json`，無 challenge）。09:37Z 同一 commit 才完成 38 店發布，
+連續 4 輪經不同 Cloudflare 節點都是 404，判斷為上游移除該路由，不是本站程式或單一分店問題。
+404 屬不可重試的 HTTP 錯誤，第一店失敗即停止整輪；第 3 次失敗觸發 1 小時 breaker，
+其後輪次以 `cooldown` 略過並顯示綠勾，期間 38 店報價全部過期。
+
+使用者在官網 DevTools 確認頁面改打 `POST /spr/front/exchange-rate/get`：payload 與既有
+`filters`（company_code／branch_no）相同，沒有 `Authorization` header；回應 envelope 與
+`data.datas[].denom_list[]` 欄位不變，既有 parser 可解析 USD 100-50 與 TWD 1000-100 買入價。
+
+先只換三層 transport 的固定 rate URL（Node 匿名 session、Python wrapper 白名單、Python helper），
+保留 token GET 與 Bearer header，維持每店 token＋rate 的來源請求計數、診斷、retry 資格、
+ledger 與 runbook 契約。官網本身不送 token，因此 Bearer header 是否被接受只能由正式輪次驗證；
+若改後回 400／401，再評估移除 token 階段（會牽動 2026-10-23 與 2026-12-07 的 token 規則）。
+路徑同主機但 WAF 規則可能不同，GitHub runner 是否遇到 challenge 也待實測；403／challenge 仍沿用既有冷卻。
+Python helper 的 URL 改以字面值固定於測試，避免三層常數只改其一時離線測試仍全數通過。
+
+本項尚未部署；不清除 breaker 或 guard 來提前驗收。
