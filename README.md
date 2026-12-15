@@ -360,6 +360,12 @@ Get a HERE API key at [developer.here.com](https://developer.here.com) → Proje
 netlify dev        # http://localhost:8888
 ```
 
+To test the full exchange-rate UI locally, first run
+`npm run fx:local -- seed --source fixture` for all 64 branches with synthetic test rates,
+or `npm run fx:local -- seed --source production` to copy complete, still-valid public
+production quotes without changing their timestamps. Both write only the Netlify Dev
+Blobs sandbox. See [the local cache walkthrough](note/LOCAL_TESTING.md#localhost-完整匯率快取與-pr-28-操作驗收).
+
 This runs Vite + Netlify Functions together. Do **not** open `index.html` directly — the Netlify Functions (`/api/config`, `/api/locations`) won't be available.
 
 ### Static type checking
