@@ -52,7 +52,7 @@ USD／TWD 指定面額買入價、橘色 marker／群聚，以及地點資訊面
 對話框開著時另一個分頁儲存，只更新還沒動過的欄位。
 計算為純前端整數運算，不新增 API。
 Netlify 提供派送、橘標只讀 API 與 Blobs；舊 Python collector／worker、建置與專用控制 CLI 已退役。
-2026-10-24 的 Netlify 正式驗收保留在[歷史上線紀錄](docs/superrich1965-netlify-pr18-release-2026-10-24.zh-TW.md)。
+2026-10-24 的 Netlify 正式驗收保留在[歷史上線紀錄](docs/archive/exchange-rates/releases/superrich1965-netlify-pr18-release-2026-10-24.zh-TW.md)。
 每輪取價先驗證實際發布的 ready／main／production 部署，固定該輪 deploy 與 SHA；
 網站換版不再需要人工更新 GitHub SHA variable，執行中換版則停止來源工作與發布。
 橘標目前只使用逐店快取；舊完整快照 API、輪詢與本機取價 CLI 已退役。綠標仍使用完整快照。
@@ -233,9 +233,10 @@ graph LR
 ## Project Structure
 
 ```
-lingorm_bangkok_map/
+lingorm-map/
 ├── index.html              # HTML markup; loads src/main.js as ES module
 ├── changelog.html          # Full bilingual changelog page
+├── 404.html                # Not-found page with a home link
 ├── styles.css              # CSS custom properties (light/dark theme)
 ├── src/
 │   ├── main.js             # Entry point — wires event listeners, boot sequence
@@ -247,9 +248,15 @@ lingorm_bangkok_map/
 │   │   └── i18n.js         # Translations (zh/en) and t()
 │   ├── data/
 │   │   ├── destinations.js # Canonical country/destination taxonomy
-│   │   └── csv-parser.js   # CSV tokenizer + parseCSV (pure functions)
+│   │   ├── csv-parser.js   # CSV tokenizer + parseCSV (pure functions)
+│   │   ├── location-categories.js, location-types.js # Category/type labels and filter values
+│   │   ├── exchange-rates.js, exchange-rates-1965*.js # SuperRich green/orange source contracts
+│   │   ├── exchange-rate-timing.js # Shared quote freshness policy
+│   │   └── fx-route-compare.js # USD vs TWD route math (pure)
 │   ├── services/
-│   │   └── submit.js       # Shared Netlify Forms submit transport
+│   │   ├── submit.js       # Shared Netlify Forms submit transport
+│   │   ├── analytics.js    # GTM dataLayer events
+│   │   └── place-history.js # Place navigation and ?place= URL history
 │   ├── map/
 │   │   ├── map.js          # Google/HERE integration and marker synchronization
 │   │   ├── viewport.js     # Insets, centring and fit padding around floating UI
@@ -260,8 +267,12 @@ lingorm_bangkok_map/
 │   │   ├── collection-info.js # Label guide interactions
 │   │   ├── filter-chips.js # Collection / category chip row
 │   │   ├── filter-sheet.js # All-filters dialog and badge
+│   │   ├── home-reset.js   # Header title resets to the default view
 │   │   ├── install-app.js  # Add to Home Screen entry
 │   │   ├── forms.js        # Issue report modal and location-data loading
+│   │   ├── fan-resources.js # Fan Resources dialog
+│   │   ├── exchange-rates.js, exchange-rates-1965-branch.js # Rate panels, polling and sorting
+│   │   ├── fx-route-compare.js # "Bring USD or TWD?" dialog and saved settings
 │   │   ├── changelog-data.js # Shared bilingual release data
 │   │   └── whats-new.js    # Changelog modal
 │   └── ui/
@@ -278,18 +289,36 @@ lingorm_bangkok_map/
 ├── netlify/
 │   └── functions/
 │       ├── config.mjs      # /api/config — returns Maps key + map ID
-│       └── locations.mjs   # /api/locations — validated Notion snapshot
+│       ├── locations.mjs   # /api/locations — validated Notion snapshot
+│       ├── exchange-rates.mjs # /api/exchange-rates — green snapshot
+│       ├── exchange-rates-fetch.mjs # Scheduled green collector
+│       ├── exchange-rates-1965-branch.mjs, -cache.mjs, -runtime.mjs # Read-only orange APIs
+│       ├── exchange-rates-1965-dispatch.mjs # Scheduled dispatcher for the orange Actions workflow
+│       └── _shared/        # Shared exchange-rate contracts, storage, breakers and source guards
+├── .github/workflows/
+│   ├── test.yml            # CI check `test`: typecheck, npm test, Python transport test
+│   └── exchange-rates-1965.yml # Orange collector (workflow_dispatch, main only)
 ├── data/
-│   └── locations.csv       # validated formal Notion export snapshot
+│   ├── locations.csv       # validated formal Notion export snapshot
+│   ├── legacy-favorite-ids.json # Favorite ID compatibility guard
+│   ├── location-snapshot-policy-v1.json # Snapshot validation policy
+│   └── superrich-branches.json, superrich1965-branches.json # Verified branch mappings
+├── config/                 # Orange Actions target configuration
 ├── scripts/
 │   ├── export-snapshot.mjs # Notion API → stable site CSV contract
-│   └── validate-location-snapshot.mjs # production snapshot deploy gate
-├── tests/                  # node:test test suite
+│   ├── validate-*.mjs      # Snapshot, favorite and branch-mapping deploy gates
+│   ├── location-verification-*.mjs # Notion ↔ snapshot verification CLI and local UI server
+│   └── exchange-rates-*.mjs, exchange-rates-1965-python-http.py # Rate control CLIs and orange collector
+├── tools/location-verification-ui/ # Local review UI for location verification
+├── tests/                  # node:test suite plus one offline Python test
+├── docs/                   # Current exchange-rate contracts and runbooks (index: docs/README.md); archive/ is history
+├── note/                   # TECH_DECISIONS, LOCAL_TESTING, analytics notes
 ├── jsconfig.json           # Strict incremental TypeScript checkJs configuration
 ├── vite.config.js          # Vite build config
-├── build.sh                # Netlify pre-build: validates env vars + snapshot
+├── build.sh                # Netlify pre-build: validates env vars, snapshot and branch mappings
 ├── netlify.toml            # build command, publish dir, functions dir, /api/* redirect
-└── note/TECH_DECISIONS.md  # Architecture decision records
+├── AGENTS.md, CLAUDE.md    # AI agent rules and repository guide
+└── TODO.md                 # Open maintenance items
 ```
 
 ---
@@ -537,8 +566,12 @@ site errors. This is the only public contribution flow.
 ## Running Tests
 
 ```bash
-node --test tests/*.test.mjs
+npm test                                                     # every tests/*.test.mjs
+python3 -I -B tests/exchange-rates-1965-python-http.test.py  # offline Python transport test
 ```
+
+The table below lists the core UI, data and function suites; `tests/` also covers
+exchange rates, the USD/TWD comparison, location verification and the changelog.
 
 | File | What it covers |
 |------|---------------|

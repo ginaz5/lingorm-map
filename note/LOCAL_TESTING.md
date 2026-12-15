@@ -1,6 +1,7 @@
 # Local Testing Before Netlify Deploy
 
-本專案使用 Netlify 免費方案時，建議先在本機完整測試，確認沒問題後才 push 到 GitHub 觸發 Netlify deploy，以節省 deploy credits。
+建議先在本機完整測試，確認沒問題後才 push 到 GitHub。Netlify 只對 production deploy（merge 到 `main`）收 credits，
+Deploy Preview 免費，但仍會用到 Functions 運算；規則見下方「省 Netlify credits 的原則」。
 
 Location 資料以已驗證的 CSV 快照隨程式版本部署：由 Notion 匯出 → 驗證 → 更新
 `data/locations.csv` → 提交部署；回滾即 `git revert` 該筆 `data/locations.csv` 變更。

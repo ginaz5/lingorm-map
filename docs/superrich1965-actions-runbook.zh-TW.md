@@ -1,10 +1,9 @@
 # SuperRich 1965：Netlify 派工、Actions 取價與手動維運
 
-更新：2026-12-07。橘標自動取價由 Netlify 定時派送 GitHub Actions，保留 `workflow_dispatch` 手動維運。
+更新：2026-12-15。橘標自動取價由 Netlify 定時派送 GitHub Actions，保留 `workflow_dispatch` 手動維運。
 來源使用 Python／Safari 傳輸，發布到 Netlify Blobs；Netlify 提供只讀 API。
 
-2026-12-07 的即將到期 token 受控重試為本機程式變更，仍待部署與真正來源輪次驗收，
-不得以本機 mock 測試推定正式站已採用新行為。
+2026-12-07 的即將到期 token 受控重試已隨 PR #30 於 2026-12-07 合併到 `main` 並部署。
 
 - Netlify 的 `exchange-rates-1965-dispatch` 以 `7,37 1-15 * * *` 派送，UTC 01:07～15:37
   （泰國 08:07～22:37），每天 30 輪。GitHub workflow 已移除 cron，避免依賴其漏跑的 timer。

@@ -92,10 +92,10 @@ Netlify dispatcher。前者會阻擋已排隊的自動 run；已開始的來源�
 
 既有 quote control、source guard epoch、breaker、冷卻、lease、unresolved marker、operation ledger、
 舊 binding 與排程收據均保留。2026-10-24 的部署與收據保留在
-[PR #18 歷史驗收](superrich1965-netlify-pr18-release-2026-10-24.zh-TW.md)，不作為目前操作指令。
+[PR #18 歷史驗收](archive/exchange-rates/releases/superrich1965-netlify-pr18-release-2026-10-24.zh-TW.md)，不作為目前操作指令。
 綠標 Netlify collector 繼續依[綠標維運手冊](../note/LOCAL_TESTING.md#換匯功能上線與維運手冊)執行。
 
 若需恢復舊 collector，先停用自動派送及 GitHub 自動取價並等待來源工作結束，核對 guard 狀態，
 再以經審閱的 Git revert 還原完整程式、打包與控制流程，經 Deploy Preview 驗證後發布。
 舊 binding 維持 disabled，恢復來源工作需依還原後實際部署重新核對。
-網站回滾不會還原 Blobs；緊急停止來源使用 source-pause，撤價使用既有 quote control disable。
+網站回滾不會還原 Blobs；緊急停止來源使用 source-pause，撤價使用既有 quote control disable（`npm run fx:1965:control -- disable --reason <code>`）。

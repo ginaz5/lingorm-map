@@ -1,3 +1,7 @@
+# Cal.com 設計參考（原 `DESIGN.md`）
+
+> 封存：2026-12-15 自專案根目錄 `DESIGN.md` 移入，內容不變。這份文件描述 Cal.com 行銷網站的 design system，是 2026-07-19 加入的外部參考，不描述 LingOrm Map 的現行設計。現行樣式以 `styles.css` 為準，版面決策見 [TECH_DECISIONS](../../note/TECH_DECISIONS.md)。
+
 ## Overview
 
 Cal.com's marketing surface is a clean, friendly modern-SaaS interface — white canvas (`{colors.canvas}` — #ffffff) with black primary CTAs (`{colors.primary}` — #111111), custom **Cal Sans** display typography, and `{colors.surface-card}` (#f5f5f5) light-gray cards holding product UI fragments. The system reads as confidently engineered without trying to impress — every band has clear hierarchy, generous whitespace, and a single primary action.
