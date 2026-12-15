@@ -236,6 +236,20 @@ function compareForBranch(slug, brand) {
   return comparison && usdCell && twdCell ? { comparison, denoms, usdCell, fiftyCell, twdCell } : null;
 }
 
+/**
+ * The USD notes a comparison prices, e.g. "USD 100", "USD 100、USD 50" or
+ * orange's "USD 50/100".
+ * @param {{usd:string, usdFifty:string}} denoms
+ * @param {{hundredsUsd:number, fiftyUsd:number}} comparison
+ */
+function usdNotesLabel(denoms, comparison) {
+  if (denoms.usdFifty === denoms.usd) return t(`fx_denom_${denoms.usd.toLowerCase()}`);
+  if (comparison.fiftyUsd > 0 && comparison.hundredsUsd > 0) {
+    return `${t('fx_denom_usd_100')}${lang === 'en' ? ', ' : '、'}${t('fx_denom_usd_50')}`;
+  }
+  return comparison.fiftyUsd > 0 ? t('fx_denom_usd_50') : t('fx_denom_usd_100');
+}
+
 /** Up to four decimals, trailing zeros trimmed to two. @param {number} scaledE6 */
 function formatAverageRate(scaledE6) {
   return (Math.round(scaledE6 / 100) / 10_000).toFixed(4).replace(/(\.\d\d\d?)0+$/, '$1').replace(/(\.\d\d)0$/, '$1');
@@ -292,7 +306,9 @@ export function renderRouteExplanation(slug, brand) {
     const ownCost = formatCents(comparison.costPerDollarScaledE6);
     steps.push(comparison.verdict === 'usd' ? t('fx_explain_your_cost_below', ownCost, breakeven)
       : comparison.verdict === 'twd' ? t('fx_explain_your_cost_above', ownCost, breakeven)
-        : t('fx_explain_your_cost_even', ownCost, breakeven));
+        // Both shown values are rounded to cents, so comparing them in words
+        // could contradict the exact 0.1% test; the result line says it.
+        : t('fx_explain_your_cost_even', ownCost));
   } else {
     steps.push(t('fx_explain_buy_pending', amount));
     steps.push(usdLine);
@@ -300,10 +316,7 @@ export function renderRouteExplanation(slug, brand) {
     steps.push(t('fx_explain_result_pending'));
     steps.push(t('fx_explain_breakeven_pending', perDollar, twdRate, breakeven));
   }
-  const usdNotes = !green ? t(`fx_denom_${denoms.usd.toLowerCase()}`)
-    : usesFifty && comparison.hundredsUsd > 0 ? `${t('fx_denom_usd_100')}、${t('fx_denom_usd_50')}`
-      : usesFifty ? t('fx_denom_usd_50') : t('fx_denom_usd_100');
-  const intro = t('fx_explain_intro', usdNotes, t(`fx_denom_${denoms.twd.toLowerCase()}`));
+  const intro = t('fx_explain_intro', usdNotesLabel(denoms, comparison), t(`fx_denom_${denoms.twd.toLowerCase()}`));
   return `<p class="fx-explain-intro">${intro}</p>
     <ol class="fx-explain-steps">${steps.map(step => `<li>${step}</li>`).join('')}</ol>
     ${state.fxUsdAmount === null ? `<p class="fx-explain-note">${t('fx_explain_amount_default')}</p>` : ''}
@@ -324,14 +337,17 @@ export function renderRouteExplanation(slug, brand) {
 export function renderRouteCompare(slug, brand, { compact = false } = {}) {
   const found = compareForBranch(slug, brand);
   if (!found) return '';
-  const { comparison } = found;
+  const { comparison, denoms } = found;
   const amount = formatWhole(comparison.usdAmount);
   const { verdict: route } = comparison;
   // The amount needs a USD 50 note this branch does not quote: say so rather
-  // than pricing it at the USD 100 rate.
+  // than pricing it at the USD 100 rate. Before a rate is saved, state the
+  // break-even neutrally with the notes it assumes and that it includes fees,
+  // since another amount or a fee can move it.
   const verdict = comparison.missingFifty ? t('fx_compare_no_fifty', amount)
     : route === 'usd' || route === 'twd' ? t(`fx_compare_${route}`, amount, formatWhole(comparison.extraThb ?? 0))
-      : route === 'even' ? t('fx_compare_even') : t('fx_compare_breakeven', formatCents(comparison.breakevenScaledE6));
+      : route === 'even' ? t('fx_compare_even')
+        : t('fx_compare_breakeven', formatCents(comparison.breakevenScaledE6), usdNotesLabel(denoms, comparison));
   const verdictLine = `<div class="fx-compare-verdict${route ? ` is-${route}` : ''}">${verdict}</div>`;
   if (compact) return `<div class="fx-compare is-compact">${verdictLine}</div>`;
 

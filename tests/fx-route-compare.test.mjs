@@ -595,6 +595,43 @@ test('settings saved in another tab are picked up and re-rendered', t => {
   assert.equal(changes, 2);
 });
 
+test('a save in another tab fills the untouched fields of an open dialog and keeps what was typed (review 2 P3)', t => {
+  const view = fakeTarget();
+  const storage = memoryStorage({ [SETTINGS_STORAGE_KEY]: record({ rate: '32.1', usd: 1_000, fee: 100 }) });
+  const dom = dialogDom();
+  setup(t, { storage, elements: dom.elements, defaultView: view });
+  let changes = 0;
+  initUsdCostDialog(() => { changes++; }, globalThis.document);
+  openUsdCostDialog(dom.trigger);
+  dom.feeInput.type('150');
+
+  storage.setItem(SETTINGS_STORAGE_KEY, record({ rate: '31.8', usd: 2_000, fee: 0 }));
+  view.listeners.storage({ key: SETTINGS_STORAGE_KEY });
+  assert.equal(changes, 1, 'the panels behind the dialog follow the other tab');
+  assert.deepEqual([dom.amountInput.value, dom.rateInput.value, dom.feeInput.value], ['2000', '31.8', '150']);
+  assert.equal(dom.total.textContent, '銀行應收：USD 2,000 × 31.8 ＋ 手續費 150 = NT$63,750');
+
+  dom.form.submit();
+  assert.equal(dom.dialog.open, false);
+  assert.deepEqual(JSON.parse(storage.getItem(SETTINGS_STORAGE_KEY)), { v: 1, rate: '31.8', usd: 2_000, fee: 150 });
+
+  // Cleared in the other tab: untouched fields empty out and Clear hides.
+  openUsdCostDialog(dom.trigger);
+  dom.rateInput.type('32');
+  storage.removeItem(SETTINGS_STORAGE_KEY);
+  view.listeners.storage({ key: null });
+  assert.deepEqual([dom.amountInput.value, dom.rateInput.value, dom.feeInput.value], ['', '32', '']);
+  assert.equal(dom.clear.hidden, true);
+
+  // A closed dialog is left alone and refilled on the next open.
+  dom.dialog.close();
+  storage.setItem(SETTINGS_STORAGE_KEY, record({ rate: '33' }));
+  view.listeners.storage({ key: SETTINGS_STORAGE_KEY });
+  assert.equal(dom.rateInput.value, '32');
+  openUsdCostDialog(dom.trigger);
+  assert.equal(dom.rateInput.value, '33');
+});
+
 test('a page without the dialog still restores the saved settings', t => {
   setup(t, { storage: memoryStorage({ [SETTINGS_STORAGE_KEY]: record({ rate: '31.9', usd: 500 }) }) });
   assert.equal(initUsdCostDialog(() => {}, globalThis.document), null);
@@ -609,7 +646,10 @@ test('without a saved rate the panel shows the break-even rate and an entry butt
   setup(t);
   const html = renderExchangeRates(state.data[0]);
   assert.match(html, /<div class="fx-compare-label">帶美金還是台幣？<button type="button" class="fx-compare-info"[^>]*>[\s\S]*?<\/button><\/div>/);
-  assert.match(html, /<div class="fx-compare-verdict">美金匯率低於 32\.35 就帶美金<\/div>/);
+  // Neutral: the hint is worked out for the default USD 1,000, so it names the
+  // notes instead of advising a route that a USD 50 purchase could reverse.
+  assert.match(html, /<div class="fx-compare-verdict">損益兩平約 NT\$32\.35／美元（USD 100，含手續費）<\/div>/);
+  assert.doesNotMatch(html, /就帶美金|較划算/);
   assert.match(html, new RegExp(`<button type="button" class="fx-compare-set" ${USD_COST_TRIGGER_ATTRIBUTE} onclick="event\\.stopPropagation\\(\\);openUsdCostDialog\\(this\\)">輸入我的美金匯率</button>`));
   assert.doesNotMatch(html, /fx-compare-edit|USD 1,000 =/);
 });
@@ -674,10 +714,49 @@ test('an amount needing a USD 50 note the branch does not quote is named, with t
   assert.equal(lines[5], '損益兩平：32.8976 ÷ 1.0185 ≈ 32.30');
 });
 
+test('the no-rate hint stays neutral where a USD 50 purchase reverses it (review 2 P2)', t => {
+  setup(t);
+  state.exchangeRatesBySlug = { [greenSlug]: greenQuote({ hundred: 32_700_000, fifty: 32_600_000 }) };
+  // 32.70 ÷ 1.02 = 32.0588: the break-even for the default USD 1,000 in 100s.
+  assert.match(renderExchangeRates(state.data[0]), />損益兩平約 NT\$32\.05／美元（USD 100，含手續費）</);
+  // 32.00 is below that, yet USD 50 at 32.60 gets ฿1,630 against 1,600 × 1.02 = ฿1,632.
+  state.fxUsdCost = rate(32_000_000, 0);
+  state.fxUsdAmount = 50;
+  assert.match(renderExchangeRates(state.data[0]), /is-twd">帶台幣較划算・換 USD 50 的錢多 ฿2</);
+
+  setLang('en');
+  state.fxUsdCost = null;
+  state.fxUsdAmount = null;
+  assert.match(renderExchangeRates(state.data[0]), />Break-even ≈ NT\$32\.05 per USD \(USD 100, fee included\)</);
+});
+
+test('an "about the same" explanation shows only the per-dollar cost (review 2 P3)', t => {
+  setup(t);
+  // 1,000 × 32.58 = NT$32,580 × 1.02 = ฿33,232 against 1,000 × 33.20 = ฿33,200: 0.095% apart.
+  state.exchangeRatesBySlug = { [greenSlug]: greenQuote({ hundred: 33_200_000, twd: 1_020_000 }) };
+  state.fxUsdCost = rate(32_580_000);
+  assert.match(renderExchangeRates(state.data[0]), /is-even">帶美金或台幣都差不多</);
+  const lines = explanationText(renderRouteExplanation(greenSlug, 'green'));
+  assert.equal(lines[4], '相差不到 0.1%，視為差不多。');
+  // The rounded break-even 32.54 would read as 0.12% away, so it is not set against 32.58.
+  assert.equal(lines[6], '你的每美元成本（含手續費）32.58。');
+  setLang('en');
+  assert.equal(explanationText(renderRouteExplanation(greenSlug, 'green'))[6], 'Each dollar costs you 32.58 (fee included).');
+});
+
+test('the English explanation lists mixed notes with an English comma', t => {
+  setup(t);
+  setLang('en');
+  state.exchangeRatesBySlug = { [greenSlug]: exampleQuote() };
+  state.fxUsdCost = rate(32_100_000, 1);
+  state.fxUsdAmount = 1_050;
+  assert.match(explanationText(renderRouteExplanation(greenSlug, 'green'))[0], /^Using this branch's buying rates \(USD 100, USD 50 · /);
+});
+
 test('list cards show only the verdict line, worded exactly as in the place detail', t => {
   setup(t);
   let html = renderExchangeRates(state.data[0], { compact: true });
-  assert.ok(html.includes('<div class="fx-compare is-compact"><div class="fx-compare-verdict">美金匯率低於 32.35 就帶美金</div></div>'));
+  assert.ok(html.includes('<div class="fx-compare is-compact"><div class="fx-compare-verdict">損益兩平約 NT$32.35／美元（USD 100，含手續費）</div></div>'));
   assert.doesNotMatch(html, /fx-compare-label|<button/);
 
   state.exchangeRatesBySlug = { [greenSlug]: exampleQuote() };
@@ -719,7 +798,7 @@ test('orange branches price 50 and 100 notes at their shared USD 50/100 rate', t
   quoteOrange();
   let html = renderExchangeRates(state.data[1]);
   assert.match(html, /fx-panel is-exchange-orange/);
-  assert.match(html, /美金匯率低於 32\.39 就帶美金/);
+  assert.match(html, /損益兩平約 NT\$32\.39／美元（USD 50\/100，含手續費）/);
   state.fxUsdCost = rate(32_000_000, 0);
   state.fxUsdAmount = 1_050;
   html = renderExchangeRates(state.data[1]);
@@ -777,7 +856,7 @@ test('the break-even never contradicts the verdict (review P2)', t => {
   let lines = explanationText(renderRouteExplanation(greenSlug, 'green'));
   assert.equal(lines[4], '相差不到 0.1%，視為差不多。');
   assert.equal(lines[5], '損益兩平：32.90 ÷ 1.0185 ≈ 32.30');
-  assert.equal(lines[6], '你的每美元成本（含手續費）32.29，和 32.30 相差不到 0.1%。');
+  assert.equal(lines[6], '你的每美元成本（含手續費）32.29。');
   assert.ok(lines.every(line => !/就帶美金|較划算/.test(line) || line.startsWith('相差')), lines.join('\n'));
 
   // The reviewer's second case: 32.1 is below 32.30, but USD 100 + NT$100 fee is 33.10 per dollar.

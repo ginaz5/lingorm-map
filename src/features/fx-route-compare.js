@@ -216,12 +216,16 @@ export function openUsdCostDialog(trigger = null) {
  */
 export function initUsdCostDialog(onChange, documentRoot = document) {
   applySettings(loadStoredSettings());
+  /** Set once the dialog is wired: keeps an open dialog in step with another tab. */
+  let syncOpenDialog = () => {};
   // Another tab saved or cleared the settings (key null: storage was cleared).
   documentRoot.defaultView?.addEventListener('storage', event => {
     if (event.key !== null && !STORAGE_KEYS.includes(event.key)) return;
     const before = currentSettings();
     applySettings(loadStoredSettings());
-    if (!sameSettings(before, currentSettings())) onChange();
+    if (sameSettings(before, currentSettings())) return;
+    syncOpenDialog();
+    onChange();
   });
   const dialogElement = /** @type {HTMLDialogElement|null} */ (documentRoot.getElementById('fx-cost-dialog'));
   const formElement = /** @type {HTMLFormElement|null} */ (documentRoot.getElementById('fx-cost-form'));
@@ -252,6 +256,25 @@ export function initUsdCostDialog(onChange, documentRoot = document) {
   let returnScopeId = '';
   let changed = false;
   let startedOnBackdrop = false;
+  /** Fields typed in since the dialog opened; the rest follow the saved settings. */
+  /** @type {Set<UsdField>} */
+  const edited = new Set();
+
+  /** @param {UsdField} name */
+  function savedText(name) {
+    if (name === 'rate') return state.fxUsdCost ? formatUsdCost(state.fxUsdCost) : '';
+    const value = name === 'amount' ? state.fxUsdAmount : state.fxFeeTwd;
+    return value === null ? '' : String(value);
+  }
+
+  /** Fill the untouched fields from the saved settings. */
+  function fillUntouched() {
+    for (const name of /** @type {UsdField[]} */ (['amount', 'rate', 'fee'])) {
+      const input = fields[name].input;
+      if (input && !edited.has(name)) input.value = savedText(name);
+    }
+    if (clearButton) clearButton.hidden = !state.fxUsdCost;
+  }
 
   /** @param {UsdField|null} invalidField */
   function showErrors(invalidField) {
@@ -296,12 +319,10 @@ export function initUsdCostDialog(onChange, documentRoot = document) {
     returnScopeId = /** @type {HTMLElement|null} */ (returnFocus?.closest?.('#place-detail-body, .loc-card[id]') ?? null)?.id ?? '';
     changed = false;
     startedOnBackdrop = false;
-    rateInput.value = state.fxUsdCost ? formatUsdCost(state.fxUsdCost) : '';
-    if (amountInput) amountInput.value = state.fxUsdAmount === null ? '' : String(state.fxUsdAmount);
-    if (feeInput) feeInput.value = state.fxFeeTwd === null ? '' : String(state.fxFeeTwd);
+    edited.clear();
+    fillUntouched();
     showErrors(null);
     updateTotal();
-    if (clearButton) clearButton.hidden = !state.fxUsdCost;
     // The language cannot change while the modal is open, so set it here.
     if (referenceLink) referenceLink.href = bankOfTaiwanRatesUrl(lang);
     dialog.showModal();
@@ -341,9 +362,21 @@ export function initUsdCostDialog(onChange, documentRoot = document) {
     }
     close(!sameSettings(before, currentSettings()));
   });
-  for (const input of [amountInput, rateInput, feeInput]) {
-    input?.addEventListener('input', () => { showErrors(null); updateTotal(); });
+  for (const [name, field] of /** @type {[UsdField, typeof fields.rate][]} */ (Object.entries(fields))) {
+    field.input?.addEventListener('input', () => {
+      edited.add(name);
+      showErrors(null);
+      updateTotal();
+    });
   }
+  // After another tab saves, a save here keeps what was typed in this dialog
+  // and takes the other tab's values for the untouched fields.
+  syncOpenDialog = () => {
+    if (!dialog.open) return;
+    fillUntouched();
+    showErrors(null);
+    updateTotal();
+  };
   clearButton?.addEventListener('click', () => {
     const before = currentSettings();
     clearUsdComparison();
