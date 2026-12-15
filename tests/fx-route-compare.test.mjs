@@ -441,18 +441,18 @@ test('opening prefills all fields in bank order, focuses the USD amount and show
   assert.equal(dom.dialog.open, true);
   assert.deepEqual([dom.amountInput.value, dom.rateInput.value, dom.feeInput.value], ['1000', '32.1', '100']);
   assert.equal(dom.focus.current, dom.amountInput);
-  assert.equal(dom.total.textContent, '銀行應收：USD 1,000 × 32.1 ＋ 手續費 100 = NT$32,200');
+  assert.equal(dom.total.textContent, '你的成本：USD 1,000 × 32.1 ＋ 手續費 100 = NT$32,200');
   assert.equal(dom.clear.hidden, false);
   assert.equal(dom.referenceLink.href, bankOfTaiwanRatesUrl('zh'));
 
   // The total follows typing, uses the default amount when blank, and hides when a field is invalid.
   dom.feeInput.type('');
-  assert.equal(dom.total.textContent, '銀行應收：USD 1,000 × 32.1 = NT$32,100');
+  assert.equal(dom.total.textContent, '你的成本：USD 1,000 × 32.1 = NT$32,100');
   dom.amountInput.type('');
   dom.rateInput.type('32.5');
-  assert.equal(dom.total.textContent, '銀行應收：USD 1,000 × 32.5 = NT$32,500');
+  assert.equal(dom.total.textContent, '你的成本：USD 1,000 × 32.5 = NT$32,500');
   dom.amountInput.type('1,550');
-  assert.equal(dom.total.textContent, '銀行應收：USD 1,550 × 32.5 = NT$50,375');
+  assert.equal(dom.total.textContent, '你的成本：USD 1,550 × 32.5 = NT$50,375');
   dom.amountInput.type('1,520');
   assert.equal(dom.total.textContent, '', 'not a multiple of 50');
   dom.amountInput.type('1,550');
@@ -643,7 +643,7 @@ test('a save in another tab fills the untouched fields of an open dialog and kee
   view.listeners.storage({ key: SETTINGS_STORAGE_KEY });
   assert.equal(changes, 1, 'the panels behind the dialog follow the other tab');
   assert.deepEqual([dom.amountInput.value, dom.rateInput.value, dom.feeInput.value], ['2000', '31.8', '150']);
-  assert.equal(dom.total.textContent, '銀行應收：USD 2,000 × 31.8 ＋ 手續費 150 = NT$63,750');
+  assert.equal(dom.total.textContent, '你的成本：USD 2,000 × 31.8 ＋ 手續費 150 = NT$63,750');
 
   dom.form.submit();
   assert.equal(dom.dialog.open, false);
@@ -898,7 +898,7 @@ test('the explanation works the verdict through in bank order and adds up to the
   state.fxFeeTwd = 100;
   assert.deepEqual(explanationText(renderRouteExplanation(greenSlug, 'green')), [
     '依這家分店現鈔買入價（USD 100・TWD 100–2,000）：',
-    '銀行應收：USD 1,000 × 32.1 ＋ 手續費 100 = NT$32,200',
+    '你的成本：USD 1,000 × 32.1 ＋ 手續費 100 = NT$32,200',
     '帶美金：USD 1,000 × 32.90 ≈ ฿32,900',
     '帶台幣：同樣的 NT$32,200 × 1.0185 ≈ ฿32,796',
     '相差 ฿104，帶美金較划算。',
@@ -911,7 +911,7 @@ test('the explanation works the verdict through in bank order and adds up to the
   // No fee: the bank line drops the fee.
   state.fxFeeTwd = null;
   assert.deepEqual(explanationText(renderRouteExplanation(greenSlug, 'green')).slice(1, 5), [
-    '銀行應收：USD 1,000 × 32.1 = NT$32,100',
+    '你的成本：USD 1,000 × 32.1 = NT$32,100',
     '帶美金：USD 1,000 × 32.90 ≈ ฿32,900',
     '帶台幣：同樣的 NT$32,100 × 1.0185 ≈ ฿32,694',
     '相差 ฿206，帶美金較划算。',
@@ -956,10 +956,10 @@ test('without a rate the explanation shows the formula, the default amount and t
   setup(t);
   assert.deepEqual(explanationText(renderRouteExplanation(greenSlug, 'green')), [
     '依這家分店現鈔買入價（USD 100・TWD 100–2,000）：',
-    '銀行應收：USD 1,000 × 銀行匯率 ＋ 手續費（如有）',
+    '你的成本：USD 1,000 × 銀行匯率 ＋ 手續費（如有）',
     '帶美金：USD 1,000 × 33.00 ≈ ฿33,000',
     '帶台幣：同樣的台幣 × 1.02',
-    '每美元成本＝銀行應收的台幣總額（含手續費）÷ 美元金額。',
+    '每美元成本＝你的成本（含手續費）÷ 美元金額。',
     '分界點：33.00 ÷ 1.02 ≈ 32.35。換 USD 1,000 時，如果每美元成本低於分界點，帶美金通常較划算。',
     T.zh.fx_explain_amount_default,
     T.zh.fx_explain_note,
@@ -967,10 +967,10 @@ test('without a rate the explanation shows the formula, the default amount and t
 
   setLang('en');
   assert.deepEqual(explanationText(renderRouteExplanation(greenSlug, 'green')).slice(1, 6), [
-    'Bank charges: USD 1,000 × bank rate + any extra fee',
+    'Your cost: USD 1,000 × bank rate + any extra fee',
     'Bring USD: USD 1,000 × 33.00 ≈ ฿33,000',
     'Bring TWD: the same TWD × 1.02',
-    'Cost per dollar = total TWD charged (including any fee) ÷ USD amount.',
+    'Cost per dollar = your cost (including any fee) ÷ USD amount.',
     'Break-even: 33.00 ÷ 1.02 ≈ 32.35. For USD 1,000, if your cost per dollar is below this, bringing USD usually gets you more.',
   ]);
 });
