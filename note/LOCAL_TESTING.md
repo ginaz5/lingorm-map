@@ -448,6 +448,71 @@ Dispatcher 的本機／Preview 驗證只確認零派工；使用 mock 測試固�
 正式定時派工須在合併發布並完成專用 token 設定後，再以實際 Netlify log／Actions run 驗收。
 有 snapshot 或 mapping 變更時，另跑位置、收藏相容性與兩品牌 mapping validators。
 
+### localhost 完整匯率快取與 PR #28 操作驗收
+
+先準備 `.env` 地圖設定（見本文「本機環境變數」）。若尚未連結站台，先執行 `netlify link`，
+再建立快取，確保工具與 Netlify Dev 使用同一本機 site ID。
+
+終端機 A，在專案根目錄執行：
+
+```bash
+npm run fx:local -- seed --source fixture
+netlify dev
+```
+
+`fixture` 明確代表**模擬匯率，非真實報價**。工具建立全部 26 家綠標 snapshot 與 38 家橘標
+branch quotes，以及兩品牌 control，依正式資料契約、目前時間及正常有效期產生測試資料。
+使用 SDK 的本機 Blobs server 寫入被 Git 忽略的 `.netlify/blobs-serve`、deploy ID `0`，
+與 Netlify Dev 共用快取。只修改本機報價和 control，不修改遠端儲存、source guard 或 breaker。
+不載入 `.env`、不需要 Netlify PAT，也不呼叫匯率來源或 Actions。
+
+終端機 B（也可在 Netlify Dev 執行時重新 seed）：
+
+```bash
+npm run fx:local -- status
+curl -sS http://localhost:8888/api/exchange-rates
+curl -sS http://localhost:8888/api/exchange-rates-1965-cache
+curl -sS -X POST http://localhost:8888/api/exchange-rates-1965-branch \
+  -H 'Content-Type: application/json' \
+  -H 'Origin: http://localhost:8888' \
+  --data '{"slug":"superrich1965-58"}'
+```
+
+`status` 透過正式 API reader 查核，預期綠標 `validBranches: 26`、橘標 `validBranches: 38`；
+單店 POST 也應讀到同一份快取。`status` 自行啟動短暫的本機 Blobs server，不需要網站先啟動。
+shell 若帶有 Blobs runtime context，工具拒絕執行，避免 SDK 選到外部 store。
+
+開啟 <http://localhost:8888>，依序確認：
+
+1. 按「換匯」，64 家卡片均有報價，排序可用；綠標同價 USD 顯示合併面額。
+2. 開啟綠標或橘標地點詳細資訊，按「輸入我的美金成本」。
+3. 輸入 `32` 並儲存，顯示比較結果且保留原地點；改成 `35`，比較結果隨分店匯率變動。
+4. 重新整理後成本仍保留；輸入 `abc` 顯示錯誤、原成本不變；取消也不改成本。
+5. 按「清除」移除成本，恢復未輸入成本的比較文字。切英文與深色，並在手機寬度檢查。
+6. 以下指令可切換異常情境；重新整理網站或等下一次 60 秒輪詢，報價、比較與排序應依狀態撤下。
+
+```bash
+npm run fx:local -- seed --source fixture --state expired
+npm run fx:local -- seed --source fixture --state disabled
+npm run fx:local -- seed --source fixture --state missing
+```
+
+恢復可用報價時重新執行 `npm run fx:local -- seed --source fixture`。測試超過有效期也可重新 seed，
+不必清除瀏覽器成本、收藏或重啟網站。
+
+若要改用正式站的**實際快取副本**：
+
+```bash
+npm run fx:local -- seed --source production
+npm run fx:local -- status
+```
+
+工具只 GET 固定正式站的綠標與橘標公開 API，完整驗證後才寫入本機。
+更新時間、數字、control version 與有效期保持原值，不把舊價重標成新價。
+必須兩品牌全部 64 家均有有效報價；夜間、停用、缺價、過期、網路失敗或跳轉均會拒絕匯入，
+不修改既有快取。此時可等正常取價時段再匯入，或明確選擇 `fixture` 測完整 UI。
+本流程涵蓋快取寫入、API 讀取與網站操作，不代表實際官網取價或 GitHub 排程已驗收。
+
 ### 綠標／橘標 UI 本機驗收
 
 開啟 `/tests/fixtures/orange-branch-query.html`，並排比較綠標與橘標的正式卡片及地點詳細資訊 renderer。
