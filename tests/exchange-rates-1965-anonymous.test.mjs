@@ -6,8 +6,10 @@ import { SOURCE_BASE_URL, SOURCE_USER_AGENT } from '../netlify/functions/_shared
 import { ORANGE_BRANCHES } from '../src/data/exchange-rates-1965-branch.js';
 
 const TOKEN_URL = 'https://api.superrich1965.com/front/exchange-rate/oauth2/callback';
-const RATE_URL = 'https://www.superrich1965.com/api/exchange-rate-service/v1/external-app-exchange-rate/get';
+const RATE_URL = 'https://www.superrich1965.com/spr/front/exchange-rate/get';
 const LEGACY_URL = `${SOURCE_BASE_URL}/get`;
+// Removed upstream on 2026-12-15 (HTTP 404); never accepted as collector input.
+const RETIRED_RATE_URL = 'https://www.superrich1965.com/api/exchange-rate-service/v1/external-app-exchange-rate/get';
 const START = Date.parse('2026-10-19T14:00:00.000Z');
 const slugs = Object.keys(ORANGE_BRANCHES);
 const body = (slug = slugs[0]) => JSON.stringify({ filters: [
@@ -317,8 +319,10 @@ test('invalid URLs, methods and extra payload/filter fields never make a source 
   let calls = 0;
   const source = createAnonymousApiSource({ fetchImpl: async () => { calls++; throw new Error('unexpected'); } });
   const payload = JSON.parse(body());
+  // The physical rate route is now the collector's own URL, so it is valid input.
+  assert.equal(RATE_URL, LEGACY_URL);
   const invalid = [
-    [RATE_URL, { method: 'POST', body: body() }],
+    [RETIRED_RATE_URL, { method: 'POST', body: body() }],
     [TOKEN_URL, { method: 'POST', body: body() }],
     [LEGACY_URL, { method: 'GET', body: body() }],
     [LEGACY_URL, { method: 'POST', body: '{invalid' }],

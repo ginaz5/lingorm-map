@@ -3,7 +3,10 @@ import { SOURCE_BASE_URL, SOURCE_USER_AGENT } from './exchange-rates-1965-source
 import { recordSourceRequests, readTransportTimeout, recordSourceRequestDenied } from './exchange-rates-1965-source-telemetry.mjs';
 
 const TOKEN_URL = 'https://api.superrich1965.com/front/exchange-rate/oauth2/callback';
-const RATE_URL = 'https://www.superrich1965.com/api/exchange-rate-service/v1/external-app-exchange-rate/get';
+// The official site's own rate route. The former external-app route
+// (/api/exchange-rate-service/v1/external-app-exchange-rate/get) began answering
+// 404 on 2026-12-15 while the token callback still answered 200.
+const RATE_URL = 'https://www.superrich1965.com/spr/front/exchange-rate/get';
 const REQUEST_URL = `${SOURCE_BASE_URL}/get`;
 const TOKEN_SAFETY_MS = 30_000;
 const TOKEN_RENEWAL_SKEW_MS = 2_000;

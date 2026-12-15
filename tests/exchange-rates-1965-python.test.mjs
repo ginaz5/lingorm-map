@@ -9,7 +9,7 @@ import { ORANGE_BRANCHES } from '../src/data/exchange-rates-1965-branch.js';
 import { readTransportTimeout } from '../netlify/functions/_shared/exchange-rates-1965-source-telemetry.mjs';
 
 const TOKEN_URL = 'https://api.superrich1965.com/front/exchange-rate/oauth2/callback';
-const RATE_URL = 'https://www.superrich1965.com/api/exchange-rate-service/v1/external-app-exchange-rate/get';
+const RATE_URL = 'https://www.superrich1965.com/spr/front/exchange-rate/get';
 const HELPER = fileURLToPath(new URL('../scripts/exchange-rates-1965-python-http.py', import.meta.url));
 const BODY = JSON.stringify({ filters: [
   { field: 'company_code', value: 'A04' }, { field: 'branch_no', value: '36' },

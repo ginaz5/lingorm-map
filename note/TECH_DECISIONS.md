@@ -1086,3 +1086,25 @@ terminal replay 仍為零來源。新短效 token retry 紀錄需要能理解該
 只支援 rate-timeout retry 的舊 reader 即使能讀 15 分鐘期限，也無法驗證這類新紀錄，回滾須保留相容讀取能力。
 
 本項仍待部署與真實來源恢復驗收；本機 mock 不代表正式重試已成功。
+
+### 2026-12-15：橘標 rate 端點改回官網 `/spr/front/exchange-rate/get`
+
+[10:07Z 輪次](https://github.com/ginaz5/lingorm-map/actions/runs/49515014491)起，
+token GET 仍回 HTTP 200，但 rate POST `/api/exchange-rate-service/v1/external-app-exchange-rate/get`
+對 88、89 兩店都回 404（`application/json`，無 challenge）。09:37Z 同一 commit 才完成 38 店發布，
+連續 4 輪經不同 Cloudflare 節點都是 404，判斷為上游移除該路由，不是本站程式或單一分店問題。
+404 屬不可重試的 HTTP 錯誤，第一店失敗即停止整輪；第 3 次失敗觸發 1 小時 breaker，
+其後輪次以 `cooldown` 略過並顯示綠勾，期間 38 店報價全部過期。
+
+使用者在官網 DevTools 確認頁面改打 `POST /spr/front/exchange-rate/get`：payload 與既有
+`filters`（company_code／branch_no）相同，沒有 `Authorization` header；回應 envelope 與
+`data.datas[].denom_list[]` 欄位不變，既有 parser 可解析 USD 100-50 與 TWD 1000-100 買入價。
+
+先只換三層 transport 的固定 rate URL（Node 匿名 session、Python wrapper 白名單、Python helper），
+保留 token GET 與 Bearer header，維持每店 token＋rate 的來源請求計數、診斷、retry 資格、
+ledger 與 runbook 契約。官網本身不送 token，因此 Bearer header 是否被接受只能由正式輪次驗證；
+若改後回 400／401，再評估移除 token 階段（會牽動 2026-10-23 與 2026-12-07 的 token 規則）。
+路徑同主機但 WAF 規則可能不同，GitHub runner 是否遇到 challenge 也待實測；403／challenge 仍沿用既有冷卻。
+Python helper 的 URL 改以字面值固定於測試，避免三層常數只改其一時離線測試仍全數通過。
+
+本項尚未部署；不清除 breaker 或 guard 來提前驗收。

@@ -100,6 +100,18 @@ class PythonHttpTests(unittest.TestCase):
             {"event": "body", "body": '{"accessToken":"offline-token"}'},
         ])
 
+    def test_fixed_source_urls_are_pinned_literally(self):
+        # Other tests compare against HTTP.RATE_URL itself, so a stale endpoint
+        # here would pass offline while production posts to a removed route.
+        self.assertEqual(
+            HTTP.TOKEN_URL,
+            "https://api.superrich1965.com/front/exchange-rate/oauth2/callback",
+        )
+        self.assertEqual(
+            HTTP.RATE_URL,
+            "https://www.superrich1965.com/spr/front/exchange-rate/get",
+        )
+
     def test_rate_post_uses_only_fixed_headers_and_python_json_spacing(self):
         opener = Opener()
         status, _ = self.run_main(raw_message(rate_message()), opener)
