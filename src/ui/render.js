@@ -313,7 +313,7 @@ export function renderRouteExplanation(slug, brand) {
     steps.push(t('fx_explain_buy_pending', amount));
     steps.push(usdLine);
     steps.push(t('fx_explain_twd_pending', twdRate));
-    steps.push(t('fx_explain_result_pending'));
+    steps.push(t('fx_explain_cost_per_dollar'));
     steps.push(t('fx_explain_breakeven_pending', perDollar, twdRate, breakeven, amount));
   }
   const intro = t('fx_explain_intro', usdNotesLabel(denoms, comparison), t(`fx_denom_${denoms.twd.toLowerCase()}`));

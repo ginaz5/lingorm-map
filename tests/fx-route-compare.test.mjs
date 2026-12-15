@@ -888,7 +888,7 @@ test('the explanation works the verdict through in bank order and adds up to the
   state.fxFeeTwd = 100;
   assert.deepEqual(explanationText(renderRouteExplanation(greenSlug, 'green')), [
     '依這家分店現鈔買入價（USD 100・TWD 100–2,000）：',
-    '在台灣換 USD 1,000：1,000 × 32.1 ＋ 手續費 100 = NT$32,200',
+    '銀行應收：USD 1,000 × 32.1 ＋ 手續費 100 = NT$32,200',
     '帶美金：USD 1,000 × 32.90 ≈ ฿32,900',
     '帶台幣：同樣的 NT$32,200 × 1.0185 ≈ ฿32,796',
     '相差 ฿104，帶美金較划算。',
@@ -901,7 +901,7 @@ test('the explanation works the verdict through in bank order and adds up to the
   // No fee: the bank line drops the fee.
   state.fxFeeTwd = null;
   assert.deepEqual(explanationText(renderRouteExplanation(greenSlug, 'green')).slice(1, 5), [
-    '在台灣換 USD 1,000：1,000 × 32.1 = NT$32,100',
+    '銀行應收：USD 1,000 × 32.1 = NT$32,100',
     '帶美金：USD 1,000 × 32.90 ≈ ฿32,900',
     '帶台幣：同樣的 NT$32,100 × 1.0185 ≈ ฿32,694',
     '相差 ฿206，帶美金較划算。',
