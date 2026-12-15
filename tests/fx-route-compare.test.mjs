@@ -268,6 +268,21 @@ test('the per-dollar cost always sits on the verdict side of the shown break-eve
   }
 });
 
+test('a fee-included cost below the shown break-even never makes TWD the better route', () => {
+  // The no-rate hint says "below NT$X, bring USD" for the amount it names.
+  for (const [amount, fee] of [[1_000, 0], [1_000, 100], [100, 100], [50, 0], [1_050, 300]]) {
+    for (let cost = 31_000_000; cost <= 34_000_000; cost += 3_000) {
+      const r = compareUsdTwdRoutes({
+        usdRateScaledE6: 32_900_000, usdFiftyRateScaledE6: 32_800_000, twdRateScaledE6: 1_018_500,
+        usdCostScaledE6: cost, usdAmount: amount, feeTwd: fee,
+      });
+      if (/** @type {number} */ (r.costPerDollarScaledE6) < r.breakevenScaledE6) {
+        assert.notEqual(r.verdict, 'twd', `${amount} ${fee} ${cost}`);
+      }
+    }
+  }
+});
+
 test('at the minimum amount a winning route never shows ฿0', () => {
   for (let cost = 32_000_000; cost <= 32_700_000; cost += 1_000) {
     const result = compareUsdTwdRoutes({
@@ -655,10 +670,10 @@ test('without a saved rate the panel shows the break-even rate and an entry butt
   setup(t);
   const html = renderExchangeRates(state.data[0]);
   assert.match(html, /<div class="fx-compare-label">帶美金還是台幣？<button type="button" class="fx-compare-info"[^>]*>[\s\S]*?<\/button><\/div>/);
-  // Neutral: the hint is worked out for the default USD 1,000, so it names the
-  // notes instead of advising a route that a USD 50 purchase could reverse.
-  assert.match(html, /<div class="fx-compare-verdict">損益兩平約 NT\$32\.35／美元（USD 100，含手續費）<\/div>/);
-  assert.doesNotMatch(html, /就帶美金|較划算/);
+  // The hint is worked out for the default USD 1,000, so it names that amount:
+  // a USD 50 purchase could reverse it. It is a rule, not a verdict.
+  assert.match(html, /<div class="fx-compare-verdict">換 USD 1,000：每 1 美元低於 NT\$32\.35 就帶美金（含手續費）<\/div>/);
+  assert.doesNotMatch(html, /fx-compare-verdict is-|較划算/);
   assert.match(html, new RegExp(`<button type="button" class="fx-compare-set" ${USD_COST_TRIGGER_ATTRIBUTE} onclick="event\\.stopPropagation\\(\\);openUsdCostDialog\\(this\\)">輸入我的美金匯率</button>`));
   assert.doesNotMatch(html, /fx-compare-edit|USD 1,000 =/);
 });
@@ -720,14 +735,14 @@ test('an amount needing a USD 50 note the branch does not quote is named, with t
   assert.equal(lines[0], '依這家分店現鈔買入價（USD 100、USD 50・TWD 100–2,000）：');
   assert.equal(lines[2], '帶美金：USD 1,000 × 32.90 ＋ USD 50 × 32.85 ≈ ฿34,543');
   // The average per dollar is (32,900 + 1,642.5) / 1,050 = 32.8976; ÷ 1.0185 = 32.30007.
-  assert.equal(lines[5], '損益兩平：32.8976 ÷ 1.0185 ≈ 32.30');
+  assert.equal(lines[5], '分界點：32.8976 ÷ 1.0185 ≈ 32.30');
 });
 
-test('the no-rate hint stays neutral where a USD 50 purchase reverses it (review 2 P2)', t => {
+test('the no-rate hint names the USD 1,000 it holds for, since a USD 50 purchase can reverse it (review 2 P2)', t => {
   setup(t);
   state.exchangeRatesBySlug = { [greenSlug]: greenQuote({ hundred: 32_700_000, fifty: 32_600_000 }) };
   // 32.70 ÷ 1.02 = 32.0588: the break-even for the default USD 1,000 in 100s.
-  assert.match(renderExchangeRates(state.data[0]), />損益兩平約 NT\$32\.05／美元（USD 100，含手續費）</);
+  assert.match(renderExchangeRates(state.data[0]), />換 USD 1,000：每 1 美元低於 NT\$32\.05 就帶美金（含手續費）</);
   // 32.00 is below that, yet USD 50 at 32.60 gets ฿1,630 against 1,600 × 1.02 = ฿1,632.
   state.fxUsdCost = rate(32_000_000, 0);
   state.fxUsdAmount = 50;
@@ -736,7 +751,7 @@ test('the no-rate hint stays neutral where a USD 50 purchase reverses it (review
   setLang('en');
   state.fxUsdCost = null;
   state.fxUsdAmount = null;
-  assert.match(renderExchangeRates(state.data[0]), />Break-even ≈ NT\$32\.05 per USD \(USD 100, fee included\)</);
+  assert.match(renderExchangeRates(state.data[0]), />For USD 1,000: bring USD if each dollar costs under NT\$32\.05 \(fee included\)</);
 });
 
 test('an "about the same" explanation shows only the per-dollar cost (review 2 P3)', t => {
@@ -765,7 +780,7 @@ test('the English explanation lists mixed notes with an English comma', t => {
 test('list cards show only the verdict line, worded exactly as in the place detail', t => {
   setup(t);
   let html = renderExchangeRates(state.data[0], { compact: true });
-  assert.ok(html.includes('<div class="fx-compare is-compact"><div class="fx-compare-verdict">損益兩平約 NT$32.35／美元（USD 100，含手續費）</div></div>'));
+  assert.ok(html.includes('<div class="fx-compare is-compact"><div class="fx-compare-verdict">換 USD 1,000：每 1 美元低於 NT$32.35 就帶美金（含手續費）</div></div>'));
   assert.doesNotMatch(html, /fx-compare-label|<button/);
 
   state.exchangeRatesBySlug = { [greenSlug]: exampleQuote() };
@@ -807,7 +822,7 @@ test('orange branches price 50 and 100 notes at their shared USD 50/100 rate', t
   quoteOrange();
   let html = renderExchangeRates(state.data[1]);
   assert.match(html, /fx-panel is-exchange-orange/);
-  assert.match(html, /損益兩平約 NT\$32\.39／美元（USD 50\/100，含手續費）/);
+  assert.match(html, /換 USD 1,000：每 1 美元低於 NT\$32\.39 就帶美金（含手續費）/);
   state.fxUsdCost = rate(32_000_000, 0);
   state.fxUsdAmount = 1_050;
   html = renderExchangeRates(state.data[1]);
@@ -841,7 +856,7 @@ test('the explanation works the verdict through in bank order and adds up to the
     '帶美金：USD 1,000 × 32.90 ≈ ฿32,900',
     '帶台幣：同樣的 NT$32,200 × 1.0185 ≈ ฿32,796',
     '相差 ฿104，帶美金較划算。',
-    '損益兩平：32.90 ÷ 1.0185 ≈ 32.30',
+    '分界點：32.90 ÷ 1.0185 ≈ 32.30',
     '你的每美元成本（含手續費）32.20，低於 32.30，所以帶美金較划算。',
     T.zh.fx_explain_note,
   ]);
@@ -864,7 +879,7 @@ test('the break-even never contradicts the verdict (review P2)', t => {
   state.fxUsdCost = rate(32_290_000);
   let lines = explanationText(renderRouteExplanation(greenSlug, 'green'));
   assert.equal(lines[4], '相差不到 0.1%，視為差不多。');
-  assert.equal(lines[5], '損益兩平：32.90 ÷ 1.0185 ≈ 32.30');
+  assert.equal(lines[5], '分界點：32.90 ÷ 1.0185 ≈ 32.30');
   assert.equal(lines[6], '你的每美元成本（含手續費）32.29。');
   assert.ok(lines.every(line => !/就帶美金|較划算/.test(line) || line.startsWith('相差')), lines.join('\n'));
 
@@ -899,8 +914,8 @@ test('without a rate the explanation shows the formula, the default amount and t
     '帶美金：USD 1,000 × 33.00 ≈ ฿33,000',
     '帶台幣：同樣的台幣 × 1.02',
     T.zh.fx_explain_result_pending,
-    // Neutral, like the panel: the direction depends on the amount and fee entered.
-    '損益兩平：33.00 ÷ 1.02 ≈ 32.35（和含手續費的每美元成本比較）',
+    // Like the panel: a rule for the default amount, against the fee-included cost.
+    '分界點：33.00 ÷ 1.02 ≈ 32.35（換 USD 1,000、每 1 美元含手續費低於這個數，帶美金較划算）',
     T.zh.fx_explain_amount_default,
     T.zh.fx_explain_note,
   ]);
@@ -912,7 +927,7 @@ test('without a rate the explanation shows the formula, the default amount and t
     'Bring TWD: the same TWD × 1.02',
   ]);
   assert.equal(explanationText(renderRouteExplanation(greenSlug, 'green'))[5],
-    'Break-even: 33.00 ÷ 1.02 ≈ 32.35 (compare with what each dollar costs you, fee included)');
+    'Break-even: 33.00 ÷ 1.02 ≈ 32.35 (for USD 1,000, bring USD if each dollar costs less than this, fee included)');
 });
 
 test('the explanation says so when quotes are gone', t => {

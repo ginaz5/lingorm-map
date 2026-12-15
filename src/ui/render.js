@@ -314,7 +314,7 @@ export function renderRouteExplanation(slug, brand) {
     steps.push(usdLine);
     steps.push(t('fx_explain_twd_pending', twdRate));
     steps.push(t('fx_explain_result_pending'));
-    steps.push(t('fx_explain_breakeven_pending', perDollar, twdRate, breakeven));
+    steps.push(t('fx_explain_breakeven_pending', perDollar, twdRate, breakeven, amount));
   }
   const intro = t('fx_explain_intro', usdNotesLabel(denoms, comparison), t(`fx_denom_${denoms.twd.toLowerCase()}`));
   return `<p class="fx-explain-intro">${intro}</p>
@@ -341,13 +341,14 @@ export function renderRouteCompare(slug, brand, { compact = false } = {}) {
   const amount = formatWhole(comparison.usdAmount);
   const { verdict: route } = comparison;
   // The amount needs a USD 50 note this branch does not quote: say so rather
-  // than pricing it at the USD 100 rate. Before a rate is saved, state the
-  // break-even neutrally with the notes it assumes and that it includes fees,
-  // since another amount or a fee can move it.
+  // than pricing it at the USD 100 rate. Before a rate is saved, give the
+  // break-even as a rule for the amount it was worked out for (USD 50 notes
+  // can move it) against the fee-included cost per dollar. Below it USD wins
+  // or ties, since the break-even is floored to the cent.
   const verdict = comparison.missingFifty ? t('fx_compare_no_fifty', amount)
     : route === 'usd' || route === 'twd' ? t(`fx_compare_${route}`, amount, formatWhole(comparison.extraThb ?? 0))
       : route === 'even' ? t('fx_compare_even')
-        : t('fx_compare_breakeven', formatCents(comparison.breakevenScaledE6), usdNotesLabel(denoms, comparison));
+        : t('fx_compare_breakeven', amount, formatCents(comparison.breakevenScaledE6));
   const verdictLine = `<div class="fx-compare-verdict${route ? ` is-${route}` : ''}">${verdict}</div>`;
   if (compact) return `<div class="fx-compare is-compact">${verdictLine}</div>`;
 

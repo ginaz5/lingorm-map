@@ -149,7 +149,7 @@ export const T = {
     fx_cost_total_fee: (/** @type {string} */ usd, /** @type {string} */ rate, /** @type {string} */ fee, /** @type {string} */ total) =>
       `銀行應收：USD ${usd} × ${rate} ＋ 手續費 ${fee} = NT$${total}`,
     fx_compare_label: '帶美金還是台幣？',
-    fx_compare_breakeven: (/** @type {string} */ rate, /** @type {string} */ notes) => `損益兩平約 NT$${rate}／美元（${notes}，含手續費）`,
+    fx_compare_breakeven: (/** @type {string} */ usd, /** @type {string} */ rate) => `換 USD ${usd}：每 1 美元低於 NT$${rate} 就帶美金（含手續費）`,
     fx_compare_usd: (/** @type {string} */ usd, /** @type {string} */ thb) => `帶美金較划算・換 USD ${usd} 多 ฿${thb}`,
     fx_compare_twd: (/** @type {string} */ usd, /** @type {string} */ thb) => `帶台幣較划算・換 USD ${usd} 的錢多 ฿${thb}`,
     fx_compare_even: '帶美金或台幣都差不多',
@@ -183,9 +183,9 @@ export const T = {
     fx_explain_result_pending: '輸入你的美金匯率後，這裡會用你的數字算一次。',
     fx_explain_usd_mixed: (/** @type {string} */ hundreds, /** @type {string} */ rate, /** @type {string} */ fifty, /** @type {string} */ fiftyRate, /** @type {string} */ thb) =>
       `帶美金：USD ${hundreds} × ${rate} ＋ USD ${fifty} × ${fiftyRate} ≈ ฿${thb}`,
-    fx_explain_breakeven: (/** @type {string} */ usd, /** @type {string} */ twd, /** @type {string} */ breakeven) => `損益兩平：${usd} ÷ ${twd} ≈ ${breakeven}`,
-    fx_explain_breakeven_pending: (/** @type {string} */ usd, /** @type {string} */ twd, /** @type {string} */ breakeven) =>
-      `損益兩平：${usd} ÷ ${twd} ≈ ${breakeven}（和含手續費的每美元成本比較）`,
+    fx_explain_breakeven: (/** @type {string} */ usd, /** @type {string} */ twd, /** @type {string} */ breakeven) => `分界點：${usd} ÷ ${twd} ≈ ${breakeven}`,
+    fx_explain_breakeven_pending: (/** @type {string} */ usd, /** @type {string} */ twd, /** @type {string} */ breakeven, /** @type {string} */ amount) =>
+      `分界點：${usd} ÷ ${twd} ≈ ${breakeven}（換 USD ${amount}、每 1 美元含手續費低於這個數，帶美金較划算）`,
     fx_explain_your_cost_below: (/** @type {string} */ cost, /** @type {string} */ breakeven) =>
       `你的每美元成本（含手續費）${cost}，低於 ${breakeven}，所以帶美金較划算。`,
     fx_explain_your_cost_above: (/** @type {string} */ cost, /** @type {string} */ breakeven) =>
@@ -407,7 +407,7 @@ export const T = {
     fx_cost_total_fee: (/** @type {string} */ usd, /** @type {string} */ rate, /** @type {string} */ fee, /** @type {string} */ total) =>
       `Bank charges: USD ${usd} × ${rate} + fee ${fee} = NT$${total}`,
     fx_compare_label: 'Bring USD or TWD?',
-    fx_compare_breakeven: (/** @type {string} */ rate, /** @type {string} */ notes) => `Break-even ≈ NT$${rate} per USD (${notes}, fee included)`,
+    fx_compare_breakeven: (/** @type {string} */ usd, /** @type {string} */ rate) => `For USD ${usd}: bring USD if each dollar costs under NT$${rate} (fee included)`,
     fx_compare_usd: (/** @type {string} */ usd, /** @type {string} */ thb) => `Bring USD · ฿${thb} more on USD ${usd}`,
     fx_compare_twd: (/** @type {string} */ usd, /** @type {string} */ thb) => `Bring TWD · ฿${thb} more than USD ${usd}`,
     fx_compare_even: 'USD or TWD: about the same',
@@ -442,8 +442,8 @@ export const T = {
     fx_explain_usd_mixed: (/** @type {string} */ hundreds, /** @type {string} */ rate, /** @type {string} */ fifty, /** @type {string} */ fiftyRate, /** @type {string} */ thb) =>
       `Bring USD: USD ${hundreds} × ${rate} + USD ${fifty} × ${fiftyRate} ≈ ฿${thb}`,
     fx_explain_breakeven: (/** @type {string} */ usd, /** @type {string} */ twd, /** @type {string} */ breakeven) => `Break-even: ${usd} ÷ ${twd} ≈ ${breakeven}`,
-    fx_explain_breakeven_pending: (/** @type {string} */ usd, /** @type {string} */ twd, /** @type {string} */ breakeven) =>
-      `Break-even: ${usd} ÷ ${twd} ≈ ${breakeven} (compare with what each dollar costs you, fee included)`,
+    fx_explain_breakeven_pending: (/** @type {string} */ usd, /** @type {string} */ twd, /** @type {string} */ breakeven, /** @type {string} */ amount) =>
+      `Break-even: ${usd} ÷ ${twd} ≈ ${breakeven} (for USD ${amount}, bring USD if each dollar costs less than this, fee included)`,
     fx_explain_your_cost_below: (/** @type {string} */ cost, /** @type {string} */ breakeven) =>
       `Each dollar costs you ${cost} (fee included), below ${breakeven}, so bringing USD gets you more.`,
     fx_explain_your_cost_above: (/** @type {string} */ cost, /** @type {string} */ breakeven) =>
