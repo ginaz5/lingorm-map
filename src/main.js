@@ -3,7 +3,7 @@ import { setLang, t } from './core/i18n.js';
 import { state } from './core/state.js';
 import {
   updateLangUI, buildCatFilter, buildTypeFilter,
-  applyFilters, activateCard, isPublicLocation,
+  applyFilters, activateCard, isPublicLocation, renderRouteExplanation,
 } from './ui/render.js';
 import {
   getEffectiveTheme,
@@ -53,6 +53,9 @@ import { initCollectionInfo } from './features/collection-info.js';
 import { initFanResources } from './features/fan-resources.js';
 import { initExchangeRates, syncExchangeControls } from './features/exchange-rates.js';
 import { initBranchQueries } from './features/exchange-rates-1965-branch.js';
+import {
+  initRouteExplanation, initUsdCostDialog, openRouteExplanation, openUsdCostDialog, refreshRouteExplanation,
+} from './features/fx-route-compare.js';
 import { initFilterChips } from './features/filter-chips.js';
 import { initInstallApp } from './features/install-app.js';
 import { initBottomSheet, setSheetSnap } from './ui/bottom-sheet.js';
@@ -228,6 +231,8 @@ window.openNavigation = openNavigation;
 window.openInGoogleMaps = openInGoogleMaps;
 window.sharePlace = sharePlace;
 window.toggleFavorite = handleFavoriteClick;
+window.openUsdCostDialog = openUsdCostDialog;
+window.openRouteExplanation = openRouteExplanation;
 
 
 // ═══════════════════════════════════════════════════
@@ -379,7 +384,11 @@ initInstallApp({
 const handleExchangeChange = change => {
   applyFiltersAndSyncMap({ exchangeSortChanged: change.sortChanged });
   refreshPlaceDetail();
+  // An open "How is it calculated?" must follow quote updates and expiry.
+  refreshRouteExplanation();
 };
+initUsdCostDialog(() => handleExchangeChange({}));
+initRouteExplanation(renderRouteExplanation);
 initExchangeRates(handleExchangeChange);
 initBranchQueries(() => {
   syncExchangeControls();

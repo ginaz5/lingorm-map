@@ -49,6 +49,8 @@
     "src/ui/place-detail.js",
     "src/map/viewport.js",
     "src/features/filter-chips.js",
-    "src/features/install-app.js"
+    "src/features/install-app.js",
+    "src/data/fx-route-compare.js",
+    "src/features/fx-route-compare.js"
   ]
 }

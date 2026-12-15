@@ -13,6 +13,8 @@ import {
 import { DENOMS } from '../data/exchange-rates.js';
 import { getBranchQueryState, getExchangeRateCell1965 } from '../features/exchange-rates-1965-branch.js';
 import { DENOMS_1965 } from '../data/exchange-rates-1965.js';
+import { compareUsdTwdRoutes, formatCents, formatUsdCost } from '../data/fx-route-compare.js';
+import { ROUTE_EXPLAIN_TRIGGER_ATTRIBUTE, USD_COST_TRIGGER_ATTRIBUTE } from '../features/fx-route-compare.js';
 import {
   LOCATION_TYPES,
   locationTypeLabel,
@@ -197,8 +199,179 @@ function bestVisibleRate(denom, brand) {
   return best;
 }
 
-/** @param {LocationRow} row */
-export function renderExchangeRates(row) {
+/** Quotes compared per brand. Green prices USD 100 and USD 50 notes at their
+ * own rates (never one for the other); orange quotes USD 50/100 together. */
+const ROUTE_COMPARE_DENOMS = Object.freeze({
+  green: Object.freeze({ usd: 'USD_100', usdFifty: 'USD_50', twd: 'TWD' }),
+  orange: Object.freeze({ usd: 'USD_1965', usdFifty: 'USD_1965', twd: 'TWD_1965' }),
+});
+
+const INFO_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v5M12 8h.01"></path></svg>';
+
+/** A rate as the rate rows show it. @param {{rateScaledE6:number, displayDecimals:number}} cell */
+function formatRateCell(cell) {
+  return (cell.rateScaledE6 / 1_000_000).toFixed(cell.displayDecimals);
+}
+
+/** @param {number} value */
+function formatWhole(value) {
+  return value.toLocaleString('en-US');
+}
+
+/** Compare for one branch with the saved settings. @param {string} slug @param {'green'|'orange'} brand */
+function compareForBranch(slug, brand) {
+  const denoms = ROUTE_COMPARE_DENOMS[brand];
+  if (!denoms) return null;
+  const usdCell = exchangeRateCell(slug, denoms.usd, brand);
+  const fiftyCell = denoms.usdFifty === denoms.usd ? usdCell : exchangeRateCell(slug, denoms.usdFifty, brand);
+  const twdCell = exchangeRateCell(slug, denoms.twd, brand);
+  const comparison = compareUsdTwdRoutes({
+    usdRateScaledE6: usdCell?.rateScaledE6,
+    usdFiftyRateScaledE6: fiftyCell?.rateScaledE6 ?? null,
+    twdRateScaledE6: twdCell?.rateScaledE6,
+    usdCostScaledE6: state.fxUsdCost?.rateScaledE6 ?? null,
+    usdAmount: state.fxUsdAmount,
+    feeTwd: state.fxFeeTwd,
+  });
+  return comparison && usdCell && twdCell ? { comparison, denoms, usdCell, fiftyCell, twdCell } : null;
+}
+
+/**
+ * The USD notes a comparison prices, e.g. "USD 100", "USD 100、USD 50" or
+ * orange's "USD 50/100".
+ * @param {{usd:string, usdFifty:string}} denoms
+ * @param {{hundredsUsd:number, fiftyUsd:number}} comparison
+ */
+function usdNotesLabel(denoms, comparison) {
+  if (denoms.usdFifty === denoms.usd) return t(`fx_denom_${denoms.usd.toLowerCase()}`);
+  if (comparison.fiftyUsd > 0 && comparison.hundredsUsd > 0) {
+    return `${t('fx_denom_usd_100')}${lang === 'en' ? ', ' : '、'}${t('fx_denom_usd_50')}`;
+  }
+  return comparison.fiftyUsd > 0 ? t('fx_denom_usd_50') : t('fx_denom_usd_100');
+}
+
+/** Up to four decimals, trailing zeros trimmed to two. @param {number} scaledE6 */
+function formatAverageRate(scaledE6) {
+  return (Math.round(scaledE6 / 100) / 10_000).toFixed(4).replace(/(\.\d\d\d?)0+$/, '$1').replace(/(\.\d\d)0$/, '$1');
+}
+
+/**
+ * Body of the "How is it calculated?" dialog for one branch: what the bank
+ * charges for the USD, what each route gets at this branch, the result, the
+ * break-even and where the user's own per-dollar cost sits against it. Every
+ * number comes from the same comparison the panel shows, so the steps add up
+ * to the panel's verdict.
+ * @param {string} slug @param {'green'|'orange'} brand
+ */
+export function renderRouteExplanation(slug, brand) {
+  if (!ROUTE_COMPARE_DENOMS[brand]) return '';
+  const found = compareForBranch(slug, brand);
+  if (!found || !Number.isInteger(found.usdCell.displayDecimals) || !Number.isInteger(found.twdCell.displayDecimals)) {
+    return `<p class="fx-explain-intro">${t('fx_explain_unavailable')}</p>`;
+  }
+  const { comparison, denoms, usdCell, fiftyCell, twdCell } = found;
+  const amount = formatWhole(comparison.usdAmount);
+  if (comparison.missingFifty || comparison.usdThb === null || comparison.usdPerDollarScaledE6 === null) {
+    return `<p class="fx-explain-intro">${t('fx_compare_no_fifty', amount)}</p>`;
+  }
+  const usdRate = formatRateCell(usdCell);
+  const twdRate = formatRateCell(twdCell);
+  const green = denoms.usdFifty !== denoms.usd;
+  const usesFifty = green && comparison.fiftyUsd > 0;
+  const fiftyRate = usesFifty && fiftyCell && Number.isInteger(fiftyCell.displayDecimals) ? formatRateCell(fiftyCell) : usdRate;
+  // The USD line names each note's own rate.
+  const usdLine = usesFifty && comparison.hundredsUsd > 0
+    ? t('fx_explain_usd_mixed', formatWhole(comparison.hundredsUsd), usdRate, formatWhole(comparison.fiftyUsd), fiftyRate, formatWhole(comparison.usdThb))
+    : t('fx_explain_usd', amount, usesFifty ? fiftyRate : usdRate, formatWhole(comparison.usdThb));
+  // Per-USD THB on the USD route: a quoted rate, or the average for mixed notes.
+  const perDollar = usesFifty && comparison.hundredsUsd > 0 ? formatAverageRate(comparison.usdPerDollarScaledE6)
+    : usesFifty ? fiftyRate : usdRate;
+  const breakeven = formatCents(comparison.breakevenScaledE6);
+  /** @type {string[]} */
+  const steps = [];
+  if (state.fxUsdCost && comparison.verdict && comparison.totalTwd !== null && comparison.twdThb !== null
+      && comparison.costPerDollarScaledE6 !== null) {
+    const rate = formatUsdCost(state.fxUsdCost);
+    const total = formatWhole(comparison.totalTwd);
+    steps.push(comparison.feeTwd
+      ? t('fx_explain_buy_fee', amount, rate, formatWhole(comparison.feeTwd), total)
+      : t('fx_explain_buy', amount, rate, total));
+    steps.push(usdLine);
+    steps.push(t('fx_explain_twd', total, twdRate, formatWhole(comparison.twdThb)));
+    steps.push(comparison.verdict === 'even' ? t('fx_explain_result_even')
+      : t(`fx_explain_result_${comparison.verdict}`, formatWhole(comparison.extraThb ?? 0)));
+    // Neutral break-even, then the user's own per-dollar cost (fee included)
+    // with the direction that matches the verdict; none when about the same.
+    steps.push(t('fx_explain_breakeven', perDollar, twdRate, breakeven));
+    const ownCost = formatCents(comparison.costPerDollarScaledE6);
+    steps.push(comparison.verdict === 'usd' ? t('fx_explain_your_cost_below', ownCost, breakeven)
+      : comparison.verdict === 'twd' ? t('fx_explain_your_cost_above', ownCost, breakeven)
+        // Both shown values are rounded to cents, so comparing them in words
+        // could contradict the exact 0.1% test; the result line says it.
+        : t('fx_explain_your_cost_even', ownCost));
+  } else {
+    steps.push(t('fx_explain_buy_pending', amount));
+    steps.push(usdLine);
+    steps.push(t('fx_explain_twd_pending', twdRate));
+    steps.push(t('fx_explain_result_pending'));
+    steps.push(t('fx_explain_breakeven_pending', perDollar, twdRate, breakeven));
+  }
+  const intro = t('fx_explain_intro', usdNotesLabel(denoms, comparison), t(`fx_denom_${denoms.twd.toLowerCase()}`));
+  return `<p class="fx-explain-intro">${intro}</p>
+    <ol class="fx-explain-steps">${steps.map(step => `<li>${step}</li>`).join('')}</ol>
+    ${state.fxUsdAmount === null ? `<p class="fx-explain-note">${t('fx_explain_amount_default')}</p>` : ''}
+    <p class="fx-explain-note">${t('fx_explain_note')}</p>`;
+}
+
+/**
+ * "Bring USD or TWD?" for one branch, in one format everywhere: without a
+ * saved rate it shows the break-even rate; with one it names the better
+ * route and the extra THB for the USD the user buys (default USD 1,000).
+ * Renders nothing unless both the USD and TWD quotes are valid.
+ *
+ * `compact` (list cards) is the verdict line alone; the place detail adds the
+ * question with the ⓘ, what the bank charges and the edit button.
+ * @param {string} slug @param {'green'|'orange'} brand
+ * @param {{compact?: boolean}} [options]
+ */
+export function renderRouteCompare(slug, brand, { compact = false } = {}) {
+  const found = compareForBranch(slug, brand);
+  if (!found) return '';
+  const { comparison, denoms } = found;
+  const amount = formatWhole(comparison.usdAmount);
+  const { verdict: route } = comparison;
+  // The amount needs a USD 50 note this branch does not quote: say so rather
+  // than pricing it at the USD 100 rate. Before a rate is saved, state the
+  // break-even neutrally with the notes it assumes and that it includes fees,
+  // since another amount or a fee can move it.
+  const verdict = comparison.missingFifty ? t('fx_compare_no_fifty', amount)
+    : route === 'usd' || route === 'twd' ? t(`fx_compare_${route}`, amount, formatWhole(comparison.extraThb ?? 0))
+      : route === 'even' ? t('fx_compare_even')
+        : t('fx_compare_breakeven', formatCents(comparison.breakevenScaledE6), usdNotesLabel(denoms, comparison));
+  const verdictLine = `<div class="fx-compare-verdict${route ? ` is-${route}` : ''}">${verdict}</div>`;
+  if (compact) return `<div class="fx-compare is-compact">${verdictLine}</div>`;
+
+  const hasRate = !!(state.fxUsdCost && route && comparison.totalTwd !== null);
+  // What the bank charges; the rate, fee and break-even are in the ⓘ.
+  const basis = hasRate ? t('fx_compare_bank_total', amount, formatWhole(/** @type {number} */ (comparison.totalTwd))) : '';
+  // With a saved rate the button edits it, including when this branch cannot
+  // price the chosen amount, so the user can change the amount from here.
+  const button = state.fxUsdCost
+    ? `<button type="button" class="fx-compare-edit" ${USD_COST_TRIGGER_ATTRIBUTE} aria-label="${t('fx_compare_edit_aria')}" onclick="event.stopPropagation();openUsdCostDialog(this)">${t('fx_compare_edit')}</button>`
+    : `<button type="button" class="fx-compare-set" ${USD_COST_TRIGGER_ATTRIBUTE} onclick="event.stopPropagation();openUsdCostDialog(this)">${t('fx_compare_set_cost')}</button>`;
+  const infoButton = `<button type="button" class="fx-compare-info" ${ROUTE_EXPLAIN_TRIGGER_ATTRIBUTE} data-fx-slug="${escapeAttribute(slug)}" data-fx-brand="${brand}" aria-label="${t('fx_explain_btn')}" aria-haspopup="dialog" onclick="event.stopPropagation();openRouteExplanation(this)">${INFO_ICON}</button>`;
+  return `<div class="fx-compare">
+      <div class="fx-compare-label">${t('fx_compare_label')}${infoButton}</div>
+      ${verdictLine}
+      <div class="fx-compare-detail">${basis ? `<span>${basis}</span> ` : ''}${button}</div>
+    </div>`;
+}
+
+/**
+ * @param {LocationRow} row
+ * @param {{compact?: boolean}} [options] compact: list-card variant of the USD/TWD line
+ */
+export function renderExchangeRates(row, { compact = false } = {}) {
   const brand = getExchangeBrand(row);
   if (!brand) return '';
   const orange = brand === 'orange';
@@ -240,19 +413,25 @@ export function renderExchangeRates(row) {
   const unavailable = !hasValidRate && !loading
     ? `<p class="fx-status">${unavailableExchangeMessage(brandState.enabled,
       orange ? queried?.reason === 'expired' : state.exchangeRatesExpired, orange)}</p>` : '';
+  const checkedTime = checked && brandState.hasUsableSnapshot
+    ? `<time class="fx-checked" datetime="${escapeAttribute(brandState.completedAt || '')}">${t('fx_checked', checked)}</time>` : '';
+  // The update window only helps explain a missing quote; with valid rates
+  // the update time is enough.
+  const schedule = hasValidRate ? '' : `<div class="fx-schedule">${t(orange ? 'fx_schedule_1965' : 'fx_schedule')}</div>`;
+  const updateInfo = checkedTime || schedule ? `<div class="fx-update-info">${checkedTime}${schedule}</div>` : '';
+  // List cards stay short; the disclaimer and official link live in the place detail.
+  const meta = compact ? '' : `
+    <div class="fx-meta">
+      <span class="fx-disclaimer">${t('fx_disclaimer')}</span>
+      <a href="${OFFICIAL_EXCHANGE_URLS[brand]}" target="_blank" rel="noopener" aria-label="${t(orange ? 'fx_source_note_1965' : 'fx_source_note')}" onclick="event.stopPropagation()">${t('fx_source_link')}</a>
+    </div>`;
   return `<section class="fx-panel${orange ? ' is-exchange-orange' : ''}" aria-label="${t('fx_panel_label')}">
     <div class="fx-brand">${t(orange ? 'fx_brand_orange' : 'fx_brand_green')}</div>
     ${loading}
     <div class="fx-rates${loading ? ' is-loading' : ''}">${rows}</div>
     ${unavailable}
-    <div class="fx-update-info">
-      ${checked && brandState.hasUsableSnapshot ? `<time class="fx-checked" datetime="${escapeAttribute(brandState.completedAt || '')}">${t('fx_checked', checked)}</time>` : ''}
-      <div class="fx-schedule">${t(orange ? 'fx_schedule_1965' : 'fx_schedule')}</div>
-    </div>
-    <div class="fx-meta">
-      <span class="fx-disclaimer">${t('fx_disclaimer')}</span>
-      <a href="${OFFICIAL_EXCHANGE_URLS[brand]}" target="_blank" rel="noopener" aria-label="${t(orange ? 'fx_source_note_1965' : 'fx_source_note')}" onclick="event.stopPropagation()">${t('fx_source_link')}</a>
-    </div>
+    ${brandState.hasUsableSnapshot ? renderRouteCompare(row.id, brand, { compact }) : ''}
+    ${updateInfo}${meta}
   </section>`;
 }
 
@@ -467,7 +646,7 @@ export function renderList() {
         ${type ? `<span class="badge ${isExchangeLocation(row) ? `b-exchange${getExchangeBrand(row) === 'orange' ? ' is-exchange-orange' : ''}` : 'b-label'}">${type}</span>` : ''}
       </div>
       <div class="card-notes">${compactCardNotes(notes)}</div>
-      ${renderExchangeRates(row)}
+      ${renderExchangeRates(row, { compact: true })}
       ${approx ? `<div class="approx-tag">${t('approx')}</div>` : ''}
       ${renderSources(row)}
       <div class="card-footer">
