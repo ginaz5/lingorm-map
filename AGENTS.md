@@ -163,7 +163,7 @@ Netlify charges credits only for production deploys: 15 credits for each merge t
 - Keep any attribution trailers your platform requires.
 - Docs-only PRs (every changed file is `*.md`): put `[skip netlify]` in the PR title and every commit subject, so the merge skips the production deploy.
 - Never put `[skip netlify]` in any commit of a PR that changes anything else. The repository's squash message lists every commit, so a leftover marker would skip the production deploy of that code.
-- Never use `[skip ci]`, because it also skips the required `test` check and blocks the merge.
+- Never use `[skip ci]`, because it also skips the `test` check that the merge checklist needs.
 - Stage files explicitly. Never commit `.env`, secrets, `dist/`, `data/locations.next.csv`, `.local-state/`, or local media.
 
 ### Pull requests
@@ -194,7 +194,7 @@ A PR's tier is the highest tier of any file it changes.
 All must hold before any merge:
 
 1. The PR is not a draft and has no merge conflicts with `main`.
-2. Required check `test` passed on the PR's latest commit. Netlify `deploy-preview` succeeded, or was skipped only because the PR is docs-only.
+2. CI check `test` passed on the PR's latest commit. Check this yourself: until the owner adds `test` as a required status check in the `Protect Main` ruleset, GitHub does not block a merge on it. Netlify `deploy-preview` succeeded, or was skipped only because the PR is docs-only.
 3. No pending or failed checks, no requested changes, and no unresolved review threads.
 4. The tier condition above is met.
 5. The agent opened the PR in the current task, or the owner named it.
@@ -216,7 +216,7 @@ After merging, report the merge commit. For Tier 3 exchange-rate changes, list t
 - Rewrite pushed history on a shared branch. On your own branch, prefer new commits. If a rebase is unavoidable, use `--force-with-lease`.
 - Use work-losing commands such as `git reset --hard`, `git checkout -- .`, or `git clean -fd` on uncommitted work.
 - Skip hooks (`--no-verify`), or skip, disable, or weaken tests to get a green check.
-- Merge with failing or pending required checks, or bypass the ruleset.
+- Merge with a failing or pending `test` check, or bypass the ruleset.
 - Close or merge PRs, or delete branches, that are outside your task.
 - Merge to `main` more often than needed. Each production deploy costs 15 Netlify credits; batch small follow-ups into an open PR instead.
 

@@ -82,6 +82,6 @@ Module responsibilities table: see `README.md` § Module responsibilities.
 ## Claude Code cloud sessions
 
 - Push only to the branch the session assigns (`claude/...`).
-- `gh pr` and other GraphQL-backed commands are refused; use REST through `gh api`. Merge with `gh api -X PUT repos/ginaz5/lingorm-map/pulls/<n>/merge -f merge_method=squash`.
+- `gh pr` and other GraphQL-backed commands are refused; use REST through `gh api`. Merge with `gh api -X PUT repos/ginaz5/lingorm-map/pulls/<n>/merge -f merge_method=squash`. This path is not yet confirmed through the proxy; if it answers 403, ask the owner to merge on GitHub.
 - The session's GitHub proxy refuses branch deletion, repository settings, and ruleset writes (HTTP 403). Rely on the repository's **Automatically delete head branches** setting, or list the branches for the owner to delete.
 - The session's network allowlist does not include `*.netlify.app`, so the agent cannot open a Deploy Preview. Use local Playwright screenshots and leave the preview check to the owner (`AGENTS.md` § Merge tiers).

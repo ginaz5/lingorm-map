@@ -16,6 +16,9 @@ import { serveBranchCache } from '../netlify/functions/exchange-rates-1965-cache
 
 const ROOT = new URL('../', import.meta.url);
 const PRODUCTION = 'https://lingorm-map.netlify.app';
+// Expected counts follow the reviewed mappings, so adding a branch needs no edit here.
+const GREEN_COUNT = Object.keys(GREEN.branches).length;
+const ORANGE_COUNT = Object.keys(ORANGE_BRANCHES).length;
 const USAGE = 'Usage: npm run fx:local -- seed --source fixture|production [--state available|expired|disabled|missing], or npm run fx:local -- status';
 
 export function parseArgs(args) {
@@ -85,14 +88,14 @@ export async function productionCache({ fetchImpl = fetch, nowMs = Date.now() } 
   const snapshot = green.snapshot;
   if (green.schemaVersion !== 1 || green.enabled !== true || !isValidSnapshot(snapshot)
       || snapshot.controlVersion !== green.controlVersion || Date.parse(snapshot.expiresAt) <= nowMs
-      || Date.parse(snapshot.completedAt) > nowMs || snapshot.branches.length !== Object.keys(GREEN.branches).length
+      || Date.parse(snapshot.completedAt) > nowMs || snapshot.branches.length !== GREEN_COUNT
       || !snapshot.branches.every(branch => {
         const expected = GREEN.branches[branch.slug];
         return expected && expected.officialId === branch.officialId && expected.branchCode === branch.branchCode
           && branch.status === 'ok';
-      }) || !orange?.enabled || orange.quotes.length !== Object.keys(ORANGE_BRANCHES).length
+      }) || !orange?.enabled || orange.quotes.length !== ORANGE_COUNT
       || orange.quotes.some(quote => Date.parse(quote.expiresAt) <= nowMs || Date.parse(quote.completedAt) > nowMs)) {
-    throw new Error('Production does not have all 26 green + 38 orange valid quotes. Try during collection hours, or use --source fixture. Local cache was not changed.');
+    throw new Error(`Production does not have all ${GREEN_COUNT} green + ${ORANGE_COUNT} orange valid quotes. Try during collection hours, or use --source fixture. Local cache was not changed.`);
   }
   // Public APIs omit control timestamps. A local control can safely start at
   // the earliest imported attempt, without changing quote identity or lifetime.
@@ -180,7 +183,7 @@ async function main() {
     const status = await cacheStatus(stores);
     console.log(JSON.stringify(status, null, 2));
     if (args.command === 'seed' && args.state === 'available'
-        && (status.green.validBranches !== 26 || status.orange.validBranches !== 38)) {
+        && (status.green.validBranches !== GREEN_COUNT || status.orange.validBranches !== ORANGE_COUNT)) {
       throw new Error('Quotes expired during setup. Seed again. / 準備期間報價已過期，請重新建立本機快取。');
     }
     console.log('Open http://localhost:8888 with netlify dev. / 啟動 netlify dev 後開啟 localhost:8888。');

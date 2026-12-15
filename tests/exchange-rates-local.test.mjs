@@ -9,6 +9,7 @@ import { parseExchangeRatesPayload } from '../src/features/exchange-rates.js';
 import { parseBranchCachePayload } from '../src/data/exchange-rates-1965-branch.js';
 import { serveExchangeRates } from '../netlify/functions/exchange-rates.mjs';
 import { serveBranchCache } from '../netlify/functions/exchange-rates-1965-cache.mjs';
+import GREEN from '../data/superrich-branches.json' with { type: 'json' };
 
 const NOW = Date.parse('2026-12-12T07:12:00.000Z');
 function store() {
@@ -132,4 +133,13 @@ test('SDK rejects ambient runtime context and uses only loopback deploy 0', asyn
     if (old === undefined) delete process.env.NETLIFY_BLOBS_CONTEXT;
     else process.env.NETLIFY_BLOBS_CONTEXT = old;
   }
+});
+
+test('branch counts follow the reviewed mappings instead of fixed numbers', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../scripts/exchange-rates-local.mjs', import.meta.url), 'utf8');
+  // A literal count would make seeding fail with a false "expired" error once a mapping changes.
+  assert.doesNotMatch(source, /validBranches !== \d/);
+  assert.doesNotMatch(source, /all \d+ green \+ \d+ orange/);
+  assert.equal(fixtureCache({ nowMs: NOW }).snapshot.branches.length, Object.keys(GREEN.branches).length);
 });

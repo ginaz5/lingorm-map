@@ -221,7 +221,7 @@ AI agent 可以自行 commit、push、開 PR；能否自行 merge 依變更類�
   只有 preview 期間 Functions 用到的運算照計。要省 credits，就減少 merge 次數，小改動可以併進已開著的 PR。
 - 整個 PR 只改 `*.md` 時，在 PR 標題與每個 commit 標題加 `[skip netlify]`，merge 時就會跳過 production deploy。
 - PR 只要改到其他檔案，任何 commit 都不要加 `[skip netlify]`。squash 預設會把所有 commit 訊息寫進 `main` 的 commit，
-  留下的標記會讓這次 production deploy 被跳過。也不要用 `[skip ci]`，它會一併跳過 GitHub Actions 的必要檢查 `test`。
+  留下的標記會讓這次 production deploy 被跳過。也不要用 `[skip ci]`，它會一併跳過 GitHub Actions 的 `test` 檢查，merge 前就無法確認 CI 結果。
 - PR preview 驗證完成後才 merge；production branch 的更新會觸發 production deploy。
 
 ## 換匯功能上線與維運手冊

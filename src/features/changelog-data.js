@@ -44,8 +44,8 @@ export const CHANGELOG = [
       en: 'Set it once for every branch',
     },
     description: {
-      zh: '你填的金額與匯率會記在這台裝置，地點清單也會直接標出每家分店帶哪種較划算。想知道怎麼算，點 ⓘ 就能看完整算式。',
-      en: 'Your amount and rate stay saved on this device, and the place list shows which currency wins at each branch. Tap ⓘ to see the full calculation.',
+      zh: '填一次金額與匯率，每家分店都用它比較，地點清單也會直接標出帶哪種較划算。想知道怎麼算，點 ⓘ 就能看完整算式。',
+      en: 'Enter your amount and rate once: every branch compares with them, and the place list shows which currency wins at each one. Tap ⓘ to see the full calculation.',
     },
     badge: { zh: '功能', en: 'Feature' },
     publishTime: Date.parse('2026-12-15T00:00:00Z'),
