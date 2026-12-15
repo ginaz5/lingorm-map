@@ -243,6 +243,15 @@ test('differences under 0.1% are reported as even, including an exact tie', () =
   assert.equal(compareUsdTwdRoutes({ usdRateScaledE6: 33_000_000, twdRateScaledE6: 1_020_000, usdCostScaledE6: 32_300_000 }).verdict, 'usd');
 });
 
+test('cents round half-up in integers, not through a float', () => {
+  // (32.175).toFixed(2) is "32.17": the float is 32.17499…
+  assert.equal(formatCents(32_175_000), '32.18');
+  assert.equal(formatCents(32_165_000), '32.17');
+  assert.equal(formatCents(32_174_999), '32.17');
+  assert.equal(formatCents(1_005_000), '1.01');
+  assert.equal(formatCents(32_300_000), '32.30');
+});
+
 test('the per-dollar cost always sits on the verdict side of the shown break-even', () => {
   // The explanation compares these two numbers in words, so they must never contradict the verdict.
   for (const [amount, fee] of [[1_000, 0], [100, 100], [50, 0], [1_050, 300], [200, 50]]) {
@@ -873,6 +882,15 @@ test('the break-even never contradicts the verdict (review P2)', t => {
     'Each dollar costs you 33.10 (fee included), above 32.30, so bringing TWD gets you more.');
 });
 
+test('the explanation rounds a three-decimal per-dollar cost half-up', t => {
+  setup(t);
+  state.exchangeRatesBySlug = { [greenSlug]: exampleQuote() };
+  // USD 1,000 × 32.175 = NT$32,175, so each dollar costs 32.175.
+  state.fxUsdCost = rate(32_175_000, 3);
+  assert.equal(explanationText(renderRouteExplanation(greenSlug, 'green'))[6],
+    '你的每美元成本（含手續費）32.18，低於 32.30，所以帶美金較划算。');
+});
+
 test('without a rate the explanation shows the formula, the default amount and the break-even', t => {
   setup(t);
   assert.deepEqual(explanationText(renderRouteExplanation(greenSlug, 'green')), [
@@ -881,7 +899,8 @@ test('without a rate the explanation shows the formula, the default amount and t
     '帶美金：USD 1,000 × 33.00 ≈ ฿33,000',
     '帶台幣：同樣的台幣 × 1.02',
     T.zh.fx_explain_result_pending,
-    '損益兩平：33.00 ÷ 1.02 ≈ 32.35（每 1 美元花的台幣含手續費低於此，帶美金較划算）',
+    // Neutral, like the panel: the direction depends on the amount and fee entered.
+    '損益兩平：33.00 ÷ 1.02 ≈ 32.35（和含手續費的每美元成本比較）',
     T.zh.fx_explain_amount_default,
     T.zh.fx_explain_note,
   ]);
@@ -892,6 +911,8 @@ test('without a rate the explanation shows the formula, the default amount and t
     'Bring USD: USD 1,000 × 33.00 ≈ ฿33,000',
     'Bring TWD: the same TWD × 1.02',
   ]);
+  assert.equal(explanationText(renderRouteExplanation(greenSlug, 'green'))[5],
+    'Break-even: 33.00 ÷ 1.02 ≈ 32.35 (compare with what each dollar costs you, fee included)');
 });
 
 test('the explanation says so when quotes are gone', t => {

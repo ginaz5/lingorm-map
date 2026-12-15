@@ -124,11 +124,12 @@ export function formatUsdCost(cost) {
 }
 
 /**
- * Format a scaled 0.01-step value with exactly two decimals.
+ * Two decimals, rounded half-up in integers: `toFixed` on the float would
+ * show a per-dollar cost of 32.175 as "32.17".
  * @param {number} scaledE6
  */
 export function formatCents(scaledE6) {
-  return (scaledE6 / RATE_SCALE).toFixed(2);
+  return formatUsdCost({ rateScaledE6: scaledE6, displayDecimals: 2 });
 }
 
 /** @param {unknown} value @returns {value is number} */
