@@ -93,17 +93,19 @@ test('checkWhatsNew previews the current release with general update copy', () =
     );
     assert.equal(env.dom.modalClasses.has('open'), true);
     assert.equal(WHATS_NEW_PREVIEW_LIMIT, 3);
-    assert.equal(currentReleaseItems.length, 5);
+    assert.equal(currentReleaseItems.length, 2);
     assert.equal(env.dom.elements['wn-title'].textContent, '✨ 最近更新');
     assert.equal(env.dom.elements['wn-desc'].textContent, '來看看上次造訪後的更新。');
     assert.equal(
       env.dom.elements['wn-list'].innerHTML.match(/class="wn-feat"/g)?.length,
-      3,
+      2,
     );
-    assert.match(env.dom.elements['wn-list'].innerHTML, /像地圖 App 一樣瀏覽/);
-    assert.match(env.dom.elements['wn-list'].innerHTML, /手機可上下拖曳地點清單，桌機可收合側邊清單/);
-    assert.match(env.dom.elements['wn-list'].innerHTML, /加到主畫面/);
-    assert.match(env.dom.elements['wn-list'].innerHTML, /分享單一地點/);
+    assert.match(env.dom.elements['wn-list'].innerHTML, /帶美金還是台幣？/);
+    assert.match(env.dom.elements['wn-list'].innerHTML, /填入在台灣買美金的匯率與手續費/);
+    assert.match(env.dom.elements['wn-list'].innerHTML, /設定一次，每家分店都能比/);
+    assert.doesNotMatch(env.dom.elements['wn-list'].innerHTML, /像地圖 App 一樣瀏覽/);
+    assert.doesNotMatch(env.dom.elements['wn-list'].innerHTML, /加到主畫面/);
+    assert.doesNotMatch(env.dom.elements['wn-list'].innerHTML, /分享單一地點/);
     assert.doesNotMatch(env.dom.elements['wn-list'].innerHTML, /拖曳地圖時，清單自動收合/);
     assert.doesNotMatch(env.dom.elements['wn-list'].innerHTML, /選單與深色地圖更清楚/);
     assert.doesNotMatch(env.dom.elements['wn-list'].innerHTML, /新增橘標分店與匯率/);
@@ -122,7 +124,7 @@ test('checkWhatsNew previews the current release with general update copy', () =
   }
 });
 
-test('checkWhatsNew shows the catch-up release after October 31 and refreshes its preview in English', () => {
+test('checkWhatsNew shows earlier visitors only the current release and refreshes it in English', () => {
   const env = installEnvironment({
     lastVisit: String(Date.parse('2026-11-01T12:00:00Z')),
     seenRelease: '2026-10-31-orange-rates-home-and-resources',
@@ -134,11 +136,13 @@ test('checkWhatsNew shows the catch-up release after October 31 and refreshes it
     setLang('en');
     updateWhatsNewLangUI();
     const html = env.dom.elements['wn-list'].innerHTML;
-    assert.equal(html.match(/class="wn-feat"/g)?.length, WHATS_NEW_PREVIEW_LIMIT);
-    assert.match(html, /Browse like a maps app/);
-    assert.match(html, /Drag the place list up or down on phones, or collapse it on desktop\./);
-    assert.match(html, /Add it to your home screen/);
-    assert.match(html, /Share a place/);
+    assert.equal(html.match(/class="wn-feat"/g)?.length, 2);
+    assert.match(html, /Bring USD or TWD\?/);
+    assert.match(html, /Enter what your bank charges for USD, fee included/);
+    assert.match(html, /Set it once for every branch/);
+    assert.doesNotMatch(html, /Browse like a maps app/);
+    assert.doesNotMatch(html, /Add it to your home screen/);
+    assert.doesNotMatch(html, /Share a place/);
     assert.doesNotMatch(html, /More room when you move the map/);
     assert.doesNotMatch(html, /Clearer menus and dark-mode markers/);
     assert.doesNotMatch(html, /SuperRich 1965 joins the map/);
@@ -153,10 +157,10 @@ test('checkWhatsNew shows the catch-up release after October 31 and refreshes it
   }
 });
 
-test('checkWhatsNew shows the updated release to visitors who saw the earlier PR preview', () => {
+test('checkWhatsNew shows the new release to visitors who saw the map-first release', () => {
   const env = installEnvironment({
-    lastVisit: String(Date.parse('2026-11-27T12:00:00Z')),
-    seenRelease: '2026-11-04-map-first-layout',
+    lastVisit: String(Date.parse('2026-12-01T12:00:00Z')),
+    seenRelease: '2026-11-28-map-first-layout',
   });
   try {
     checkWhatsNew();
