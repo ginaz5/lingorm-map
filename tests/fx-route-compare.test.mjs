@@ -473,7 +473,8 @@ test('saving persists, closes, re-renders once and returns focus; unchanged valu
   const dom = dialogDom();
   const { storage } = setup(t, { elements: dom.elements });
   let changes = 0;
-  initUsdCostDialog(() => { changes++; }, globalThis.document);
+  let saved = 0;
+  initUsdCostDialog(() => { changes++; }, globalThis.document, { onSaved: () => { saved++; } });
 
   openUsdCostDialog(dom.trigger);
   dom.amountInput.value = '1,000';
@@ -483,16 +484,25 @@ test('saving persists, closes, re-renders once and returns focus; unchanged valu
   assert.equal(dom.dialog.open, false);
   assert.deepEqual(JSON.parse(storage.getItem(SETTINGS_STORAGE_KEY)), { v: 1, rate: '32.10', usd: 1_000, fee: 100 });
   assert.equal(changes, 1);
+  assert.equal(saved, 1, 'a changed save says the numbers are kept for every branch');
   assert.equal(dom.focus.current, dom.trigger);
 
   openUsdCostDialog(dom.trigger);
   dom.form.submit();
   assert.equal(changes, 1, 'saving the same values closes without a re-render');
+  assert.equal(saved, 1, 'nor a saved notice');
 
   openUsdCostDialog(dom.trigger);
   dom.feeInput.value = '';
   dom.form.submit();
   assert.equal(changes, 2, 'dropping the fee re-renders');
+  assert.equal(saved, 2);
+
+  openUsdCostDialog(dom.trigger);
+  dom.rateInput.value = '99';
+  dom.form.submit();
+  assert.equal(dom.dialog.open, true, 'an invalid rate keeps the dialog open');
+  assert.equal(saved, 2, 'and shows no saved notice');
 });
 
 test('an invalid field keeps the dialog open with an error on that field only', t => {
@@ -751,7 +761,7 @@ test('the no-rate hint names the USD 1,000 it holds for, since a USD 50 purchase
   setLang('en');
   state.fxUsdCost = null;
   state.fxUsdAmount = null;
-  assert.match(renderExchangeRates(state.data[0]), />For USD 1,000 in \$100 bills, if each dollar costs less than NT\$32\.05 including any fee, bringing USD usually gets you more\.</);
+  assert.match(renderExchangeRates(state.data[0]), />For USD 1,000 in \$100 bills, USD usually wins if each dollar costs under NT\$32\.05 with fees\.</);
 });
 
 test('the USD 50 sort cannot hide the $100 assumption on either the card or the detail', t => {
@@ -1099,10 +1109,15 @@ test('the dialog asks in bank order: USD amount, bank rate, fee, then shows the 
   assert.match(explainDialog, /<div class="fx-explain-body" id="fx-explain-body"><\/div>/);
 });
 
+test('a changed save shows the saved notice in the snackbar', async () => {
+  const main = await readFile(new URL('../src/main.js', import.meta.url), 'utf8');
+  assert.match(main, /initUsdCostDialog\(\(\) => handleExchangeChange\(\{\}\), document, \{\s*onSaved: \(\) => showSnackbar\(t\('fx_cost_saved'\), 5000\),\s*\}\);/);
+});
+
 test('every comparison string is translated in both languages, and the fee is a field, not a note', () => {
   const pattern = /^fx_(compare|usd_cost|usd_amount|fee|cost|explain)_/;
   const keys = Object.keys(T.zh).filter(key => pattern.test(key));
-  assert.equal(keys.length, 51);
+  assert.equal(keys.length, 52);
   assert.deepEqual(Object.keys(T.en).filter(key => pattern.test(key)).sort(), [...keys].sort());
   // "USD 1,000 = NT$32,200" is the same in both languages.
   const languageNeutral = new Set(['fx_compare_bank_total']);

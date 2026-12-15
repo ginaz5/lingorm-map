@@ -214,7 +214,7 @@ export function openUsdCostDialog(trigger = null) {
  * @param {() => void} onChange called after the dialog closes, only when the settings changed
  * @param {Document} [documentRoot]
  */
-export function initUsdCostDialog(onChange, documentRoot = document) {
+export function initUsdCostDialog(onChange, documentRoot = document, { onSaved = () => {} } = {}) {
   applySettings(loadStoredSettings());
   /** Set once the dialog is wired: keeps an open dialog in step with another tab. */
   let syncOpenDialog = () => {};
@@ -360,7 +360,11 @@ export function initUsdCostDialog(onChange, documentRoot = document) {
       fields[result.field].input?.focus();
       return;
     }
-    close(!sameSettings(before, currentSettings()));
+    const didChange = !sameSettings(before, currentSettings());
+    close(didChange);
+    // "試算" can read as a one-off estimate: say that the saved numbers are
+    // kept on this device and used by every branch.
+    if (didChange) onSaved();
   });
   for (const [name, field] of /** @type {[UsdField, typeof fields.rate][]} */ (Object.entries(fields))) {
     field.input?.addEventListener('input', () => {
