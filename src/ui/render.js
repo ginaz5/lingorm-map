@@ -330,7 +330,7 @@ export function renderRouteExplanation(slug, brand) {
  * Renders nothing unless both the USD and TWD quotes are valid.
  *
  * `compact` (list cards) is the verdict line alone; the place detail adds the
- * question with the ⓘ, what the bank charges and the edit button.
+ * question with the ⓘ, the user's cost and the edit button.
  * @param {string} slug @param {'green'|'orange'} brand
  * @param {{compact?: boolean}} [options]
  */
@@ -357,8 +357,8 @@ export function renderRouteCompare(slug, brand, { compact = false } = {}) {
   if (compact) return `<div class="fx-compare is-compact">${verdictLine}</div>`;
 
   const hasRate = !!(state.fxUsdCost && route && comparison.totalTwd !== null);
-  // What the bank charges; the rate, fee and break-even are in the ⓘ.
-  const basis = hasRate ? t('fx_compare_bank_total', amount, formatWhole(/** @type {number} */ (comparison.totalTwd))) : '';
+  // The user's total cost, fee included; the rate, fee and break-even are in the ⓘ.
+  const basis = hasRate ? t('fx_compare_your_cost', amount, formatWhole(/** @type {number} */ (comparison.totalTwd))) : '';
   // With a saved rate the button edits it, including when this branch cannot
   // price the chosen amount, so the user can change the amount from here.
   const button = state.fxUsdCost

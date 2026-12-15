@@ -35,7 +35,7 @@ export const ROUTE_EXPLAIN_TRIGGER_ATTRIBUTE = 'data-fx-explain-trigger';
 
 /** @typedef {import('../data/fx-route-compare.js').UsdCost} UsdCost */
 /** @typedef {'amount'|'rate'|'fee'} UsdField */
-/** @typedef {{ok:true}|{ok:false, field:UsdField}} SaveResult */
+/** @typedef {{ok:true, persisted:boolean}|{ok:false, field:UsdField}} SaveResult */
 /** @typedef {{cost:UsdCost|null, amount:number|null, fee:number|null}} UsdSettings */
 
 /**
@@ -123,7 +123,10 @@ export function loadStoredSettings() {
   }
 }
 
-/** @param {UsdSettings} settings */
+/**
+ * @param {UsdSettings} settings
+ * @returns {boolean} false when storage refused the write (the settings still apply for this visit)
+ */
 function persistSettings(settings) {
   try {
     if (settings.cost) {
@@ -135,7 +138,7 @@ function persistSettings(settings) {
     }
   } catch {
     // Private mode or full storage: the value still applies for this visit.
-    return;
+    return false;
   }
   // The single record now wins; tidying the old keys may fail harmlessly.
   for (const key of LEGACY_KEYS) {
@@ -145,6 +148,7 @@ function persistSettings(settings) {
       // Ignored: the new record takes precedence when both exist.
     }
   }
+  return true;
 }
 
 /** @param {UsdSettings} settings */
@@ -176,8 +180,7 @@ export function saveUsdComparison({ amountText, rateText, feeText }) {
   // A zero fee is the same as no fee.
   const settings = { cost, amount, fee: fee || null };
   applySettings(settings);
-  persistSettings(settings);
-  return { ok: true };
+  return { ok: true, persisted: persistSettings(settings) };
 }
 
 /** Remove every saved setting. */
@@ -213,6 +216,9 @@ export function openUsdCostDialog(trigger = null) {
  * Restore the saved settings and wire the dialog.
  * @param {() => void} onChange called after the dialog closes, only when the settings changed
  * @param {Document} [documentRoot]
+ * @param {{onSaved?: (result: {persisted: boolean}) => void}} [options] onSaved runs after a save
+ *   that changed the settings, never for unchanged or invalid saves; `persisted` is false when
+ *   storage refused the write, so the settings last only for this visit
  */
 export function initUsdCostDialog(onChange, documentRoot = document, { onSaved = () => {} } = {}) {
   applySettings(loadStoredSettings());
@@ -363,8 +369,9 @@ export function initUsdCostDialog(onChange, documentRoot = document, { onSaved =
     const didChange = !sameSettings(before, currentSettings());
     close(didChange);
     // "試算" can read as a one-off estimate: say that the saved numbers are
-    // kept on this device and used by every branch.
-    if (didChange) onSaved();
+    // kept on this device and used by every branch, or that they last only
+    // for this visit when storage refused them.
+    if (didChange) onSaved({ persisted: result.persisted });
   });
   for (const [name, field] of /** @type {[UsdField, typeof fields.rate][]} */ (Object.entries(fields))) {
     field.input?.addEventListener('input', () => {

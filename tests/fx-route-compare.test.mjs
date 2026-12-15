@@ -321,7 +321,7 @@ test('earlier per-field keys are still read until the next save replaces them', 
   storage.setItem(LEGACY_USD_COST_KEY, JSON.stringify({ version: 1, baseCostText: '32.2' }));
   assert.deepEqual(loadStoredSettings().cost, rate(32_200_000, 1), 'an even older JSON rate keeps its base rate');
 
-  assert.deepEqual(saveUsdComparison({ amountText: '1000', rateText: '32', feeText: '' }), { ok: true });
+  assert.deepEqual(saveUsdComparison({ amountText: '1000', rateText: '32', feeText: '' }), { ok: true, persisted: true });
   assert.deepEqual([...storage.items.keys()].filter(key => key !== 'lang'), [SETTINGS_STORAGE_KEY], 'the save leaves one record');
 });
 
@@ -336,7 +336,7 @@ test('saving writes all three fields in one call and never half-applies (review 
   };
   setup(t, { storage: recording });
   writes.length = 0; // setup stores the UI language
-  assert.deepEqual(saveUsdComparison({ amountText: '1,550', rateText: '31,5', feeText: '100' }), { ok: true });
+  assert.deepEqual(saveUsdComparison({ amountText: '1,550', rateText: '31,5', feeText: '100' }), { ok: true, persisted: true });
   assert.deepEqual(writes, [SETTINGS_STORAGE_KEY], 'one write for every field');
   assert.deepEqual(JSON.parse(storage.getItem(SETTINGS_STORAGE_KEY)), { v: 1, rate: '31.5', usd: 1_550, fee: 100 });
   assert.deepEqual([state.fxUsdCost, state.fxUsdAmount, state.fxFeeTwd], [rate(31_500_000, 1), 1_550, 100]);
@@ -344,7 +344,8 @@ test('saving writes all three fields in one call and never half-applies (review 
   // The reviewer's case: storage fails during the save. Nothing is half-written, so a
   // reload shows the previous complete settings rather than a new rate with an old fee.
   globalThis.localStorage = { ...recording, setItem() { throw new Error('QuotaExceededError'); } };
-  assert.deepEqual(saveUsdComparison({ amountText: '100', rateText: '32.1', feeText: '' }), { ok: true });
+  assert.deepEqual(saveUsdComparison({ amountText: '100', rateText: '32.1', feeText: '' }), { ok: true, persisted: false },
+    'the caller learns the settings last only for this visit');
   assert.deepEqual([state.fxUsdAmount, state.fxFeeTwd], [100, null], 'the new values still apply for this visit');
   globalThis.localStorage = recording;
   assert.deepEqual(loadStoredSettings(), { cost: rate(31_500_000, 1), amount: 1_550, fee: 100 });
@@ -357,7 +358,7 @@ test('saving writes all three fields in one call and never half-applies (review 
 
   // Blank amount means the default; blank or zero fee means none.
   for (const feeText of ['  ', '0']) {
-    assert.deepEqual(saveUsdComparison({ amountText: '', rateText: '32', feeText }), { ok: true });
+    assert.deepEqual(saveUsdComparison({ amountText: '', rateText: '32', feeText }), { ok: true, persisted: true });
     assert.deepEqual(JSON.parse(storage.getItem(SETTINGS_STORAGE_KEY)), { v: 1, rate: '32', usd: null, fee: null });
   }
 
@@ -433,7 +434,7 @@ function dialogDom() {
   };
 }
 
-test('opening prefills all fields in bank order, focuses the USD amount and shows the bank total', t => {
+test('opening prefills all fields in bank order, focuses the USD amount and shows your cost', t => {
   const dom = dialogDom();
   setup(t, { storage: memoryStorage({ [SETTINGS_STORAGE_KEY]: record({ rate: '32.1', usd: 1_000, fee: 100 }) }), elements: dom.elements });
   assert.ok(initUsdCostDialog(() => {}, globalThis.document));
@@ -473,8 +474,9 @@ test('saving persists, closes, re-renders once and returns focus; unchanged valu
   const dom = dialogDom();
   const { storage } = setup(t, { elements: dom.elements });
   let changes = 0;
-  let saved = 0;
-  initUsdCostDialog(() => { changes++; }, globalThis.document, { onSaved: () => { saved++; } });
+  /** @type {boolean[]} */
+  const saved = [];
+  initUsdCostDialog(() => { changes++; }, globalThis.document, { onSaved: ({ persisted }) => { saved.push(persisted); } });
 
   openUsdCostDialog(dom.trigger);
   dom.amountInput.value = '1,000';
@@ -484,25 +486,34 @@ test('saving persists, closes, re-renders once and returns focus; unchanged valu
   assert.equal(dom.dialog.open, false);
   assert.deepEqual(JSON.parse(storage.getItem(SETTINGS_STORAGE_KEY)), { v: 1, rate: '32.10', usd: 1_000, fee: 100 });
   assert.equal(changes, 1);
-  assert.equal(saved, 1, 'a changed save says the numbers are kept for every branch');
+  assert.deepEqual(saved, [true], 'a changed save says the numbers are kept for every branch');
   assert.equal(dom.focus.current, dom.trigger);
 
   openUsdCostDialog(dom.trigger);
   dom.form.submit();
   assert.equal(changes, 1, 'saving the same values closes without a re-render');
-  assert.equal(saved, 1, 'nor a saved notice');
+  assert.deepEqual(saved, [true], 'nor a saved notice');
 
   openUsdCostDialog(dom.trigger);
   dom.feeInput.value = '';
   dom.form.submit();
   assert.equal(changes, 2, 'dropping the fee re-renders');
-  assert.equal(saved, 2);
+  assert.deepEqual(saved, [true, true]);
+
+  // Storage refuses the write: the notice must not claim the device kept it.
+  globalThis.localStorage = { ...storage, setItem() { throw new Error('QuotaExceededError'); } };
+  openUsdCostDialog(dom.trigger);
+  dom.rateInput.value = '32.5';
+  dom.form.submit();
+  assert.equal(changes, 3, 'the new rate still applies for this visit');
+  assert.deepEqual(saved, [true, true, false]);
+  globalThis.localStorage = storage;
 
   openUsdCostDialog(dom.trigger);
   dom.rateInput.value = '99';
   dom.form.submit();
   assert.equal(dom.dialog.open, true, 'an invalid rate keeps the dialog open');
-  assert.equal(saved, 2, 'and shows no saved notice');
+  assert.deepEqual(saved, [true, true, false], 'and shows no saved notice');
 });
 
 test('an invalid field keeps the dialog open with an error on that field only', t => {
@@ -688,7 +699,7 @@ test('without a saved rate the panel shows the break-even rate and an entry butt
   assert.doesNotMatch(html, /fx-compare-edit|USD 1,000 =/);
 });
 
-test('with a saved rate the panel shows the verdict for the USD bought and what the bank charges', t => {
+test('with a saved rate the panel shows the verdict for the USD bought and your cost', t => {
   setup(t);
   state.exchangeRatesBySlug = { [greenSlug]: exampleQuote() };
   state.fxUsdCost = rate(32_100_000, 1);
@@ -971,7 +982,7 @@ test('without a rate the explanation shows the formula, the default amount and t
     'Bring USD: USD 1,000 × 33.00 ≈ ฿33,000',
     'Bring TWD: the same TWD × 1.02',
     'Cost per dollar = your cost (including any fee) ÷ USD amount.',
-    'Break-even: 33.00 ÷ 1.02 ≈ 32.35. For USD 1,000, if your cost per dollar is below this, bringing USD usually gets you more.',
+    'Break-even: 33.00 ÷ 1.02 ≈ 32.35. For USD 1,000, USD usually wins if each dollar costs under this with fees.',
   ]);
 });
 
@@ -1078,7 +1089,7 @@ test('an open explanation follows quote updates, expiry and new settings (review
 
 // ─── Markup and strings ──────────────────────────────
 
-test('the dialog asks in bank order: USD amount, bank rate, fee, then shows the bank total', async () => {
+test('the dialog asks in bank order: USD amount, bank rate, fee, then shows your cost', async () => {
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
   const filterSheet = html.match(/<dialog class="filter-sheet"[\s\S]*?<\/dialog>/)?.[0] ?? '';
   assert.ok(filterSheet, 'filter sheet markup exists');
@@ -1109,15 +1120,19 @@ test('the dialog asks in bank order: USD amount, bank rate, fee, then shows the 
   assert.match(explainDialog, /<div class="fx-explain-body" id="fx-explain-body"><\/div>/);
 });
 
-test('a changed save shows the saved notice in the snackbar', async () => {
+test('main wires onSaved to the snackbar: saved on this device, or this visit only', async () => {
+  // Source check only: when onSaved fires is covered by the dialog tests above.
   const main = await readFile(new URL('../src/main.js', import.meta.url), 'utf8');
-  assert.match(main, /initUsdCostDialog\(\(\) => handleExchangeChange\(\{\}\), document, \{\s*onSaved: \(\) => showSnackbar\(t\('fx_cost_saved'\), 5000\),\s*\}\);/);
+  assert.match(main, /onSaved: \(\{ persisted \}\) => showSnackbar\(t\(persisted \? 'fx_cost_saved' : 'fx_cost_saved_session'\), 5000\)/);
+  assert.notEqual(T.zh.fx_cost_saved_session, T.zh.fx_cost_saved);
+  assert.doesNotMatch(T.zh.fx_cost_saved_session, /已儲存/);
+  assert.doesNotMatch(T.en.fx_cost_saved_session, /Saved/);
 });
 
 test('every comparison string is translated in both languages, and the fee is a field, not a note', () => {
   const pattern = /^fx_(compare|usd_cost|usd_amount|fee|cost|explain)_/;
   const keys = Object.keys(T.zh).filter(key => pattern.test(key));
-  assert.equal(keys.length, 52);
+  assert.equal(keys.length, 53);
   assert.deepEqual(Object.keys(T.en).filter(key => pattern.test(key)).sort(), [...keys].sort());
   for (const key of keys) {
     assert.equal(typeof T.en[key], typeof T.zh[key], `en ${key}`);
