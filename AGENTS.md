@@ -91,7 +91,7 @@ Production exchange-rate state is live and shared with real users. These actions
 - `npm run fx:control`, `npm run fx:1965:control`, and `npm run fx:1965:actions:control` commands that change state (enable, disable, source pause or resume, breaker or guard changes)
 - Changing the `EXCHANGE_RATES_1965_SCHEDULE_ENABLED` repository variable, or exchange-rate environment variables in Netlify
 
-Without asking, agents may read workflow runs, job logs, and the public read-only APIs.
+Without asking, agents may read workflow runs, job logs, and the public read-only APIs, and run `npm run fx:local`. It writes only the local Netlify Dev Blobs sandbox; `--source production` copies quotes from this site's public APIs, never from SuperRich.
 
 Never:
 

@@ -308,7 +308,7 @@ lingorm-map/
 │   ├── export-snapshot.mjs # Notion API → stable site CSV contract
 │   ├── validate-*.mjs      # Snapshot, favorite and branch-mapping deploy gates
 │   ├── location-verification-*.mjs # Notion ↔ snapshot verification CLI and local UI server
-│   └── exchange-rates-*.mjs, exchange-rates-1965-python-http.py # Rate control CLIs and orange collector
+│   └── exchange-rates-*.mjs, exchange-rates-1965-python-http.py # Rate control CLIs, local cache seeding (fx:local) and orange collector
 ├── tools/location-verification-ui/ # Local review UI for location verification
 ├── tests/                  # node:test suite plus one offline Python test
 ├── docs/                   # Current exchange-rate contracts and runbooks (index: docs/README.md); archive/ is history
