@@ -337,9 +337,13 @@ export function renderRouteExplanation(slug, brand) {
 export function renderRouteCompare(slug, brand, { compact = false } = {}) {
   const found = compareForBranch(slug, brand);
   if (!found) return '';
-  const { comparison, denoms } = found;
+  const { comparison } = found;
   const amount = formatWhole(comparison.usdAmount);
   const { verdict: route } = comparison;
+  // USD 1,000 can also mean twenty $50 bills. Name the $100 assumption
+  // when a green branch quotes them differently or lacks a $50 quote.
+  const notes = !route && brand === 'green' && !comparison.fiftyUsd && !canCombineGreenUsd(slug)
+    ? t('fx_compare_hundreds') : '';
   // The amount needs a USD 50 note this branch does not quote: say so rather
   // than pricing it at the USD 100 rate. Before a rate is saved, give the
   // break-even as a rule for the amount it was worked out for (USD 50 notes
@@ -348,7 +352,7 @@ export function renderRouteCompare(slug, brand, { compact = false } = {}) {
   const verdict = comparison.missingFifty ? t('fx_compare_no_fifty', amount)
     : route === 'usd' || route === 'twd' ? t(`fx_compare_${route}`, amount, formatWhole(comparison.extraThb ?? 0))
       : route === 'even' ? t('fx_compare_even')
-        : t('fx_compare_breakeven', amount, formatCents(comparison.breakevenScaledE6));
+        : t('fx_compare_breakeven', amount, formatCents(comparison.breakevenScaledE6), notes);
   const verdictLine = `<div class="fx-compare-verdict${route ? ` is-${route}` : ''}">${verdict}</div>`;
   if (compact) return `<div class="fx-compare is-compact">${verdictLine}</div>`;
 
