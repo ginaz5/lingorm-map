@@ -209,6 +209,7 @@ test('production snapshot validator accepts supported international and Nakhon P
     ['MO', 'macau'],
     ['JP', 'tokyo'],
     ['AE', 'dubai'],
+    ['KR', 'seoul'],
   ];
 
   for (const [countryCode, destinationKey] of pairs) {
@@ -225,7 +226,9 @@ test('production snapshot validator accepts supported international and Nakhon P
   }
 });
 
-for (const [destination, wrongCountry] of [['tokyo', 'TH'], ['dubai', 'TH'], ['nakhon-pathom', 'VN']]) test(`production snapshot validator rejects ${destination} paired with another country`, () => {
+for (const [destination, wrongCountry] of [
+  ['tokyo', 'TH'], ['dubai', 'TH'], ['nakhon-pathom', 'VN'], ['seoul', 'JP'],
+]) test(`production snapshot validator rejects ${destination} paired with another country`, () => {
   const invalid = changedRow(snapshotRows[1], {
     'Country Code': wrongCountry,
     'Destination Key': destination,

@@ -121,6 +121,19 @@ const TEXT_SEARCH_FIELD_MASK = PLACE_FIELD_MASK
 const DESTINATION_ADDRESS_ALIASES = Object.freeze({
   tokyo: ['Tokyo', 'Tokyo-to', '東京都', '東京'],
   dubai: ['Dubai', 'دبي', '杜拜', '迪拜'],
+  seoul: [
+    'Seoul',
+    'Seoul-si',
+    'Seoul Special City',
+    'Seoul-teukbyeolsi',
+    '서울',
+    '서울시',
+    '서울특별시',
+    '首爾',
+    '首爾特別市',
+    '首尔',
+    '首尔特别市',
+  ],
   bangkok: [
     'Bangkok',
     'Krung Thep Maha Nakhon',
@@ -1210,20 +1223,27 @@ export function buildCandidateLocationSuggestions({
     ) {
       continue;
     }
-    const aliases = DESTINATION_ADDRESS_ALIASES[destination.key] || [];
+    const aliases = (DESTINATION_ADDRESS_ALIASES[destination.key] || [])
+      .map(normalizeSuggestionText);
+    // Seoul is a first-level region. Its name can also occur in a road
+    // or facility name in another province.
+    if (destination.key === 'seoul') {
+      const region = components.find((component) =>
+        component.types.includes('administrative_area_level_1')
+      );
+      if (region) {
+        const names = [region.longText, region.shortText].map(normalizeSuggestionText);
+        if (!names.some((name) => aliases.includes(name))) continue;
+      }
+    }
     const componentMatch = aliases
-      .map(normalizeSuggestionText)
       .map((alias) =>
         componentNames.find((entry) => entry.normalized === alias)
       )
       .find(Boolean);
-    const addressAlias = aliases
-      .map(normalizeSuggestionText)
-      .find(
-        (alias) =>
-          alias &&
-          ` ${normalizedAddress} `.includes(` ${alias} `)
-      );
+    const addressAlias = aliases.find(
+      (alias) => alias && ` ${normalizedAddress} `.includes(` ${alias} `)
+    );
     if (!componentMatch && !addressAlias) continue;
     destinationOptions.push({
       value: destination.key,

@@ -350,6 +350,16 @@ test('Candidate address evidence maps supported international and Nakhon Pathom 
       area: { longText: name, shortText: name, types: ['administrative_area_level_1'] },
       country: { longText: 'United Arab Emirates', shortText: 'AE', types: ['country'] },
     })),
+    ...[
+      'Seoul', 'Seoul-si', 'Seoul Special City', 'Seoul-teukbyeolsi',
+      '서울', '서울시', '서울특별시', '首爾', '首尔',
+    ].map(name => ({
+      countryCode: 'KR',
+      destinationKey: 'seoul',
+      formattedAddress: `Gangnam-gu, ${name}, South Korea`,
+      area: { longText: name, shortText: name, types: ['administrative_area_level_1'] },
+      country: { longText: 'South Korea', shortText: 'KR', types: ['country'] },
+    })),
     ...['Tokyo', 'Tokyo-to', '東京都'].map(name => ({
       countryCode: 'JP',
       destinationKey: 'tokyo',
@@ -428,6 +438,32 @@ test('Candidate address evidence maps supported international and Nakhon Pathom 
       item.destinationKey
     );
   }
+});
+
+test('Seoul address fallback respects explicit evidence of a different Korean region', () => {
+  const country = { longText: '대한민국', shortText: 'KR', types: ['country'] };
+  const gangnam = buildCandidateLocationSuggestions({
+    candidate: {
+      formattedAddress: '대한민국 서울특별시 강남구',
+      addressComponents: [country],
+    },
+  });
+  assert.equal(gangnam.destinationKey.recommendedValue, 'seoul');
+  assert.equal(gangnam.destinationKey.options[0].confidence, 'medium');
+
+  const otherRegion = buildCandidateLocationSuggestions({
+    candidate: {
+      formattedAddress: 'Seoul Road, Busan, South Korea',
+      addressComponents: [
+        { longText: 'Seoul', types: ['route'] },
+        { longText: 'Busan', types: ['administrative_area_level_1'] },
+        country,
+      ],
+    },
+  });
+  assert.equal(otherRegion.countryCode.recommendedValue, 'KR');
+  assert.equal(otherRegion.destinationKey.recommendedValue, null);
+  assert.deepEqual(otherRegion.destinationKey.options, []);
 });
 
 test('Candidate taxonomy suggestions fail closed for unsupported or unmapped addresses', () => {

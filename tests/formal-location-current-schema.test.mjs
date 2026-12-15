@@ -52,6 +52,7 @@ test('current formal schema matches the 20-property Notion contract', () => {
     { name: 'MO', color: 'orange' },
     { name: 'JP', color: 'red' },
     { name: 'AE', color: 'green' },
+    { name: 'KR', color: 'purple' },
   ]);
   assert.deepEqual(CURRENT_FORMAL_DESTINATION_OPTIONS, [
     { name: 'bangkok', color: 'blue' },
@@ -74,6 +75,7 @@ test('current formal schema matches the 20-property Notion contract', () => {
     { name: 'macau', color: 'red' },
     { name: 'tokyo', color: 'pink' },
     { name: 'dubai', color: 'orange' },
+    { name: 'seoul', color: 'blue' },
   ]);
   assert.deepEqual(FORMAL_PROPERTIES_RETIRED_AFTER_20260720, [
     'Branch Group',
@@ -269,7 +271,7 @@ test('current formal schema inspection enforces geography taxonomy options', () 
   assert.deepEqual(inspectCurrentFormalCountryOptions(properties), {
     checked: true,
     ok: false,
-    missing: ['TW', 'HK', 'MO', 'JP', 'AE'],
+    missing: ['TW', 'HK', 'MO', 'JP', 'AE', 'KR'],
     unexpected: ['SG'],
     wrongColors: [],
   });
@@ -292,7 +294,7 @@ test('current formal schema inspection enforces geography taxonomy options', () 
   assert.equal(schema.ok, false);
   assert.match(
     currentFormalSchemaIssueMessages(schema).join('; '),
-    /Country Code options missing TW, HK, MO, JP, AE; unexpected SG/
+    /Country Code options missing TW, HK, MO, JP, AE, KR; unexpected SG/
   );
   assert.match(
     currentFormalSchemaIssueMessages(schema).join('; '),

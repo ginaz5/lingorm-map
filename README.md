@@ -453,11 +453,11 @@ validation and therefore blocks the build/deploy path. Paused and inactive
 drafts may remain unclassified until they are ready to publish.
 
 The supported countries are Thailand (`TH`), Vietnam (`VN`), Taiwan (`TW`),
-Hong Kong (`HK`), Macau (`MO`), Japan (`JP`), and the United Arab Emirates (`AE`).
-Taiwan destinations are `taipei`,
-`taichung`, `kaohsiung`, `tainan`, and `hualien`; Hong Kong and Macau use
-`hong-kong` and `macau` respectively; Japan currently supports `tokyo` (東京 / Tokyo),
-and the United Arab Emirates supports `dubai` (杜拜 / Dubai).
+Hong Kong (`HK`), Macau (`MO`), Japan (`JP`), the United Arab Emirates (`AE`),
+and South Korea (`KR`). Taiwan destinations are `taipei`, `taichung`, `kaohsiung`,
+`tainan`, and `hualien`. Hong Kong and Macau use `hong-kong` and `macau` respectively.
+Japan supports `tokyo` (東京 / Tokyo), the United Arab Emirates supports `dubai`
+(杜拜 / Dubai), and South Korea supports `seoul` (首爾 / Seoul).
 Thailand also supports `nakhon-pathom` (佛統府 / Nakhon Pathom), including
 Sam Phran. The existing Thailand and Vietnam keys remain stable.
 
