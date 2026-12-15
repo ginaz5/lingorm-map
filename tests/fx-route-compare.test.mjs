@@ -695,7 +695,7 @@ test('with a saved rate the panel shows the verdict for the USD bought and what 
   state.fxFeeTwd = 100;
   let html = renderExchangeRates(state.data[0]);
   assert.match(html, /class="fx-compare-verdict is-usd">帶美金較划算・換 USD 1,000 多 ฿104</);
-  assert.match(html, /<span>USD 1,000 = NT\$32,200<\/span>/);
+  assert.match(html, /<span>你的成本：USD 1,000 = NT\$32,200<\/span>/);
   assert.match(html, new RegExp(`class="fx-compare-edit" ${USD_COST_TRIGGER_ATTRIBUTE} aria-label="修改換匯金額、匯率與手續費"[^>]*>修改</button>`));
   const compareBlock = html.match(/<div class="fx-compare">[\s\S]*?\n {4}<\/div>/)?.[0] ?? '';
   assert.deepEqual([...compareBlock.matchAll(/class="(fx-compare[^"]*)"/g)].map(match => match[1]),
@@ -706,7 +706,7 @@ test('with a saved rate the panel shows the verdict for the USD bought and what 
   state.fxUsdAmount = 100;
   html = renderExchangeRates(state.data[0]);
   assert.match(html, /is-twd">帶台幣較划算・換 USD 100 的錢多 ฿81</);
-  assert.match(html, /<span>USD 100 = NT\$3,310<\/span>/);
+  assert.match(html, /<span>你的成本：USD 100 = NT\$3,310<\/span>/);
 
   // An exact tie.
   state.exchangeRatesBySlug = { [greenSlug]: greenQuote({ hundred: 33_000_000, twd: 1_000_000 }) };
@@ -722,7 +722,7 @@ test('with a saved rate the panel shows the verdict for the USD bought and what 
   html = renderExchangeRates(state.data[0]);
   assert.match(html, /Bring USD or TWD\?<button[^>]*aria-label="How this is calculated"[\s\S]*?<\/button><\/div>/);
   assert.match(html, /Bring USD · ฿104 more on USD 1,000/);
-  assert.match(html, /<span>USD 1,000 = NT\$32,200<\/span>/);
+  assert.match(html, /<span>Your cost: USD 1,000 = NT\$32,200<\/span>/);
   assert.match(html, /aria-label="Edit USD amount, rate and fee"[^>]*>Edit</);
 });
 
@@ -1119,11 +1119,9 @@ test('every comparison string is translated in both languages, and the fee is a 
   const keys = Object.keys(T.zh).filter(key => pattern.test(key));
   assert.equal(keys.length, 52);
   assert.deepEqual(Object.keys(T.en).filter(key => pattern.test(key)).sort(), [...keys].sort());
-  // "USD 1,000 = NT$32,200" is the same in both languages.
-  const languageNeutral = new Set(['fx_compare_bank_total']);
   for (const key of keys) {
     assert.equal(typeof T.en[key], typeof T.zh[key], `en ${key}`);
-    if (!languageNeutral.has(key)) assert.notEqual(String(T.en[key]), String(T.zh[key]), `${key} should be translated`);
+    assert.notEqual(String(T.en[key]), String(T.zh[key]), `${key} should be translated`);
   }
   assert.doesNotMatch(T.zh.fx_explain_note, /手續費/);
   assert.doesNotMatch(T.en.fx_explain_note, /fee/);
