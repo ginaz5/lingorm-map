@@ -361,9 +361,17 @@ npm run build      # outputs to dist/
 
 ## Deploy
 
-Use a feature branch and PR Deploy Preview. After preview verification, merge
-the PR into `main`; Netlify runs `bash build.sh && npm run build` and publishes
-`dist/`.
+Use a feature branch and PR Deploy Preview. After CI (`test`) passes and the
+preview is verified, squash-merge the PR into `main` and delete the branch;
+Netlify runs `bash build.sh && npm run build` and publishes `dist/`. The `main`
+ruleset blocks direct pushes and force-pushes, so every change goes through a PR.
+
+AI agents may commit, push, and open PRs on their own. Whether an agent may also
+merge depends on the merge tier of the changed files (general, UI, or high-risk);
+see [AGENTS.md § Git and Deployment](AGENTS.md#git-and-deployment). PRs that only
+change `*.md` files carry `[skip netlify]` in the title. Netlify charges credits
+only for production deploys (15 per merge that builds); Deploy Previews are free
+apart from function compute.
 
 Location data ships as a committed snapshot: export from Notion, validate, then
 update `data/locations.csv` and deploy. See the Location data workflow commands

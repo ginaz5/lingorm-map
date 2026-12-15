@@ -188,11 +188,12 @@ http://localhost:8888
 
 ```bash
 npm run typecheck
-node --test tests/*.test.mjs
+npm test
+python3 -I -B tests/exchange-rates-1965-python-http.test.py
 npm run build
 git status --short
 git add <changed-files>
-git commit -m "your commit message"
+git commit -m "Describe the change in one imperative sentence"
 ```
 
 最後才 push feature branch：
@@ -201,17 +202,25 @@ git commit -m "your commit message"
 git push -u origin <feature-branch>
 ```
 
-接著建立 PR：
+接著建立 PR，並使用 `.github/pull_request_template.md` 的格式：
 
-1. 等待 Netlify Deploy Preview 完成。
-2. 在 preview URL 重跑 API、地圖、篩選與 favorites 檢查。
-3. 確認 preview 正常後才 merge PR；merge 到 `main` 才會觸發 production deploy。
+1. 等待 CI `test` 與 Netlify Deploy Preview 完成。
+2. 有畫面變化時，先用本機 Playwright 截圖檢查手機（390px）與桌機寬度；在 preview URL 重跑 API、地圖、篩選與 favorites 檢查。
+3. 確認 preview 正常後才以 squash merge PR，merge 後刪除 feature branch；merge 到 `main` 才會觸發 production deploy。
+
+AI agent 可以自行 commit、push、開 PR；能否自行 merge 依變更類型分級（一般／UI／高風險），
+規則見 `AGENTS.md` 的 Git and Deployment。
 
 ## 省 Netlify credits 的原則
 
 - 可以多次 local edit、local test、local commit。
-- 不要直接 push 到 `main`；使用 feature branch + PR Deploy Preview。
+- 不要直接 push 到 `main`（`main` ruleset 也會擋）；使用 feature branch + PR Deploy Preview。
 - 等本機確認後再 push feature branch。
+- Netlify 只對 production deploy 收 credits：每次 merge 到 `main` 並 build 會用掉 15 credits。Deploy Preview 免費，
+  只有 preview 期間 Functions 用到的運算照計。要省 credits，就減少 merge 次數，小改動可以併進已開著的 PR。
+- 整個 PR 只改 `*.md` 時，在 PR 標題與每個 commit 標題加 `[skip netlify]`，merge 時就會跳過 production deploy。
+- PR 只要改到其他檔案，任何 commit 都不要加 `[skip netlify]`。squash 預設會把所有 commit 訊息寫進 `main` 的 commit，
+  留下的標記會讓這次 production deploy 被跳過。也不要用 `[skip ci]`，它會一併跳過 GitHub Actions 的必要檢查 `test`。
 - PR preview 驗證完成後才 merge；production branch 的更新會觸發 production deploy。
 
 ## 換匯功能上線與維運手冊
