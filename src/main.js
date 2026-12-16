@@ -57,6 +57,7 @@ import {
   initRouteExplanation, initUsdCostDialog, openRouteExplanation, openUsdCostDialog, refreshRouteExplanation,
 } from './features/fx-route-compare.js';
 import { initFilterChips } from './features/filter-chips.js';
+import { initFxAnalytics } from './services/fx-analytics.js';
 import { initInstallApp } from './features/install-app.js';
 import { initBottomSheet, setSheetSnap } from './ui/bottom-sheet.js';
 import { initSidePanel } from './ui/side-panel.js';
@@ -391,6 +392,7 @@ initUsdCostDialog(() => handleExchangeChange({}), document, {
   onSaved: ({ persisted }) => showSnackbar(t(persisted ? 'fx_cost_saved' : 'fx_cost_saved_session'), 5000),
 });
 initRouteExplanation(renderRouteExplanation);
+initFxAnalytics(document);
 initExchangeRates(handleExchangeChange);
 initBranchQueries(() => {
   syncExchangeControls();

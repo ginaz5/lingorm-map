@@ -1,3 +1,4 @@
+import { trackEvent } from '../services/analytics.js';
 import { replacePlaceWithResults } from '../services/place-history.js';
 import { state } from '../core/state.js';
 import { getEffectiveTheme } from '../ui/ui.js';
@@ -820,6 +821,7 @@ function arrangeHereControls(ui, mobile) {
 // ═══════════════════════════════════════════════════
 /** @param {MapConfig} cfg @returns {Promise<void>} */
 async function fallbackToHere(cfg) {
+  const start = performance.now();
   const selected = state.data[state.activeIdx];
   const lat = parseFloat(selected?.lat ?? ''), lng = parseFloat(selected?.lng ?? '');
   const selectedPoint = Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
@@ -857,7 +859,9 @@ async function fallbackToHere(cfg) {
   try {
     await loadHereScripts();
     initWithHere(cfg.hereApiKey);
+    trackMapLoad('here', 'fallback_ready', start);
   } catch (e) {
+    trackMapLoad('here', 'fallback_failed', start);
     console.error('HERE Maps fallback failed', e);
     loadingEl.classList.add('is-hidden');
   }
@@ -866,13 +870,27 @@ async function fallbackToHere(cfg) {
 // ═══════════════════════════════════════════════════
 // ENTRY POINT
 // ═══════════════════════════════════════════════════
+// Measure SDK initialization, not tile loading or theme-only redraws.
+/** @param {'google'|'here'|'unavailable'} provider
+ * @param {'ready'|'failed'|'fallback_ready'|'fallback_failed'} result
+ * @param {number} start */
+function trackMapLoad(provider, result, start) {
+  trackEvent('map_load_result', {
+    map_provider: provider, result, map_load_ms: Math.round(performance.now() - start),
+  });
+}
+
 export async function loadMapScript() {
+  const start = performance.now();
+  /** @type {ActiveMapProvider|'unavailable'} */
+  let provider = 'unavailable';
   try {
     const resp = await fetch('/api/config');
     if (!resp.ok) throw new Error(String(resp.status));
     const cfg = /** @type {MapConfig} */ (await resp.json());
 
     if (cfg.googleMapsKey && cfg.googleMapId) {
+      provider = 'google';
       // Set up auth-failure fallback before injecting script
       window.gm_authFailure = () => {
         if (state.provider !== 'google') return;
@@ -884,10 +902,17 @@ export async function loadMapScript() {
       };
 
       window.initMapCallback = () => {
-        initWithGoogle(cfg);
+        try {
+          initWithGoogle(cfg);
+          trackMapLoad('google', 'ready', start);
+        } catch (error) {
+          trackMapLoad('google', 'failed', start);
+          throw error;
+        }
       };
 
       const script = document.createElement('script');
+      script.onerror = () => trackMapLoad('google', 'failed', start);
       script.async = true;
       script.src = 'https://maps.googleapis.com/maps/api/js?key='
         + encodeURIComponent(cfg.googleMapsKey)
@@ -895,11 +920,14 @@ export async function loadMapScript() {
         + '&libraries=marker&callback=initMapCallback&loading=async';
       document.body.appendChild(script);
     } else {
+      provider = 'here';
       // No Google key — load HERE directly
       await loadHereScripts();
       initWithHere(cfg.hereApiKey);
+      trackMapLoad('here', 'ready', start);
     }
   } catch (e) {
+    trackMapLoad(provider, 'failed', start);
     console.error('Map config failed', e);
     requiredElement('map-loading').classList.add('is-hidden');
   }

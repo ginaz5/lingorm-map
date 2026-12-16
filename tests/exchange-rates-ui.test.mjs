@@ -334,6 +334,14 @@ test('selecting a green rate refreshes the list at the top while background upda
   assert.equal((elements['loc-list'].innerHTML.match(/class="loc-card/g) || []).length, 1);
   elements['exchange-sort'].value = 'default';
   listeners.change();
+  elements['exchange-sort'].value = 'USD_1965';
+  listeners.change();
+  assert.deepEqual(window.dataLayer.map(e => [e.event, e.fx_brand, e.fx_denom]), [
+    ['fx_sort_change', 'green', 'USD_100'],
+    ['fx_sort_change', 'green', 'TWD'],
+    ['fx_sort_change', 'none', 'default'],
+    ['fx_sort_change', 'orange', 'USD_100_50'],
+  ]);
   assert.doesNotMatch(elements['loc-list'].innerHTML, /class="fx-top"/);
 });
 

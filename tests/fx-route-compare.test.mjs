@@ -1141,3 +1141,33 @@ test('every comparison string is translated in both languages, and the fee is a 
   assert.doesNotMatch(T.zh.fx_explain_note, /手續費/);
   assert.doesNotMatch(T.en.fx_explain_note, /fee/);
 });
+
+test('comparison counts valid submissions only, retaining the opening branch without any cost data', t => {
+  const dom = dialogDom();
+  setup(t, { elements: dom.elements });
+  const previous = globalThis.window;
+  globalThis.window = { dataLayer: [] };
+  t.after(() => { if (previous) globalThis.window = previous; else delete globalThis.window; });
+  const panel = { getAttribute: () => greenSlug, closest: () => null };
+  dom.trigger.closest = selector => selector === '[data-fx-branch]' ? panel : dom.scope;
+  initUsdCostDialog(() => {}, globalThis.document);
+  openUsdCostDialog(dom.trigger);
+  openUsdCostDialog(dom.trigger);
+  dom.rateInput.type('bad');
+  dom.form.submit();
+  assert.equal(window.dataLayer.length, 1);
+  dom.trigger.isConnected = false;
+  dom.amountInput.type('500');
+  dom.rateInput.type('32.1');
+  dom.feeInput.type('25');
+  dom.form.submit();
+  const info = explanationDom();
+  Object.assign(dom.elements, info.elements);
+  info.trigger.closest = dom.trigger.closest;
+  initRouteExplanation(() => 'private computation', globalThis.document);
+  openRouteExplanation(info.trigger);
+  refreshRouteExplanation();
+  assert.deepEqual(window.dataLayer, ['fx_compare_open', 'fx_compare_save', 'fx_explanation_open'].map(event => ({
+    event, location_id: greenSlug, fx_brand: 'green', interaction_source: 'popup', ui_language: 'zh',
+  })));
+});

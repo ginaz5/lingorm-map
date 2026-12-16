@@ -9,6 +9,7 @@
 // Panels read state.fxUsdCost, state.fxUsdAmount and state.fxFeeTwd.
 // ═══════════════════════════════════════════════════
 
+import { branchContext, trackBranch } from '../services/fx-analytics.js';
 import { state } from '../core/state.js';
 import { lang, t } from '../core/i18n.js';
 import {
@@ -318,6 +319,8 @@ export function initUsdCostDialog(onChange, documentRoot = document, { onSaved =
       : t('fx_cost_total', amountLabel, formatUsdCost(cost), total);
   }
 
+  /** @type {ReturnType<typeof branchContext>} */
+  let context = null;
   /** @param {HTMLElement|null} [trigger] */
   function open(trigger = null) {
     if (dialog.open) return;
@@ -332,6 +335,8 @@ export function initUsdCostDialog(onChange, documentRoot = document, { onSaved =
     // The language cannot change while the modal is open, so set it here.
     if (referenceLink) referenceLink.href = bankOfTaiwanRatesUrl(lang);
     dialog.showModal();
+    context = branchContext(trigger);
+    trackBranch('fx_compare_open', context);
     // Bank-counter order: how many USD first.
     const first = amountInput ?? rateInput;
     first.focus();
@@ -367,6 +372,7 @@ export function initUsdCostDialog(onChange, documentRoot = document, { onSaved =
       return;
     }
     const didChange = !sameSettings(before, currentSettings());
+    trackBranch('fx_compare_save', context);
     close(didChange);
     // "試算" can read as a one-off estimate: say that the saved numbers are
     // kept on this device and used by every branch, or that they last only
@@ -480,6 +486,7 @@ export function initRouteExplanation(renderBody, documentRoot = document) {
     shown = { slug, brand };
     body.innerHTML = renderBody(slug, brand);
     dialog.showModal();
+    trackBranch('fx_explanation_open', branchContext(trigger));
     closeButton?.focus();
   }
 

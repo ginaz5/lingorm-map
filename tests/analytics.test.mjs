@@ -171,3 +171,30 @@ test('discovery and preference analytics exclude raw search and location data', 
     globalThis.window = previousWindow;
   }
 });
+
+test('issue analytics record only opening and successful submission, never contact or message', async t => {
+  const { openIssueModal, submitIssueReport } = await import('../src/features/forms.js');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const elements = {
+    'issue-modal': { classList: { add() {} } }, 'issue-submit-btn': {}, 'issue-feedback': {},
+    'issue-message': {}, 'issue-contact': {},
+  };
+  let ok = false;
+  for (const [key, value] of Object.entries({
+    document: { getElementById: id => elements[id] }, window: { dataLayer: [] },
+    location: { hostname: 'example.org', href: 'https://example.org/' }, fetch: async () => ({ ok }),
+  })) {
+    const old = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+    t.after(() => old ? Object.defineProperty(globalThis, key, old) : delete globalThis[key]);
+  }
+  openIssueModal();
+  await submitIssueReport();
+  elements['issue-message'].value = 'private message';
+  elements['issue-contact'].value = 'private contact';
+  await submitIssueReport();
+  assert.deepEqual(window.dataLayer, [{ event: 'issue_report_open' }]);
+  ok = true;
+  await submitIssueReport();
+  assert.deepEqual(window.dataLayer, [{ event: 'issue_report_open' }, { event: 'issue_report_submit' }]);
+});

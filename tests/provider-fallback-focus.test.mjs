@@ -117,6 +117,11 @@ async function setup({ selected = true, zoom = 15 } = {}) {
         await setImmediate();
       }
       assert.equal(state.provider, 'here');
+      const loads = h.view.dataLayer.filter(item => item.event === 'map_load_result');
+      assert.equal(loads.length, 1);
+      assert.equal(loads[0].result, 'fallback_ready');
+      assert.equal(loads[0].map_provider, 'here');
+      assert.ok(Number.isInteger(loads[0].map_load_ms));
     },
   };
 }

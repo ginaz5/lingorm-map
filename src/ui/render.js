@@ -416,7 +416,7 @@ export function renderExchangeRates(row, { compact = false } = {}) {
   const loading = brandState.ratesLoading && !brandState.hasUsableSnapshot
     ? `<div class="fx-loading">${t('fx_loading')}</div>` : '';
   const unavailable = !hasValidRate && !loading
-    ? `<p class="fx-status">${unavailableExchangeMessage(brandState.enabled,
+    ? `<p class="fx-status"${brandState.enabled !== null ? ' data-fx-unavailable' : ''}>${unavailableExchangeMessage(brandState.enabled,
       orange ? queried?.reason === 'expired' : state.exchangeRatesExpired, orange)}</p>` : '';
   const checkedTime = checked && brandState.hasUsableSnapshot
     ? `<time class="fx-checked" datetime="${escapeAttribute(brandState.completedAt || '')}">${t('fx_checked', checked)}</time>` : '';
@@ -430,10 +430,10 @@ export function renderExchangeRates(row, { compact = false } = {}) {
       <span class="fx-disclaimer">${t('fx_disclaimer')}</span>
       <a href="${OFFICIAL_EXCHANGE_URLS[brand]}" target="_blank" rel="noopener" aria-label="${t(orange ? 'fx_source_note_1965' : 'fx_source_note')}" onclick="event.stopPropagation()">${t('fx_source_link')}</a>
     </div>`;
-  return `<section class="fx-panel${orange ? ' is-exchange-orange' : ''}" aria-label="${t('fx_panel_label')}">
+  return `<section class="fx-panel${orange ? ' is-exchange-orange' : ''}" data-fx-branch="${escapeAttribute(row.id)}" aria-label="${t('fx_panel_label')}">
     <div class="fx-brand">${t(orange ? 'fx_brand_orange' : 'fx_brand_green')}</div>
     ${loading}
-    <div class="fx-rates${loading ? ' is-loading' : ''}">${rows}</div>
+    <div class="fx-rates${loading ? ' is-loading' : ''}"${hasValidRate ? ' data-fx-available' : ''}>${rows}</div>
     ${unavailable}
     ${brandState.hasUsableSnapshot ? renderRouteCompare(row.id, brand, { compact }) : ''}
     ${updateInfo}${meta}
