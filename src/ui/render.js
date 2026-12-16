@@ -430,7 +430,11 @@ export function renderExchangeRates(row, { compact = false } = {}) {
       <span class="fx-disclaimer">${t('fx_disclaimer')}</span>
       <a href="${OFFICIAL_EXCHANGE_URLS[brand]}" target="_blank" rel="noopener" aria-label="${t(orange ? 'fx_source_note_1965' : 'fx_source_note')}" onclick="event.stopPropagation()">${t('fx_source_link')}</a>
     </div>`;
-  return `<section class="fx-panel${orange ? ' is-exchange-orange' : ''}" data-fx-branch="${escapeAttribute(row.id)}" aria-label="${t('fx_panel_label')}">
+  // Lists hold many of these regions: name each one after its branch so
+  // screen-reader landmark lists can tell them apart (axe landmark-unique).
+  const branchName = (lang === 'zh' ? row.nameZh : row.nameEn) || row.nameEn || row.nameZh || '';
+  const panelLabel = branchName ? t('fx_panel_label_named', branchName) : t('fx_panel_label');
+  return `<section class="fx-panel${orange ? ' is-exchange-orange' : ''}" data-fx-branch="${escapeAttribute(row.id)}" aria-label="${escapeAttribute(panelLabel)}">
     <div class="fx-brand">${t(orange ? 'fx_brand_orange' : 'fx_brand_green')}</div>
     ${loading}
     <div class="fx-rates${loading ? ' is-loading' : ''}"${hasValidRate ? ' data-fx-available' : ''}>${rows}</div>

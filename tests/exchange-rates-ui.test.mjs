@@ -370,6 +370,32 @@ test('rate exposure attributes distinguish unknown, loading, unavailable and quo
   }
 });
 
+test('each rate region is named after its branch so landmarks stay distinguishable', () => {
+  resetExchangeState();
+  const label = html => html.match(/<section class="fx-panel[^"]*"[^>]*aria-label="([^"]*)"/)?.[1];
+  const row = { id: slugs[0], nameEn: 'Ratchadamri "1"', nameZh: '叻差丹利 <1>' };
+  assert.equal(label(renderExchangeRates(row)), '叻差丹利 &lt;1&gt;：買入匯率');
+  assert.equal(label(renderExchangeRates({ id: slugs[1], nameEn: 'Vibhavadi' })), 'Vibhavadi：買入匯率',
+    'a missing Chinese name falls back to the English one');
+  assert.equal(label(renderExchangeRates({ id: slugs[0] })), '分店買入匯率', 'unnamed rows keep the generic label');
+
+  const previousLang = lang;
+  const previousLocalStorage = globalThis.localStorage;
+  globalThis.localStorage = { setItem() {} };
+  try {
+    setLang('en');
+    assert.equal(label(renderExchangeRates(row, { compact: true })), 'Ratchadamri &quot;1&quot;: buying rates');
+  } finally {
+    setLang(previousLang);
+    if (previousLocalStorage === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = previousLocalStorage;
+  }
+
+  const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.deepEqual([...page.matchAll(/<h1\b[^>]*>([^<]*)<\/h1>/g)].map(match => match[1]), ['LingOrm Map'],
+    'the map page has exactly one level-one heading');
+});
+
 test('exchange panel contains three rows and compact metadata without a duplicate Maps link', () => {
   const row = {
     id: slugs[0], nameEn: 'Ratchadamri 1', notesEn: 'G floor',
