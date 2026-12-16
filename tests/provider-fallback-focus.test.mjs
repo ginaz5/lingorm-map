@@ -9,6 +9,7 @@ import { cancelPendingFocus, flushPendingFocus, focusWhenReady } from '../src/ma
 import { element, makeMapFirstDom } from './helpers/map-first-dom.mjs';
 
 const originalState = { ...state };
+const originalLang = lang;
 const originals = new Map(['document', 'window', 'navigator', 'fetch', 'H', 'google', 'MutationObserver', 'localStorage']
   .map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
 
@@ -16,6 +17,8 @@ afterEach(() => {
   clearActiveLocation({ restoreFocus: false });
   cancelPendingFocus();
   Object.assign(state, originalState);
+  // setLang writes to storage, so restore it before removing the test globals.
+  if (lang !== originalLang) setLang(originalLang);
   for (const [key, descriptor] of originals) {
     if (descriptor) Object.defineProperty(globalThis, key, descriptor);
     else delete globalThis[key];
@@ -141,9 +144,7 @@ async function setup({ selected = true, zoom = 15 } = {}) {
 for (const failure of ['script', 'constructor', 'early auth']) {
   test(`Google ${failure} failure starts HERE once and ignores late callbacks`, async t => {
     const h = loaderHarness(true);
-    const previousLang = lang;
     globalThis.localStorage = { setItem() {} };
-    t.after(() => setLang(previousLang));
     setLang(failure === 'script' ? 'en' : 'zh');
     globalThis.google = { maps: { ControlPosition: {}, Map: class {
       constructor() { throw new Error('Google init failed'); }
