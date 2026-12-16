@@ -38,6 +38,7 @@ const APPROVED_ADDED_SLUGS = [
   'connie-bakes-anhe',
   'dragon-town-banthat-thong',
   'food-by-fire-khon-kaen',
+  'ggupdang-sinsa-main',
   'ginza-sushiko-honten-marubiru',
   'gourmet-market-siam-paragon',
   'healthy-massage-sukhumvit-19',
