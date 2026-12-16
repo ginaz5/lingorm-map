@@ -53,6 +53,8 @@
   --menu-bg: var(--canvas);
   --menu-hover: var(--surface);
   --menu-track: var(--surface);
+  /* #6b7280 on the light track is 4.43:1; unselected switch text needs 4.5:1 (WCAG AA). */
+  --menu-option-text: #52525b;
   --menu-backdrop: rgba(0,0,0,.45);
   
   /* Cal.com Soft Shadows */
@@ -96,6 +98,7 @@
   --menu-bg: var(--surface-card);
   --menu-hover: var(--surface-hover);
   --menu-track: var(--canvas);
+  --menu-option-text: var(--muted);
   --menu-backdrop: rgba(0,0,0,.62);
 }
 
@@ -958,7 +961,7 @@ header {
 /* Two-choice switch: both values visible, the current one filled. */
 .side-menu-switch{flex-shrink:0;display:inline-flex;gap:2px;padding:3px;border-radius:9999px;background:var(--menu-track)}
 .side-menu-option{min-width:44px;padding:4px 10px;border-radius:9999px;font-size:12px;font-weight:500;
-  line-height:1.4;text-align:center;color:var(--muted);transition:background .15s,color .15s}
+  line-height:1.4;text-align:center;color:var(--menu-option-text);transition:background .15s,color .15s}
 :root[data-lang="zh"] [data-lang-option="zh"],:root[data-lang="en"] [data-lang-option="en"],
 :root[data-theme="light"] [data-theme-option="light"],:root[data-theme="dark"] [data-theme-option="dark"]{
   background:var(--primary);color:var(--canvas)}
