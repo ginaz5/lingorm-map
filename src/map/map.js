@@ -1,6 +1,7 @@
 import { trackEvent } from '../services/analytics.js';
 import { replacePlaceWithResults } from '../services/place-history.js';
 import { state } from '../core/state.js';
+import { t } from '../core/i18n.js';
 import { getEffectiveTheme } from '../ui/ui.js';
 import { activateCard, isPublicLocation } from '../ui/render.js';
 import { closePlaceDetail } from '../ui/place-detail.js';
@@ -563,7 +564,10 @@ export async function buildMarkers(options = {}) {
 
     // Keep every public marker available for later filter changes, but seed
     // the cluster with only the locations visible under the current filters.
+    const googleMap = state.map;
     const MCtor = options.markerClustererCtor || await getMarkerClusterer();
+    // An auth error can hand the map to HERE during the dynamic import.
+    if (state.map !== googleMap || state.provider !== 'google') return;
     const visibleIndexes = new Set(state.visIdx);
     const clusterMarkers = state.markers.filter(
       (marker, index) => marker && visibleIndexes.has(index)
@@ -822,7 +826,8 @@ function arrangeHereControls(ui, mobile) {
 /** @param {MapConfig} cfg @returns {Promise<void>} */
 async function fallbackToHere(cfg) {
   const start = performance.now();
-  const selected = state.data[state.activeIdx];
+  // Before Google creates a map, the original focus (including zoom) is still queued.
+  const selected = state.map ? state.data[state.activeIdx] : null;
   const lat = parseFloat(selected?.lat ?? ''), lng = parseFloat(selected?.lng ?? '');
   const selectedPoint = Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
   const zoom = state.map?.getZoom?.();
@@ -853,7 +858,7 @@ async function fallbackToHere(cfg) {
   // Show loading with message (Option B: spinner + 一行小字)
   const loadingEl = requiredElement('map-loading');
   const msgEl = document.getElementById('map-loading-msg');
-  if (msgEl) msgEl.textContent = '地圖載入中，請稍候⋯';
+  if (msgEl) msgEl.textContent = t('map_loading');
   loadingEl.classList.remove('is-hidden');
 
   try {
@@ -891,28 +896,35 @@ export async function loadMapScript() {
 
     if (cfg.googleMapsKey && cfg.googleMapId) {
       provider = 'google';
-      // Set up auth-failure fallback before injecting script
+      // Before the SDK callback, provider is still null. Settle this attempt
+      // once so late script errors or callbacks cannot replace a HERE map.
+      let pending = true;
+      const failGoogle = () => {
+        if (!pending || state.provider === 'here') return;
+        pending = false;
+        trackMapLoad('google', 'failed', start);
+        void fallbackToHere(cfg);
+      };
       window.gm_authFailure = () => {
-        if (state.provider !== 'google') return;
-        if (state.googleErrorObserver) {
-          state.googleErrorObserver.disconnect();
-          state.googleErrorObserver = null;
-        }
-        fallbackToHere(cfg);
+        if (state.provider !== 'google') return failGoogle();
+        pending = false;
+        void fallbackToHere(cfg);
       };
 
       window.initMapCallback = () => {
+        if (!pending || state.provider === 'here') return;
         try {
           initWithGoogle(cfg);
+          pending = false;
           trackMapLoad('google', 'ready', start);
         } catch (error) {
-          trackMapLoad('google', 'failed', start);
-          throw error;
+          console.error('Google Maps initialization failed', error);
+          failGoogle();
         }
       };
 
       const script = document.createElement('script');
-      script.onerror = () => trackMapLoad('google', 'failed', start);
+      script.onerror = failGoogle;
       script.async = true;
       script.src = 'https://maps.googleapis.com/maps/api/js?key='
         + encodeURIComponent(cfg.googleMapsKey)
