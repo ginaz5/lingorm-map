@@ -117,8 +117,13 @@ test('cache reads render rates while missing branches use the same unavailable r
   });
   await loadCachedBranchQuotes();
   assert.match(renderExchangeRates(row), /32\.77 THB/);
+  assert.match(renderExchangeRates(row), /data-fx-available/);
+  assert.doesNotMatch(renderExchangeRates(row), /data-fx-unavailable/);
   assert.doesNotMatch(renderExchangeRates(row), /data-orange-query|附近報價|查詢已暫停/);
   const missing = renderExchangeRates({ ...row, id: otherSlug });
+  assert.ok(missing.includes(`data-fx-branch="${otherSlug}"`));
+  assert.match(missing, /data-fx-unavailable/);
+  assert.doesNotMatch(missing, /data-fx-available/);
   assert.doesNotMatch(missing, /data-orange-query|fx-query/);
   assert.equal((missing.match(/暫無報價/g) || []).length, 2);
   assert.equal(isExchangeSortAvailable('USD_1965'), true);

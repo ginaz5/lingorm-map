@@ -345,6 +345,31 @@ test('selecting a green rate refreshes the list at the top while background upda
   assert.doesNotMatch(elements['loc-list'].innerHTML, /class="fx-top"/);
 });
 
+test('rate exposure attributes distinguish unknown, loading, unavailable and quoted branches', () => {
+  const row = { id: slugs[0] };
+  for (const compact of [false, true]) {
+    const panel = () => renderExchangeRates(row, { compact });
+    resetExchangeState();
+    assert.ok(panel().includes(`data-fx-branch="${row.id}"`));
+    assert.doesNotMatch(panel(), /data-fx-(?:available|unavailable)/);
+
+    state.exchangeRatesEnabled = false;
+    assert.match(panel(), /class="fx-status" data-fx-unavailable/);
+    assert.doesNotMatch(panel(), /data-fx-available/);
+
+    state.exchangeRatesEnabled = true;
+    state.exchangeRatesLoading = true;
+    assert.match(panel(), /class="fx-loading"/);
+    assert.doesNotMatch(panel(), /data-fx-(?:available|unavailable)/);
+
+    state.exchangeRatesLoading = false;
+    state.exchangeHasUsableSnapshot = true;
+    state.exchangeRatesBySlug = parseExchangeRatesPayload(apiPayload()).snapshot.bySlug;
+    assert.match(panel(), /class="fx-rates" data-fx-available/);
+    assert.doesNotMatch(panel(), /data-fx-unavailable/);
+  }
+});
+
 test('exchange panel contains three rows and compact metadata without a duplicate Maps link', () => {
   const row = {
     id: slugs[0], nameEn: 'Ratchadamri 1', notesEn: 'G floor',
