@@ -440,8 +440,8 @@ Enable form detection in Netlify Dashboard → **Forms → Enable form detection
 
 GTM is embedded in `index.html` (`<head>` + noscript `<body>`). The application
 queues first-party interaction events in `dataLayer`; GTM routes them to GA4.
-The event contract, GTM setup, verification checklist, and future measurement
-plan are documented in [Analytics Tracking](docs/archive/analytics-tracking.md).
+See [Map analytics](note/MAP_ANALYTICS.md) for the event contract, GTM setup,
+verification checklist and reporting definitions.
 
 ### Browser map key protection
 

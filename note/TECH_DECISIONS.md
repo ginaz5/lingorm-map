@@ -22,9 +22,10 @@ Netlify 保留只讀橘標 API 與 Blobs，橘標 scheduler／worker、Python �
 **切換邏輯：**
 ```
 loadMapScript()
-  → fetch /api/config (Google Maps key)
-    → 成功 → 載入 Google Maps
-    → 失敗 / 載入 timeout → 載入 HERE Maps
+  → fetch /api/config
+    → 設定讀取失敗 → 記錄 unavailable / failed，停止載入
+    → 未設定 Google Maps key 或 map ID → 直接載入 HERE Maps
+    → Google 腳本、初始化、授權失敗或出現錯誤遮罩 → 切換到 HERE Maps
 ```
 
 `state.provider` 記錄目前使用哪個 provider（`'google' | 'here' | null`），所有 marker / popup / 主題切換邏輯都以此判斷。
@@ -697,3 +698,27 @@ ledger 與 runbook 契約。官網本身不送 token，因此 Bearer header 是�
 Python helper 的 URL 改以字面值固定於測試，避免三層常數只改其一時離線測試仍全數通過。
 
 本項尚未部署；不清除 breaker 或 guard 來提前驗收。
+
+### 2026-12-16 匯率曝光計數與事件參數
+
+清單會一次產生多家分店的報價，也會在排序、切換語言或更新匯率時重繪。
+若每次產生 HTML 都算一次曝光，畫面外的分店與重複渲染會高估使用量。
+因此使用 IntersectionObserver，報價區或缺價提示至少有一半連續可見一秒才計數。
+背景分頁、開啟的對話框與遮罩會中斷計時。沒有可用報價時，須等品牌狀態已知且載入結束才計缺價。
+
+同一次頁面載入期間，清單和詳情共用分店與狀態的去重紀錄。
+同店先缺價再取得報價時，`fx_rate_unavailable` 與 `fx_rate_view` 各計一次。
+曝光只能說明畫面曾顯示，無法證明使用者讀完或已換匯。
+
+依[地圖與匯率分析規格](MAP_ANALYTICS.md)逐一列出每個事件可傳送的參數，
+避免 GTM 沿用上一次互動的欄位。匯率事件只傳已對照的分店代碼、品牌、面額選項、
+操作來源及語言中適用的欄位。排除金額、個人匯率、費用、試算結果、搜尋原文、座標與回報內容。
+
+### 2026-12-16：地點快照在 CDN 保留到下一次部署
+
+`/api/locations` 回傳的是隨程式提交的 `data/locations.csv`，內容只會隨部署改變。
+原本的 `Cache-Control: public, max-age=60` 讓 Netlify CDN 每個節點約每分鐘重新呼叫一次 function。
+成功回應改加 `Netlify-CDN-Cache-Control: public, durable, s-maxage=31536000, must-revalidate`，
+由 durable cache 讓各節點共用同一份回應。Netlify 每次部署都會自動讓 function 回應的快取失效，
+所以新快照與回滾的部署仍會立即生效。瀏覽器端維持 60 秒加 stale-while-revalidate。
+錯誤回應維持 `no-store`，讀取失敗不會被快取。部署後可用回應的 `Cache-Status` header 確認命中。

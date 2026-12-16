@@ -1,3 +1,4 @@
+import { trackEvent } from '../services/analytics.js';
 import { t } from '../core/i18n.js';
 import { state } from '../core/state.js';
 import { parseCSV } from '../data/csv-parser.js';
@@ -25,6 +26,7 @@ export function openIssueModal() {
   ['issue-message', 'issue-contact'].forEach(id => { requiredValueControl(id).value = ''; });
   resetFeedback('issue-feedback', 'issue-submit-btn', t('issue_submit'));
   requiredElement('issue-modal').classList.add('open');
+  trackEvent('issue_report_open');
 }
 
 export function closeIssueModal() {
@@ -54,6 +56,7 @@ export async function submitIssueReport() {
   if (errorKey) { fb.className = 'submit-feedback err'; fb.textContent = t(errorKey); return; }
 
   await doNetlifySubmit('issue-submit-btn', 'issue-feedback', t('issue_submit'), buildIssueReportPayload(), () => {
+    trackEvent('issue_report_submit');
     fb.className = 'submit-feedback ok'; fb.textContent = t('issue_submit_ok');
     setTimeout(closeIssueModal, 2200);
   });

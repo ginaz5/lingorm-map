@@ -59,11 +59,19 @@ function isNotionSnapshot(body) {
   return Array.isArray(rows) && rows.length > 0;
 }
 
+// The snapshot is committed with the code, so it only changes with a deploy,
+// and Netlify invalidates cached function responses on every deploy. Keep it
+// on the CDN (and its durable cache) until then instead of invoking this
+// function about once a minute per edge node; browsers keep the short policy.
+// Error responses below stay no-store so a failed read is never cached.
+export const SNAPSHOT_CDN_CACHE_CONTROL = 'public, durable, s-maxage=31536000, must-revalidate';
+
 function csvResponse(csv) {
   return new Response(csv, {
     headers: {
       'content-type': 'text/csv; charset=utf-8',
       'cache-control': 'public, max-age=60, stale-while-revalidate=300',
+      'netlify-cdn-cache-control': SNAPSHOT_CDN_CACHE_CONTROL,
     },
   });
 }

@@ -1,7 +1,8 @@
 import BRANCH_MAPPING from '../../data/superrich-branches.json' with { type: 'json' };
 
 import { state } from '../core/state.js';
-import { t } from '../core/i18n.js';
+import { trackEvent } from '../services/analytics.js';
+import { lang, t } from '../core/i18n.js';
 import { DENOMS } from '../data/exchange-rates.js';
 import { cancelBranchQueries, getBranchQueryState } from './exchange-rates-1965-branch.js';
 import { DENOMS_1965 } from '../data/exchange-rates-1965.js';
@@ -486,6 +487,14 @@ export function initExchangeRates(onChange) {
   const sort = /** @type {HTMLSelectElement|null} */ (document.getElementById('exchange-sort'));
   sort?.addEventListener('change', () => {
     state.exchangeSort = isExchangeSort(sort.value) ? sort.value : 'default';
+    const value = state.exchangeSort;
+    const orange = value.endsWith('_1965');
+    const combined = value === 'USD_1965' || (value === 'USD_100' && shouldCombineGreenUsdSort());
+    trackEvent('fx_sort_change', {
+      fx_brand: value === 'default' ? 'none' : orange ? 'orange' : 'green',
+      fx_denom: combined ? 'USD_100_50' : value.replace('_1965', ''),
+      ui_language: lang,
+    });
     notify({ sortChanged: true });
   });
   document.addEventListener('visibilitychange', () => {

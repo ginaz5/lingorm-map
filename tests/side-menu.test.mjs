@@ -63,7 +63,10 @@ test('a backdrop tap beside the drawer closes it; taps inside do not', () => {
   assert.equal(dialog.open, false);
 });
 
-test('install entry hides inside the installed app and explains the browser step otherwise', () => {
+test('install entry hides inside the installed app and explains the browser step otherwise', t => {
+  const oldWindow = globalThis.window;
+  globalThis.window = { dataLayer: [] };
+  t.after(() => { if (oldWindow) globalThis.window = oldWindow; else delete globalThis.window; });
   const standalone = { matchMedia: () => ({ matches: true }), navigator: {} };
   assert.equal(isStandaloneDisplay(standalone), true);
   assert.equal(isIosDevice({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' }), true);
@@ -95,6 +98,9 @@ test('install entry hides inside the installed app and explains the browser step
   assert.equal(prompted, 1);
   assert.equal(hints.length, 1);
   listeners.appinstalled();
+  initInstallApp({ documentRoot: { defaultView: standalone, getElementById: () => button }, showHint: () => {} });
+  assert.deepEqual(window.dataLayer, ['instructions', 'prompt', 'installed', 'standalone_launch']
+    .map(result => ({ event: 'install_action', result })));
   assert.equal(button.hidden, true);
 });
 

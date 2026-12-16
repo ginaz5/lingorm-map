@@ -8,6 +8,7 @@
 // service worker fetch handler, so the menu item uses that prompt only when a
 // browser offers it and otherwise explains the browser's own install step.
 
+import { trackEvent } from '../services/analytics.js';
 import { t } from '../core/i18n.js';
 
 /**
@@ -43,6 +44,7 @@ export function initInstallApp({ documentRoot = document, showHint, beforeOpen }
   if (!buttonElement || !view) return null;
   const button = buttonElement;
   if (isStandaloneDisplay(view)) {
+    trackEvent('install_action', { result: 'standalone_launch' });
     button.hidden = true;
     return { button };
   }
@@ -55,11 +57,13 @@ export function initInstallApp({ documentRoot = document, showHint, beforeOpen }
     deferredPrompt = /** @type {InstallPromptEvent} */ (event);
   });
   view.addEventListener('appinstalled', () => {
+    trackEvent('install_action', { result: 'installed' });
     deferredPrompt = null;
     button.hidden = true;
   });
 
   button.addEventListener('click', () => {
+    trackEvent('install_action', { result: deferredPrompt ? 'prompt' : 'instructions' });
     beforeOpen?.();
     if (deferredPrompt) {
       const promptEvent = deferredPrompt;

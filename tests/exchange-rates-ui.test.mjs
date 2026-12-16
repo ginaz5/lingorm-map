@@ -334,7 +334,66 @@ test('selecting a green rate refreshes the list at the top while background upda
   assert.equal((elements['loc-list'].innerHTML.match(/class="loc-card/g) || []).length, 1);
   elements['exchange-sort'].value = 'default';
   listeners.change();
+  elements['exchange-sort'].value = 'USD_1965';
+  listeners.change();
+  assert.deepEqual(window.dataLayer.map(e => [e.event, e.fx_brand, e.fx_denom]), [
+    ['fx_sort_change', 'green', 'USD_100'],
+    ['fx_sort_change', 'green', 'TWD'],
+    ['fx_sort_change', 'none', 'default'],
+    ['fx_sort_change', 'orange', 'USD_100_50'],
+  ]);
   assert.doesNotMatch(elements['loc-list'].innerHTML, /class="fx-top"/);
+});
+
+test('rate exposure attributes distinguish unknown, loading, unavailable and quoted branches', () => {
+  const row = { id: slugs[0] };
+  for (const compact of [false, true]) {
+    const panel = () => renderExchangeRates(row, { compact });
+    resetExchangeState();
+    assert.ok(panel().includes(`data-fx-branch="${row.id}"`));
+    assert.doesNotMatch(panel(), /data-fx-(?:available|unavailable)/);
+
+    state.exchangeRatesEnabled = false;
+    assert.match(panel(), /class="fx-status" data-fx-unavailable/);
+    assert.doesNotMatch(panel(), /data-fx-available/);
+
+    state.exchangeRatesEnabled = true;
+    state.exchangeRatesLoading = true;
+    assert.match(panel(), /class="fx-loading"/);
+    assert.doesNotMatch(panel(), /data-fx-(?:available|unavailable)/);
+
+    state.exchangeRatesLoading = false;
+    state.exchangeHasUsableSnapshot = true;
+    state.exchangeRatesBySlug = parseExchangeRatesPayload(apiPayload()).snapshot.bySlug;
+    assert.match(panel(), /class="fx-rates" data-fx-available/);
+    assert.doesNotMatch(panel(), /data-fx-unavailable/);
+  }
+});
+
+test('each rate region is named after its branch so landmarks stay distinguishable', () => {
+  resetExchangeState();
+  const label = html => html.match(/<section class="fx-panel[^"]*"[^>]*aria-label="([^"]*)"/)?.[1];
+  const row = { id: slugs[0], nameEn: 'Ratchadamri "1"', nameZh: '叻差丹利 <1>' };
+  assert.equal(label(renderExchangeRates(row)), '叻差丹利 &lt;1&gt;：買入匯率');
+  assert.equal(label(renderExchangeRates({ id: slugs[1], nameEn: 'Vibhavadi' })), 'Vibhavadi：買入匯率',
+    'a missing Chinese name falls back to the English one');
+  assert.equal(label(renderExchangeRates({ id: slugs[0] })), '分店買入匯率', 'unnamed rows keep the generic label');
+
+  const previousLang = lang;
+  const previousLocalStorage = globalThis.localStorage;
+  globalThis.localStorage = { setItem() {} };
+  try {
+    setLang('en');
+    assert.equal(label(renderExchangeRates(row, { compact: true })), 'Ratchadamri &quot;1&quot;: buying rates');
+  } finally {
+    setLang(previousLang);
+    if (previousLocalStorage === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = previousLocalStorage;
+  }
+
+  const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.deepEqual([...page.matchAll(/<h1\b[^>]*>([^<]*)<\/h1>/g)].map(match => match[1]), ['LingOrm Map'],
+    'the map page has exactly one level-one heading');
 });
 
 test('exchange panel contains three rows and compact metadata without a duplicate Maps link', () => {

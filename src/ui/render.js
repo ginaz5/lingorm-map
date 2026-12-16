@@ -416,7 +416,7 @@ export function renderExchangeRates(row, { compact = false } = {}) {
   const loading = brandState.ratesLoading && !brandState.hasUsableSnapshot
     ? `<div class="fx-loading">${t('fx_loading')}</div>` : '';
   const unavailable = !hasValidRate && !loading
-    ? `<p class="fx-status">${unavailableExchangeMessage(brandState.enabled,
+    ? `<p class="fx-status"${brandState.enabled !== null ? ' data-fx-unavailable' : ''}>${unavailableExchangeMessage(brandState.enabled,
       orange ? queried?.reason === 'expired' : state.exchangeRatesExpired, orange)}</p>` : '';
   const checkedTime = checked && brandState.hasUsableSnapshot
     ? `<time class="fx-checked" datetime="${escapeAttribute(brandState.completedAt || '')}">${t('fx_checked', checked)}</time>` : '';
@@ -430,10 +430,14 @@ export function renderExchangeRates(row, { compact = false } = {}) {
       <span class="fx-disclaimer">${t('fx_disclaimer')}</span>
       <a href="${OFFICIAL_EXCHANGE_URLS[brand]}" target="_blank" rel="noopener" aria-label="${t(orange ? 'fx_source_note_1965' : 'fx_source_note')}" onclick="event.stopPropagation()">${t('fx_source_link')}</a>
     </div>`;
-  return `<section class="fx-panel${orange ? ' is-exchange-orange' : ''}" aria-label="${t('fx_panel_label')}">
+  // Lists hold many of these regions: name each one after its branch so
+  // screen-reader landmark lists can tell them apart (axe landmark-unique).
+  const branchName = (lang === 'zh' ? row.nameZh : row.nameEn) || row.nameEn || row.nameZh || '';
+  const panelLabel = branchName ? t('fx_panel_label_named', branchName) : t('fx_panel_label');
+  return `<section class="fx-panel${orange ? ' is-exchange-orange' : ''}" data-fx-branch="${escapeAttribute(row.id)}" aria-label="${escapeAttribute(panelLabel)}">
     <div class="fx-brand">${t(orange ? 'fx_brand_orange' : 'fx_brand_green')}</div>
     ${loading}
-    <div class="fx-rates${loading ? ' is-loading' : ''}">${rows}</div>
+    <div class="fx-rates${loading ? ' is-loading' : ''}"${hasValidRate ? ' data-fx-available' : ''}>${rows}</div>
     ${unavailable}
     ${brandState.hasUsableSnapshot ? renderRouteCompare(row.id, brand, { compact }) : ''}
     ${updateInfo}${meta}
@@ -697,6 +701,16 @@ function normalizeSearchText(value) {
 }
 
 /**
+ * Whether a place's own names (English, Chinese or local) contain the query.
+ * @param {LocationRow} row
+ * @param {string} normalizedQuery
+ */
+function nameMatchesQuery(row, normalizedQuery) {
+  return [row.nameEn, row.nameZh, row.alt]
+    .some(value => normalizeSearchText(value).includes(normalizedQuery));
+}
+
+/**
  * @param {LocationRow} row
  * @param {string} query
  * @param {string} category
@@ -707,13 +721,8 @@ export function matchesLocationFilters(row, query, category, type) {
   if (state.favFilterOn && !state.favorites.has(row.id)) return false;
 
   const normalizedQuery = normalizeSearchText(query).trim();
-  const queryHit = !normalizedQuery || [
-    row.nameEn,
-    row.nameZh,
-    row.alt,
-    row.notesEn,
-    row.notesZh,
-  ].some(value => normalizeSearchText(value).includes(normalizedQuery));
+  const queryHit = !normalizedQuery || nameMatchesQuery(row, normalizedQuery) ||
+    [row.notesEn, row.notesZh].some(value => normalizeSearchText(value).includes(normalizedQuery));
   const categoryHit = !category || row.catEn === category;
   const typeHit = !type || row.type === type;
   const destinationHit =
@@ -731,6 +740,18 @@ export function applyFilters() {
   state.data.forEach((row, i) => {
     if (matchesLocationFilters(row, query, category, type)) state.visIdx.push(i);
   });
+  // A search for a place's name should not list it after places that only
+  // mention the word in their notes. Each group keeps the snapshot order, and
+  // an explicit exchange-rate sort below still takes precedence (stable sort).
+  const normalizedQuery = normalizeSearchText(query).trim();
+  if (normalizedQuery) {
+    /** @type {number[]} */ const nameHits = [];
+    /** @type {number[]} */ const notesHits = [];
+    for (const i of state.visIdx) {
+      (nameMatchesQuery(state.data[i], normalizedQuery) ? nameHits : notesHits).push(i);
+    }
+    state.visIdx = [...nameHits, ...notesHits];
+  }
   if (isExchangeSortAvailable(state.exchangeSort)) {
     state.visIdx = sortVisibleIndexes(state.visIdx, state.exchangeSort);
   }

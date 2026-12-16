@@ -26,9 +26,14 @@ export function trackEvent(eventName, parameters = {}) {
   if (typeof window === 'undefined') return false;
 
   const analyticsWindow = /** @type {Window & {dataLayer?: Record<string, unknown>[]}} */ (window);
-  analyticsWindow.dataLayer = analyticsWindow.dataLayer || [];
-  analyticsWindow.dataLayer.push({ ...parameters, event: eventName });
-  return true;
+  try {
+    analyticsWindow.dataLayer ||= [];
+    analyticsWindow.dataLayer.push({ ...parameters, event: eventName });
+    return true;
+  } catch {
+    // A blocked or read-only tag queue must never break a form or map load.
+    return false;
+  }
 }
 
 /** @returns {Record<string, string>} */

@@ -38,30 +38,56 @@ function selectById(documentRoot, id) {
   return /** @type {HTMLSelectElement|null} */ (documentRoot.getElementById(id) ?? null);
 }
 
+/**
+ * The active exchange-rate sort as its control currently names it (the USD
+ * option reads "50/100" while the two rankings are combined), or null for the
+ * default order. Sorting is not a filter, but it lives in the sheet, so a chip
+ * keeps it visible after the sheet closes.
+ * @param {Document} documentRoot
+ * @returns {{ value: string, label: string }|null}
+ */
+function activeSort(documentRoot) {
+  const value = state.exchangeSort;
+  if (!value || value === 'default') return null;
+  const select = selectById(documentRoot, 'exchange-sort');
+  const shown = select?.value === value ? select.selectedOptions?.[0]?.textContent?.trim() : '';
+  return { value, label: shown || t(`fx_sort_${value.toLowerCase()}`) };
+}
+
 /** @type {WeakMap<HTMLElement, string>} */
 const activeFilterSignatures = new WeakMap();
 
-/** @param {Document} documentRoot @param {ActiveFilter[]} filters */
-function renderActiveFilterChips(documentRoot, filters) {
+/**
+ * @param {Document} documentRoot
+ * @param {ActiveFilter[]} filters
+ * @param {{ value: string, label: string }|null} sort
+ */
+function renderActiveFilterChips(documentRoot, filters, sort) {
   const container = documentRoot.getElementById('active-filters');
   if (!container) return;
-  container.hidden = filters.length === 0;
-  const signature = JSON.stringify([lang, filters]);
+  container.hidden = filters.length === 0 && !sort;
+  const signature = JSON.stringify([lang, filters, sort]);
   if (activeFilterSignatures.get(container) === signature) return;
   activeFilterSignatures.set(container, signature);
 
   const focused = /** @type {HTMLElement|null} */ (documentRoot.activeElement);
   const focusKey = focused && container.contains(focused)
     ? `${focused.dataset.filter}|${focused.dataset.value}` : null;
-  const buttons = filters.map(filter => {
+  const chips = [
+    ...filters.map(filter => ({
+      filter: filter.filter, value: filter.value, text: filter.label, aria: t('remove_filter', filter.label),
+    })),
+    ...(sort ? [{ filter: 'sort', value: sort.value, text: t('sort_chip', sort.label), aria: t('clear_sort', sort.label) }] : []),
+  ];
+  const buttons = chips.map(chip => {
     const button = documentRoot.createElement('button');
     button.type = 'button';
     button.className = 'active-chip';
-    button.dataset.filter = filter.filter;
-    button.dataset.value = filter.value;
-    button.setAttribute('aria-label', t('remove_filter', filter.label));
+    button.dataset.filter = chip.filter;
+    button.dataset.value = chip.value;
+    button.setAttribute('aria-label', chip.aria);
     const label = documentRoot.createElement('span');
-    label.textContent = filter.label;
+    label.textContent = chip.text;
     const remove = documentRoot.createElement('span');
     remove.setAttribute('aria-hidden', 'true');
     remove.textContent = '×';
@@ -91,8 +117,9 @@ export function renderActiveFilters(documentRoot = document) {
     type: type.value || '',
     destinations: state.selectedDestinations,
   }, lang);
+  // The badge counts narrowing filters only; the sort chip does not add to it.
   const count = filters.length;
-  renderActiveFilterChips(documentRoot, filters);
+  renderActiveFilterChips(documentRoot, filters, activeSort(documentRoot));
 
   const badge = documentRoot.getElementById('filter-count-badge');
   if (badge) {
@@ -163,8 +190,18 @@ export function initFilterSheet({ onClearAll, onRemoveFilter, onShowResults, bef
     const target = /** @type {Element|null} */ (event.target);
     const chip = /** @type {HTMLElement|null} */ (target?.closest?.('.active-chip') ?? null);
     const filter = chip?.dataset.filter;
-    if (!chip || !activeFilters.contains(chip) ||
-        (filter !== 'category' && filter !== 'type' && filter !== 'destination')) return;
+    if (!chip || !activeFilters.contains(chip)) return;
+    if (filter === 'sort') {
+      // Go through the control's own change handler so state, analytics
+      // (fx_sort_change) and the list refresh stay on one path.
+      const sort = selectById(documentRoot, 'exchange-sort');
+      if (sort && sort.value !== 'default') {
+        sort.value = 'default';
+        sort.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      return;
+    }
+    if (filter !== 'category' && filter !== 'type' && filter !== 'destination') return;
     onRemoveFilter?.(filter, chip.dataset.value ?? '');
   });
 
