@@ -713,3 +713,12 @@ Python helper 的 URL 改以字面值固定於測試，避免三層常數只改�
 依[地圖與匯率分析規格](MAP_ANALYTICS.md)逐一列出每個事件可傳送的參數，
 避免 GTM 沿用上一次互動的欄位。匯率事件只傳已對照的分店代碼、品牌、面額選項、
 操作來源及語言中適用的欄位。排除金額、個人匯率、費用、試算結果、搜尋原文、座標與回報內容。
+
+### 2026-12-16：地點快照在 CDN 保留到下一次部署
+
+`/api/locations` 回傳的是隨程式提交的 `data/locations.csv`，內容只會隨部署改變。
+原本的 `Cache-Control: public, max-age=60` 讓 Netlify CDN 每個節點約每分鐘重新呼叫一次 function。
+成功回應改加 `Netlify-CDN-Cache-Control: public, durable, s-maxage=31536000, must-revalidate`，
+由 durable cache 讓各節點共用同一份回應。Netlify 每次部署都會自動讓 function 回應的快取失效，
+所以新快照與回滾的部署仍會立即生效。瀏覽器端維持 60 秒加 stale-while-revalidate。
+錯誤回應維持 `no-store`，讀取失敗不會被快取。部署後可用回應的 `Cache-Status` header 確認命中。
