@@ -207,6 +207,49 @@ test('active chip removal delegates the exact filter and stable value from neste
   assert.deepEqual(removals, [['type', 'Admin Picks'], ['destination', 'bangkok']]);
 });
 
+test('an active exchange sort shows as a chip that resets through the sort control', () => {
+  const { documentRoot, elements } = makeSheet({ onRemoveFilter: () => assert.fail('sorting is not a filter') });
+  const select = makeElement(documentRoot, 'select');
+  select.value = 'USD_100';
+  select.selectedOptions = [{ textContent: ' 🟢 綠標 USD 50/100 ' }];
+  const changes = [];
+  select.addEventListener('change', () => changes.push(select.value));
+  elements.set('exchange-sort', select);
+  elements.get('label-filter').value = 'Currency Exchange';
+  state.selectedDestinations = new Set();
+  state.exchangeSort = 'USD_100';
+  try {
+    renderActiveFilters(documentRoot);
+    const container = elements.get('active-filters');
+    const chips = container.children;
+    assert.deepEqual(chips.map(chip => [chip.dataset.filter, chip.children[0].textContent]), [
+      ['type', '換匯'], ['sort', '排序：🟢 綠標 USD 50/100'],
+    ]);
+    assert.equal(chips[1].getAttribute('aria-label'), '清除排序：🟢 綠標 USD 50/100');
+    assert.equal(elements.get('filter-count-badge').textContent, '1', 'sorting does not count as a filter');
+
+    // Without a synced control (e.g. before the first sync), fall back to the option text key.
+    select.value = 'default';
+    state.exchangeSort = 'TWD_1965';
+    renderActiveFilters(documentRoot);
+    assert.equal(container.children[1].children[0].textContent, '排序：🟠 橘標 TWD');
+
+    select.value = 'TWD_1965';
+    const event = new Event('click');
+    Object.defineProperty(event, 'target', { value: container.children[1].children[1] });
+    container.dispatchEvent(event);
+    assert.deepEqual(changes, ['default']);
+
+    state.exchangeSort = 'default';
+    elements.get('label-filter').value = '';
+    renderActiveFilters(documentRoot);
+    assert.equal(container.hidden, true);
+    assert.equal(container.children.length, 0);
+  } finally {
+    state.exchangeSort = 'default';
+  }
+});
+
 test('a sheet opened from another chip returns focus to that chip', () => {
   const { documentRoot, elements, dialog, controller } = makeSheet();
   const destChip = elements.get('dest-chip');
