@@ -697,6 +697,16 @@ function normalizeSearchText(value) {
 }
 
 /**
+ * Whether a place's own names (English, Chinese or local) contain the query.
+ * @param {LocationRow} row
+ * @param {string} normalizedQuery
+ */
+function nameMatchesQuery(row, normalizedQuery) {
+  return [row.nameEn, row.nameZh, row.alt]
+    .some(value => normalizeSearchText(value).includes(normalizedQuery));
+}
+
+/**
  * @param {LocationRow} row
  * @param {string} query
  * @param {string} category
@@ -707,13 +717,8 @@ export function matchesLocationFilters(row, query, category, type) {
   if (state.favFilterOn && !state.favorites.has(row.id)) return false;
 
   const normalizedQuery = normalizeSearchText(query).trim();
-  const queryHit = !normalizedQuery || [
-    row.nameEn,
-    row.nameZh,
-    row.alt,
-    row.notesEn,
-    row.notesZh,
-  ].some(value => normalizeSearchText(value).includes(normalizedQuery));
+  const queryHit = !normalizedQuery || nameMatchesQuery(row, normalizedQuery) ||
+    [row.notesEn, row.notesZh].some(value => normalizeSearchText(value).includes(normalizedQuery));
   const categoryHit = !category || row.catEn === category;
   const typeHit = !type || row.type === type;
   const destinationHit =
@@ -731,6 +736,18 @@ export function applyFilters() {
   state.data.forEach((row, i) => {
     if (matchesLocationFilters(row, query, category, type)) state.visIdx.push(i);
   });
+  // A search for a place's name should not list it after places that only
+  // mention the word in their notes. Each group keeps the snapshot order, and
+  // an explicit exchange-rate sort below still takes precedence (stable sort).
+  const normalizedQuery = normalizeSearchText(query).trim();
+  if (normalizedQuery) {
+    /** @type {number[]} */ const nameHits = [];
+    /** @type {number[]} */ const notesHits = [];
+    for (const i of state.visIdx) {
+      (nameMatchesQuery(state.data[i], normalizedQuery) ? nameHits : notesHits).push(i);
+    }
+    state.visIdx = [...nameHits, ...notesHits];
+  }
   if (isExchangeSortAvailable(state.exchangeSort)) {
     state.visIdx = sortVisibleIndexes(state.visIdx, state.exchangeSort);
   }

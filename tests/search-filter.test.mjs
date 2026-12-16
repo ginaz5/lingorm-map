@@ -133,6 +133,36 @@ test('search matches names, aliases, and notes in either language', () => {
   }
 });
 
+test('name and alias matches list before notes-only matches, each in snapshot order', () => {
+  const browser = installBrowserState();
+
+  try {
+    state.isLoading = false;
+    state.data = [
+      makeLocation({ id: 'tea-notes', nameEn: 'Auntie Tea', nameZh: '奶茶店', notesZh: '也賣咖啡' }),
+      makeLocation({ id: 'cafe-zh', nameEn: 'Bean House', nameZh: '豆子咖啡' }),
+      makeLocation({ id: 'bar-notes', nameEn: 'Chocolate Bar', nameZh: '巧克力吧', notesEn: 'Coffee too' }),
+      makeLocation({ id: 'cafe-en', nameEn: 'Dachshund Coffee', nameZh: '臘腸狗' }),
+      makeLocation({ id: 'cafe-alt', nameEn: 'Eden', nameZh: '伊甸', alt: 'Eden Coffee Roasters' }),
+      makeLocation({ id: 'unrelated', nameEn: 'Field', nameZh: '田野' }),
+    ];
+
+    browser.elements.search.value = '咖啡';
+    applyFilters();
+    assert.deepEqual(state.visIdx.map(i => state.data[i].id), ['cafe-zh', 'tea-notes']);
+
+    browser.elements.search.value = '  COFFEE ';
+    applyFilters();
+    assert.deepEqual(state.visIdx.map(i => state.data[i].id), ['cafe-en', 'cafe-alt', 'bar-notes']);
+
+    browser.elements.search.value = '';
+    applyFilters();
+    assert.deepEqual(state.visIdx, [0, 1, 2, 3, 4, 5], 'an empty search keeps the snapshot order');
+  } finally {
+    browser.restore();
+  }
+});
+
 test('notes search combines with category, favorites, and public status', () => {
   const browser = installBrowserState();
 
