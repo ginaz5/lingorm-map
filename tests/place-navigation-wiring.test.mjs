@@ -8,13 +8,14 @@ async function navigation() {
   const body = main.match(/function initPlaceNavigation\(\) \{[\s\S]*?\n\}/)?.[0];
   assert.ok(body);
   const state = { isLoading: false, locationsLoaded: true, data: [{ id: 'a', status: 'Published' }, { id: 'b', status: 'Published' },
-    { id: 'draft', status: 'Paused' }], visIdx: [1], favorites: new Set(['a']) };
+    { id: 'draft', status: 'Paused' }], visIdx: [1], favorites: new Set(['a']), sharedFavorites: null };
   const opens = [], notices = [];
   let callbacks;
   const start = Function('state', 'initPlaceHistory', 'isPublicLocation', 'activateCard', 'showSnackbar', 't',
-    'clearActiveLocation', `let placeNavigationInitialized = false; ${body}; return initPlaceNavigation;`)(
+    'clearActiveLocation', 'favoritesForUrl', `let placeNavigationInitialized = false; ${body}; return initPlaceNavigation;`)(
     state, options => { callbacks = options; }, row => row.status === 'Published',
     (index, options) => opens.push({ index, options }), message => notices.push(message), key => key, () => {},
+    () => state.sharedFavorites ?? state.favorites,
   );
   start();
   return { state, callbacks, opens, notices };
@@ -28,6 +29,15 @@ test('initial and history links outside current filters explain why the selected
   assert.equal(opens[0].options.track, true);
   assert.equal(opens[1].options.track, false, 'history must not emit another open event');
   assert.deepEqual(notices, ['shared_place_outside_filters', 'shared_place_outside_filters']);
+});
+
+test('a pending shared favorites list explains itself without the outside-filters notice', async () => {
+  const { state, callbacks, opens, notices } = await navigation();
+  state.sharedFavorites = new Set(['b']);
+  callbacks.onPlace('a', 'initial');
+  assert.equal(opens.length, 1, 'the linked place still opens');
+  assert.deepEqual(notices, []);
+  assert.deepEqual([...callbacks.getFavorites()], ['b'], 'the address keeps the undecided list');
 });
 
 test('history resolution rejects unpublished places and does not mutate current favorites or filters', async () => {

@@ -10,14 +10,20 @@ const RELEASE_LS_KEY = 'last_seen_changelog_release';
 const SS_KEY = 'whats_new_shown';
 export const WHATS_NEW_PREVIEW_LIMIT = 3;
 
+/** @returns {HTMLDialogElement|null} */
+function whatsNewDialog() {
+  return /** @type {HTMLDialogElement|null} */ (document.getElementById('whats-new-modal'));
+}
+
 // ═══════════════════════════════════════════════════
-// CLOSE
+// CLOSE — also runs on the dialog's own close event (Escape, backdrop)
 // ═══════════════════════════════════════════════════
 export function closeWhatsNew() {
   localStorage.setItem(LS_KEY, String(Date.now()));
   localStorage.setItem(RELEASE_LS_KEY, CURRENT_CHANGELOG_RELEASE_ID);
   sessionStorage.setItem(SS_KEY, '1');
-  document.getElementById('whats-new-modal')?.classList.remove('open');
+  const dialog = whatsNewDialog();
+  if (dialog?.open) dialog.close();
 }
 
 // ═══════════════════════════════════════════════════
@@ -47,7 +53,11 @@ export function checkWhatsNew() {
   _populateModal(newItems.slice(0, WHATS_NEW_PREVIEW_LIMIT));
 
   setTimeout(() => {
-    document.getElementById('whats-new-modal')?.classList.add('open');
+    const dialog = whatsNewDialog();
+    if (!dialog || dialog.open) return;
+    dialog.showModal();
+    // It opens by itself, so focus the dialog rather than ringing its × button.
+    dialog.focus();
   }, 500);
 }
 

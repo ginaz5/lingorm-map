@@ -12,7 +12,8 @@
  */
 /** @typedef {{ dateKey: string, publishTime: number, items: ChangelogItem[] }} ChangelogDateGroup */
 
-export const CURRENT_CHANGELOG_RELEASE_ID = '2026-12-15-usd-twd-compare';
+export const CURRENT_CHANGELOG_RELEASE_ID = '2026-12-24-shared-favorites-and-search';
+const USD_TWD_RELEASE_ID = '2026-12-15-usd-twd-compare';
 const MAP_FIRST_RELEASE_ID = '2026-11-28-map-first-layout';
 const ORANGE_RATES_RELEASE_ID = '2026-10-31-orange-rates-home-and-resources';
 
@@ -23,6 +24,34 @@ const ORANGE_RATES_RELEASE_ID = '2026-10-31-orange-rates-home-and-resources';
  * @type {ChangelogItem[]}
  */
 export const CHANGELOG = [
+  {
+    id: 'fix-009',
+    title: {
+      zh: '打開朋友的收藏連結，不會再蓋掉你的收藏',
+      en: 'A shared favorites link no longer replaces yours',
+    },
+    description: {
+      zh: '打開別人分享的收藏連結時，會先顯示連結裡的地點，由你決定要加入或略過。加入後，你原本的收藏都會保留。',
+      en: 'Opening a favorites link now shows its places first, and you choose to add or skip them. Adding them keeps all of your own favorites.',
+    },
+    badge: { zh: '改善', en: 'Improvement' },
+    publishTime: Date.parse('2026-12-24T00:00:00Z'),
+    releaseId: CURRENT_CHANGELOG_RELEASE_ID,
+  },
+  {
+    id: 'fix-010',
+    title: {
+      zh: '搜尋更容易找到地點',
+      en: 'Search finds more places',
+    },
+    description: {
+      zh: '可以用城市、國家或類別搜尋，例如「曼谷 咖啡廳」，字的順序不影響結果。輸入 cafe 也找得到 Café，簡體字也能搜尋。',
+      en: 'Search by city, country, or category, such as “Bangkok cafe”, in any word order. Typing “cafe” also finds “Café”, and Simplified Chinese works too.',
+    },
+    badge: { zh: '改善', en: 'Improvement' },
+    publishTime: Date.parse('2026-12-24T00:00:00Z'),
+    releaseId: CURRENT_CHANGELOG_RELEASE_ID,
+  },
   {
     id: 'feat-027',
     title: {
@@ -35,7 +64,7 @@ export const CHANGELOG = [
     },
     badge: { zh: '功能', en: 'Feature' },
     publishTime: Date.parse('2026-12-15T00:00:00Z'),
-    releaseId: CURRENT_CHANGELOG_RELEASE_ID,
+    releaseId: USD_TWD_RELEASE_ID,
   },
   {
     id: 'feat-028',
@@ -49,7 +78,7 @@ export const CHANGELOG = [
     },
     badge: { zh: '功能', en: 'Feature' },
     publishTime: Date.parse('2026-12-15T00:00:00Z'),
-    releaseId: CURRENT_CHANGELOG_RELEASE_ID,
+    releaseId: USD_TWD_RELEASE_ID,
   },
   {
     id: 'feat-024',

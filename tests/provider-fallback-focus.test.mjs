@@ -3,7 +3,7 @@ import { afterEach, test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { state } from '../src/core/state.js';
 import { lang, setLang } from '../src/core/i18n.js';
-import { clearActiveLocation, loadMapScript } from '../src/map/map.js';
+import { clearActiveLocation, GOOGLE_LOAD_TIMEOUT_MS, loadMapScript } from '../src/map/map.js';
 import { activateCard } from '../src/ui/render.js';
 import { cancelPendingFocus, flushPendingFocus, focusWhenReady } from '../src/map/viewport.js';
 import { element, makeMapFirstDom } from './helpers/map-first-dom.mjs';
@@ -170,6 +170,41 @@ for (const failure of ['script', 'constructor', 'early auth']) {
     h.assertLoads([['google', 'failed'], ['here', 'fallback_ready']]);
   });
 }
+
+test('a Google script that never answers falls back to HERE, and arriving late changes nothing', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = loaderHarness(true);
+  let googleMaps = 0;
+  globalThis.google = { maps: { ControlPosition: {}, Map: class { constructor() { googleMaps++; } } } };
+  await loadMapScript();
+  t.mock.timers.tick(GOOGLE_LOAD_TIMEOUT_MS - 1);
+  assert.equal(h.scripts.length, 0, 'a slow connection keeps its full allowance');
+  h.assertLoads([]);
+  t.mock.timers.tick(1);
+  h.assertLoads([['google', 'failed']]);
+  h.view.initMapCallback();
+  await h.finishHere();
+  h.view.initMapCallback();
+  h.googleScripts[0].onerror();
+  assert.equal(googleMaps, 0);
+  assert.equal(state.provider, 'here');
+  h.assertLoads([['google', 'failed'], ['here', 'fallback_ready']]);
+});
+
+test('Google finishing in time cancels the fallback timer', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = loaderHarness();
+  state.data = [];
+  state.visIdx = [];
+  globalThis.google = { maps: { ControlPosition: {}, Map: class { addListener() {} } } };
+  globalThis.MutationObserver = class { observe() {} disconnect() {} };
+  await loadMapScript();
+  h.view.initMapCallback();
+  t.mock.timers.tick(GOOGLE_LOAD_TIMEOUT_MS * 2);
+  assert.equal(state.provider, 'google');
+  assert.equal(h.scripts.length, 0);
+  h.assertLoads([['google', 'ready']]);
+});
 
 test('Google reports ready once, then a later auth failure hands off to HERE', async () => {
   const h = loaderHarness();

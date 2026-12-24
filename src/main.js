@@ -26,10 +26,17 @@ import {
   setAppLanguage,
 } from './app/app-coordinator.js';
 import {
+  favoritesForUrl,
   loadFavorites,
   releasePointerFocus,
   toggleFavoriteWithNotice,
 } from './features/favorites.js';
+import {
+  closeSharedFavorites,
+  initSharedFavorites,
+  offerSharedFavorites,
+} from './features/shared-favorites.js';
+import { loadChineseVariantsFor } from './data/location-search.js';
 import { heartSVG } from './ui/render.js';
 import { checkWhatsNew, closeWhatsNew } from './features/whats-new.js';
 import {
@@ -60,6 +67,7 @@ import { initFilterChips } from './features/filter-chips.js';
 import { initFxAnalytics } from './services/fx-analytics.js';
 import { initInstallApp } from './features/install-app.js';
 import { initBottomSheet, setSheetSnap } from './ui/bottom-sheet.js';
+import { closeOnBackdrop } from './ui/modal-dialog.js';
 import { initSidePanel } from './ui/side-panel.js';
 import { initSideMenu, initMenuSettings, syncMenuSettings } from './ui/side-menu.js';
 import {
@@ -103,13 +111,15 @@ function rebuild() {
   applyCoordinateJitter();
   buildCatFilter();
   buildTypeFilter();
+  const sharedFavoritesOffered = offerSharedFavorites();
   reconcileDestinationFilter();
   renderDestinationFilter();
   applyFilters();
+  if (sharedFavoritesOffered) showListFromTop();
   if (state.locationLoadFailed && !state.locationsLoaded) setSheetSnap('half');
   // Intentionally do not await: fitting reads only data/visIdx, not markers.
   if (state.map) void buildMarkers();
-  if (state.selectedDestinations.size > 0) fitMapToVisibleLocations();
+  if (state.selectedDestinations.size > 0 || sharedFavoritesOffered) fitMapToVisibleLocations();
   initPlaceNavigation();
 }
 
@@ -124,12 +134,13 @@ function initPlaceNavigation() {
   placeNavigationInitialized = true;
   initPlaceHistory({
     resolvePlace: slug => state.data.some(row => row.id === slug && isPublicLocation(row)),
-    getFavorites: () => state.favorites,
+    getFavorites: favoritesForUrl,
     onPlace: (slug, source) => {
       const index = state.data.findIndex(row => row.id === slug && isPublicLocation(row));
       if (index < 0) return;
       activateCard(index, { source: 'shared_link', track: source === 'initial' });
-      if (!state.visIdx.includes(index)) showSnackbar(t('shared_place_outside_filters'), 6000);
+      // A shared favorites list explains itself with its own banner.
+      if (!state.visIdx.includes(index) && !state.sharedFavorites) showSnackbar(t('shared_place_outside_filters'), 6000);
     },
     onResults: () => clearActiveLocation(),
     onInvalidPlace: () => showSnackbar(t('place_not_found'), 5000),
@@ -183,9 +194,11 @@ let searchAnalyticsTimer = null;
 
 function handleSearchInput() {
   applyFiltersAndSyncMap({ userInitiated: true });
+  const query = /** @type {HTMLInputElement} */ (document.getElementById('search')).value;
+  void loadChineseVariantsFor(query).then(loaded => { if (loaded) applyFiltersAndSyncMap(); });
   if (searchAnalyticsTimer !== null) clearTimeout(searchAnalyticsTimer);
 
-  const queryLength = document.getElementById('search').value.trim().length;
+  const queryLength = query.trim().length;
   if (queryLength === 0 || state.isLoading) {
     searchAnalyticsTimer = null;
     return;
@@ -242,7 +255,7 @@ window.openRouteExplanation = openRouteExplanation;
 // Restore language preference
 setLang(localStorage.getItem('lang') || 'zh');
 
-// Restore favorites from URL or localStorage
+// Restore this browser's favorites; a shared `?favs=` link is only offered
 loadFavorites();
 /** @param {{filterValue: string, filterAction: 'select'|'deselect'|'clear'}} change */
 function handleDestinationChange(change) {
@@ -301,6 +314,7 @@ function clearAllFiltersSilently() {
   clearSelectFilter('type', silent);
   clearDestinationFilter(undefined, silent);
   setFavoritesFilter(false, silent);
+  closeSharedFavorites();
   state.exchangeSort = 'default';
   syncExchangeControls();
 }
@@ -375,6 +389,7 @@ initHomeReset({
   applyFilters: () => applyFiltersAndSyncMap({ fitMap: true }),
   trackReset: () => trackHomeReset(state.visIdx.length),
 });
+initSharedFavorites();
 initCollectionInfo();
 const fanResources = initFanResources();
 initInstallApp({
@@ -467,20 +482,23 @@ document.getElementById('home-btn')?.addEventListener('click', () => sideMenu?.c
 // Escape closes an open place when no dialog or modal is in front of it.
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape' || event.defaultPrevented || !isPlaceDetailOpen()) return;
-  if (document.querySelector('dialog[open], .modal-overlay.open')) return;
+  if (document.querySelector('dialog[open]')) return;
   returnToResults();
 });
 
-// Modal backdrops (click outside = close)
-document.getElementById('issue-modal').addEventListener('click', e => { if (e.target === e.currentTarget) closeIssueModal(); });
-
-// Issue report modal
-document.querySelector('#issue-modal .modal-close').addEventListener('click', closeIssueModal);
+// Issue report dialog. The side menu that opened it is closed by now, so focus
+// returns to the menu button.
+const issueDialog = /** @type {HTMLDialogElement} */ (document.getElementById('issue-modal'));
+closeOnBackdrop(issueDialog);
+issueDialog.addEventListener('close', () => document.getElementById('menu-btn')?.focus());
+document.getElementById('issue-close-btn').addEventListener('click', closeIssueModal);
 document.getElementById('issue-cancel-btn').addEventListener('click', closeIssueModal);
 document.getElementById('issue-submit-btn').addEventListener('click', submitIssueReport);
 
-// What's New modal
-document.getElementById('whats-new-modal').addEventListener('click', e => { if (e.target === e.currentTarget) closeWhatsNew(); });
+// What's New dialog. Any way of closing it counts as seen.
+const whatsNewDialog = /** @type {HTMLDialogElement} */ (document.getElementById('whats-new-modal'));
+closeOnBackdrop(whatsNewDialog);
+whatsNewDialog.addEventListener('close', closeWhatsNew);
 document.getElementById('wn-close-btn').addEventListener('click', closeWhatsNew);
 document.getElementById('wn-got-it-btn').addEventListener('click', closeWhatsNew);
 

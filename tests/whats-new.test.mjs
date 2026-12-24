@@ -25,14 +25,14 @@ function makeStorage(initial = {}) {
 }
 
 function installWhatsNewDom() {
-  const modalClasses = new Set();
+  const dialog = {
+    open: false,
+    showModal() { this.open = true; },
+    focus() {},
+    close() { this.open = false; },
+  };
   const elements = {
-    'whats-new-modal': {
-      classList: {
-        add: name => modalClasses.add(name),
-        remove: name => modalClasses.delete(name),
-      },
-    },
+    'whats-new-modal': dialog,
     'wn-title': { textContent: '' },
     'wn-desc': { textContent: '' },
     'wn-got-it-btn': { textContent: '' },
@@ -40,7 +40,7 @@ function installWhatsNewDom() {
     'wn-list': { innerHTML: '' },
   };
   globalThis.document = { getElementById: id => elements[id] ?? null };
-  return { elements, modalClasses };
+  return { elements, dialog };
 }
 
 function installEnvironment({ lastVisit, seenRelease, shown } = {}) {
@@ -74,7 +74,7 @@ test('checkWhatsNew records a first visit without opening the modal', () => {
       env.local.values.get('last_seen_changelog_release'),
       CURRENT_CHANGELOG_RELEASE_ID,
     );
-    assert.equal(env.dom.modalClasses.has('open'), false);
+    assert.equal(env.dom.dialog.open, false);
     assert.equal(env.dom.elements['wn-list'].innerHTML, '');
   } finally {
     cleanupEnvironment(env.originalSetTimeout);
@@ -91,7 +91,7 @@ test('checkWhatsNew previews the current release with general update copy', () =
     const currentReleaseItems = CHANGELOG.filter(
       item => item.releaseId === CURRENT_CHANGELOG_RELEASE_ID,
     );
-    assert.equal(env.dom.modalClasses.has('open'), true);
+    assert.equal(env.dom.dialog.open, true);
     assert.equal(WHATS_NEW_PREVIEW_LIMIT, 3);
     assert.equal(currentReleaseItems.length, 2);
     assert.equal(env.dom.elements['wn-title'].textContent, '✨ 最近更新');
@@ -100,9 +100,11 @@ test('checkWhatsNew previews the current release with general update copy', () =
       env.dom.elements['wn-list'].innerHTML.match(/class="wn-feat"/g)?.length,
       2,
     );
-    assert.match(env.dom.elements['wn-list'].innerHTML, /帶美金還是台幣？/);
-    assert.match(env.dom.elements['wn-list'].innerHTML, /填入在台灣買美金的匯率與手續費/);
-    assert.match(env.dom.elements['wn-list'].innerHTML, /設定一次，每家分店都能比/);
+    assert.match(env.dom.elements['wn-list'].innerHTML, /打開朋友的收藏連結，不會再蓋掉你的收藏/);
+    assert.match(env.dom.elements['wn-list'].innerHTML, /由你決定要加入或略過/);
+    assert.match(env.dom.elements['wn-list'].innerHTML, /搜尋更容易找到地點/);
+    assert.doesNotMatch(env.dom.elements['wn-list'].innerHTML, /帶美金還是台幣？/);
+    assert.doesNotMatch(env.dom.elements['wn-list'].innerHTML, /設定一次，每家分店都能比/);
     assert.doesNotMatch(env.dom.elements['wn-list'].innerHTML, /像地圖 App 一樣瀏覽/);
     assert.doesNotMatch(env.dom.elements['wn-list'].innerHTML, /加到主畫面/);
     assert.doesNotMatch(env.dom.elements['wn-list'].innerHTML, /分享單一地點/);
@@ -131,15 +133,17 @@ test('checkWhatsNew shows earlier visitors only the current release and refreshe
   });
   try {
     checkWhatsNew();
-    assert.equal(env.dom.modalClasses.has('open'), true);
+    assert.equal(env.dom.dialog.open, true);
 
     setLang('en');
     updateWhatsNewLangUI();
     const html = env.dom.elements['wn-list'].innerHTML;
     assert.equal(html.match(/class="wn-feat"/g)?.length, 2);
-    assert.match(html, /Bring USD or TWD\?/);
-    assert.match(html, /Enter what your bank charges for USD, fee included/);
-    assert.match(html, /Set it once for every branch/);
+    assert.match(html, /A shared favorites link no longer replaces yours/);
+    assert.match(html, /you choose to add or skip them/);
+    assert.match(html, /Search finds more places/);
+    assert.doesNotMatch(html, /Bring USD or TWD\?/);
+    assert.doesNotMatch(html, /Set it once for every branch/);
     assert.doesNotMatch(html, /Browse like a maps app/);
     assert.doesNotMatch(html, /Add it to your home screen/);
     assert.doesNotMatch(html, /Share a place/);
@@ -157,15 +161,15 @@ test('checkWhatsNew shows earlier visitors only the current release and refreshe
   }
 });
 
-test('checkWhatsNew shows the new release to visitors who saw the map-first release', () => {
+test('checkWhatsNew shows the new release to visitors who saw the previous release', () => {
   const env = installEnvironment({
-    lastVisit: String(Date.parse('2026-12-01T12:00:00Z')),
-    seenRelease: '2026-11-28-map-first-layout',
+    lastVisit: String(Date.parse('2026-12-16T12:00:00Z')),
+    seenRelease: '2026-12-15-usd-twd-compare',
   });
   try {
     checkWhatsNew();
 
-    assert.equal(env.dom.modalClasses.has('open'), true);
+    assert.equal(env.dom.dialog.open, true);
     closeWhatsNew();
     assert.equal(env.local.values.get('last_seen_changelog_release'), CURRENT_CHANGELOG_RELEASE_ID);
   } finally {
@@ -181,7 +185,7 @@ test('checkWhatsNew does not repeat a release that was already seen', () => {
   try {
     checkWhatsNew();
 
-    assert.equal(env.dom.modalClasses.has('open'), false);
+    assert.equal(env.dom.dialog.open, false);
     assert.equal(env.dom.elements['wn-list'].innerHTML, '');
   } finally {
     cleanupEnvironment(env.originalSetTimeout);
@@ -196,7 +200,7 @@ test('checkWhatsNew respects the per-session display guard', () => {
   try {
     checkWhatsNew();
 
-    assert.equal(env.dom.modalClasses.has('open'), false);
+    assert.equal(env.dom.dialog.open, false);
     assert.equal(env.dom.elements['wn-list'].innerHTML, '');
   } finally {
     cleanupEnvironment(env.originalSetTimeout);
@@ -205,7 +209,7 @@ test('checkWhatsNew respects the per-session display guard', () => {
 
 test('closeWhatsNew records the visit, marks the session, and closes the modal', () => {
   const env = installEnvironment();
-  env.dom.modalClasses.add('open');
+  env.dom.dialog.open = true;
   try {
     closeWhatsNew();
 
@@ -215,7 +219,7 @@ test('closeWhatsNew records the visit, marks the session, and closes the modal',
       CURRENT_CHANGELOG_RELEASE_ID,
     );
     assert.equal(env.session.values.get('whats_new_shown'), '1');
-    assert.equal(env.dom.modalClasses.has('open'), false);
+    assert.equal(env.dom.dialog.open, false);
   } finally {
     cleanupEnvironment(env.originalSetTimeout);
   }

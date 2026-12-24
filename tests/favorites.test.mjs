@@ -2,8 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { state } from '../src/core/state.js';
+import { setLang } from '../src/core/i18n.js';
 import {
+  acceptSharedFavorites,
+  dismissSharedFavorites,
+  favoritesForUrl,
   loadFavorites,
+  resolveSharedFavorites,
   saveFavorites,
   toggleFavorite,
   toggleFavoriteWithNotice,
@@ -39,6 +44,7 @@ function cleanupBrowserState() {
   delete globalThis.window;
   delete globalThis.document;
   state.favorites = new Set();
+  state.sharedFavorites = null;
   state.favFilterOn = false;
   state.data = [];
   state.visIdx = [];
@@ -48,17 +54,90 @@ function cleanupBrowserState() {
   state.markers = [];
 }
 
-test('loadFavorites gives shared URL favorites priority and syncs localStorage', () => {
-  const { storage } = installBrowserState({
-    search: '?favs=the-siam-hotel,dear-december-cafe',
-    stored: JSON.stringify(['old-favorite']),
+/** Two public places and one that was unpublished after the link was shared. */
+function publishSharedPlaces() {
+  state.data = [
+    { id: 'the-siam-hotel', status: 'Published' },
+    { id: 'dear-december-cafe', status: 'Published' },
+    { id: 'closed-cafe', status: 'Paused' },
+  ];
+}
+
+test('opening a shared favorites link never replaces the stored favorites', () => {
+  const stored = JSON.stringify(['old-favorite', 'the-siam-hotel']);
+  const { storage, replacedUrls } = installBrowserState({
+    search: '?favs=the-siam-hotel,dear-december-cafe,closed-cafe,unknown',
+    stored,
   });
 
   try {
     loadFavorites();
+    assert.deepEqual([...state.favorites], ['old-favorite', 'the-siam-hotel']);
+    assert.equal(storage.get('favorites'), stored);
+    assert.deepEqual(replacedUrls, [], 'the link stays in the address until the user decides');
 
-    assert.deepEqual([...state.favorites], ['the-siam-hotel', 'dear-december-cafe']);
-    assert.equal(storage.get('favorites'), JSON.stringify(['the-siam-hotel', 'dear-december-cafe']));
+    publishSharedPlaces();
+    assert.equal(resolveSharedFavorites(), true);
+    assert.deepEqual([...state.sharedFavorites], ['the-siam-hotel', 'dear-december-cafe'],
+      'only public places are offered');
+
+    // A heart tapped before deciding is saved, and a reload still offers the list.
+    globalThis.document = { querySelectorAll: () => [] };
+    toggleFavorite('own-pick');
+    assert.equal(storage.get('favorites'), JSON.stringify(['old-favorite', 'the-siam-hotel', 'own-pick']));
+    assert.equal(replacedUrls.at(-1), '?favs=the-siam-hotel%2Cdear-december-cafe');
+    assert.equal(favoritesForUrl(), state.sharedFavorites);
+
+    assert.equal(acceptSharedFavorites(), 1, 'an already saved place is not counted twice');
+    const merged = ['old-favorite', 'the-siam-hotel', 'own-pick', 'dear-december-cafe'];
+    assert.deepEqual([...state.favorites], merged);
+    assert.equal(storage.get('favorites'), JSON.stringify(merged));
+    assert.equal(state.sharedFavorites, null);
+    assert.equal(favoritesForUrl(), state.favorites);
+  } finally {
+    cleanupBrowserState();
+  }
+});
+
+test('skipping a shared favorites link restores the address without saving anything', () => {
+  const stored = JSON.stringify(['old-favorite']);
+  const { storage, replacedUrls } = installBrowserState({ search: '?favs=the-siam-hotel', stored });
+
+  try {
+    loadFavorites();
+    publishSharedPlaces();
+    assert.equal(resolveSharedFavorites(), true);
+    dismissSharedFavorites();
+
+    assert.equal(state.sharedFavorites, null);
+    assert.deepEqual([...state.favorites], ['old-favorite']);
+    assert.equal(storage.get('favorites'), stored);
+    assert.deepEqual(replacedUrls, ['?favs=old-favorite']);
+  } finally {
+    cleanupBrowserState();
+  }
+});
+
+test('a link with nothing new needs no decision', () => {
+  // The address bar mirrors favorites, so an ordinary reload looks like this.
+  const own = installBrowserState({
+    search: '?favs=the-siam-hotel', stored: JSON.stringify(['the-siam-hotel', 'old-favorite']),
+  });
+  try {
+    loadFavorites();
+    assert.equal(state.sharedFavorites, null);
+    assert.deepEqual(own.replacedUrls, ['?favs=the-siam-hotel%2Cold-favorite']);
+    assert.equal(resolveSharedFavorites(), false);
+
+    // Every shared place has been unpublished or never existed.
+    const gone = installBrowserState({ search: '?favs=closed-cafe,unknown' });
+    loadFavorites();
+    assert.notEqual(state.sharedFavorites, null, 'unknown until locations load');
+    publishSharedPlaces();
+    assert.equal(resolveSharedFavorites(), false);
+    assert.equal(state.sharedFavorites, null);
+    assert.equal(gone.storage.has('favorites'), false);
+    assert.deepEqual(gone.replacedUrls, ['/map']);
   } finally {
     cleanupBrowserState();
   }
@@ -191,7 +270,14 @@ test('toggleFavorite persists state and synchronizes every matching button', () 
       assert.equal(button.attrs.get('aria-label'), '移除最愛');
       assert.match(button.innerHTML, /<svg/);
     }
+
+    setLang('en');
+    toggleFavorite('the-siam-hotel');
+    assert.equal(buttons[0].attrs.get('aria-label'), 'Add to favorites');
+    toggleFavorite('the-siam-hotel');
+    assert.equal(buttons[0].attrs.get('aria-label'), 'Remove from favorites');
   } finally {
+    setLang('zh');
     cleanupBrowserState();
   }
 });

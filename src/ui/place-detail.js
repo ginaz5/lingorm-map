@@ -22,7 +22,7 @@ function byId(id) {
 
 function hasOpenDialog() {
   return typeof document !== 'undefined' &&
-    !!document.querySelector?.('dialog[open], .modal-overlay.open');
+    !!document.querySelector?.('dialog[open]');
 }
 
 /** @param {HTMLElement|null} target @param {HTMLElement|null} list */
