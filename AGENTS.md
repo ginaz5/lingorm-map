@@ -120,10 +120,11 @@ Run focused tests while developing, then complete:
 npm run typecheck
 npm test
 python3 -I -B tests/exchange-rates-1965-python-http.test.py
+npm run test:browser   # builds, then runs the Playwright smoke tests
 npm run build
 ```
 
-- CI (`.github/workflows/test.yml`, check name `test`) runs typecheck, `npm test`, and the Python test on every PR to `main`. Netlify additionally runs `bash build.sh && npm run build` for the Deploy Preview.
+- CI (`.github/workflows/test.yml`, check name `test`) runs typecheck, `npm test`, the Python test, and the browser smoke tests on every PR to `main`. Netlify additionally runs `bash build.sh && npm run build` for the Deploy Preview.
 - Snapshot changes also require the data validation scripts.
 - UI changes (see Merge tiers) also require local Playwright screenshots at a mobile width (390px) and a desktop width, in both zh and en when text changed. Use `netlify dev` or `npm run build && npm run preview`.
 - Documentation-only changes may skip runtime tests; verify paths, links, and commands instead.

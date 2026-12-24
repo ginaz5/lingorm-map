@@ -16,6 +16,7 @@
 - [ ] `npm run typecheck`
 - [ ] `npm test`
 - [ ] `python3 -I -B tests/exchange-rates-1965-python-http.test.py`
+- [ ] `npm run test:browser`
 - [ ] `npm run build`
 - [ ] Snapshot validators (only for `data/` changes)
 - [ ] Local Playwright screenshots at 390px and desktop, zh and en (only for UI changes)
