@@ -684,16 +684,15 @@ header {
   .btn-ghost{display:none}
 }
 
-/* Modals (shared) */
-.modal-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.3);
-  backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);
-  z-index:1000;align-items:center;justify-content:center;padding:16px}
-.modal-overlay.open{display:flex}
-.modal{background:var(--canvas);border:1px solid var(--hairline);border-radius:16px;
-  padding:24px;width:100%;max-width:500px;box-shadow:var(--shadow-md);
-  max-height:90vh;display:flex;flex-direction:column}
-.modal-sm{max-width:380px}
-.modal-sheet{max-width:480px}
+/* Modals (issue report, What's New) — native dialogs */
+.modal[open]{display:flex;flex-direction:column}
+.modal{width:min(500px,calc(100vw - 32px));max-width:none;max-height:90vh;margin:auto;padding:24px;
+  background:var(--canvas);color:var(--primary);border:1px solid var(--hairline);border-radius:16px;
+  box-shadow:var(--shadow-md)}
+.modal:focus{outline:none}
+.modal::backdrop{background:rgba(0,0,0,.3);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px)}
+.modal button:focus-visible,.modal a:focus-visible{outline:2px solid var(--brand-accent);outline-offset:2px}
+.modal-sm{width:min(380px,calc(100vw - 32px))}
 .modal-header{display:flex;align-items:center;gap:8px;margin-bottom:8px}
 .modal-title{font-size:18px;font-weight:600;flex:1;color:var(--primary);letter-spacing:-0.01em}
 .modal-close{background:none;border:none;font-size:20px;cursor:pointer;color:var(--muted);padding:4px;line-height:1;border-radius:6px}
@@ -826,7 +825,7 @@ header {
 
 :root[data-theme="dark"] .submit-feedback.ok{border-color:#1f6339}
 :root[data-theme="dark"] .submit-feedback.err{border-color:#713238}
-:root[data-theme="dark"] .modal-overlay{background:rgba(0,0,0,.62)}
+:root[data-theme="dark"] .modal::backdrop{background:rgba(0,0,0,.62)}
 :root[data-theme="dark"] .snackbar{background:#f4f4f5;color:#111214}
 
 /* Loading bar */
@@ -1006,6 +1005,16 @@ header {
 .side-menu-setting:hover{background:none}
 .side-menu-option{border:0;background:none;font:inherit;font-size:12px;cursor:pointer;min-height:36px}
 .side-menu-option:focus-visible{outline:2px solid var(--brand-accent);outline-offset:1px}
+/* Shared favorites link waiting to be added or skipped */
+.shared-favorites{margin:4px 16px 10px;padding:12px 14px;flex-shrink:0;
+  background:var(--surface);border:1px solid var(--hairline);border-radius:12px}
+.shared-favorites[hidden]{display:none}
+.shared-favorites-title{font-size:15px;font-weight:600;color:var(--primary)}
+.shared-favorites-hint{text-wrap:pretty;margin-top:2px;font-size:13px;line-height:1.5;color:var(--muted)}
+.shared-favorites-actions{display:flex;gap:8px;margin-top:10px}
+.shared-favorites-actions button{min-height:40px}
+.shared-favorites-actions button:focus-visible{outline:2px solid var(--brand-accent);outline-offset:2px}
+
 .active-filters{display:flex;gap:6px;overflow-x:auto;padding:4px 16px 8px;flex-shrink:0}
 .active-filters[hidden]{display:none}
 .active-chip{display:inline-flex;align-items:center;gap:8px;flex-shrink:0;min-height:32px;

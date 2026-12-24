@@ -194,6 +194,8 @@ export function syncVisibleMarkers() {
     if (toRemove.length) state.markerClusterer.removeMarkers(toRemove);
     if (toAdd.length) state.markerClusterer.addMarkers(toAdd);
   } else if (state.provider === 'here') {
+    // A rate refresh or a re-sort shows the same places, so keep the layer.
+    if (state.markerClusterer && hereLayerPlaces === visiblePlacesKey()) return;
     void buildMarkers();
   } else {
     state.markers.forEach((marker, index) => {
@@ -518,11 +520,25 @@ function makeHereClusterTheme() {
   };
 }
 
+// Only the newest Google build may create a clusterer. Locations and the map
+// load independently, so two builds can overlap while the clusterer module is
+// still downloading; the older one would leave markers no filter can remove.
+let markerBuildId = 0;
+/** Visible places the current HERE cluster layer was built from. */
+let hereLayerPlaces = '';
+
+/** @returns {string} */
+function visiblePlacesKey() {
+  return [...state.visIdx].sort((a, b) => a - b).join(',');
+}
+
 /**
- * @param {{ markerClustererCtor?: any }} [options]
+ * @param {{ markerClustererCtor?: any, loadMarkerClusterer?: () => Promise<any> }} [options]
+ *   both only replace the clusterer module in tests
  */
 export async function buildMarkers(options = {}) {
   if (!state.map) return;
+  const buildId = ++markerBuildId;
 
   // --- Tear down old clustering & markers ---
   if (state.markerClusterer) {
@@ -565,9 +581,10 @@ export async function buildMarkers(options = {}) {
     // Keep every public marker available for later filter changes, but seed
     // the cluster with only the locations visible under the current filters.
     const googleMap = state.map;
-    const MCtor = options.markerClustererCtor || await getMarkerClusterer();
-    // An auth error can hand the map to HERE during the dynamic import.
-    if (state.map !== googleMap || state.provider !== 'google') return;
+    const MCtor = options.markerClustererCtor || await (options.loadMarkerClusterer ?? getMarkerClusterer)();
+    // An auth error can hand the map to HERE during the dynamic import, and a
+    // newer build may already have replaced these markers.
+    if (buildId !== markerBuildId || state.map !== googleMap || state.provider !== 'google') return;
     const visibleIndexes = new Set(state.visIdx);
     const clusterMarkers = state.markers.filter(
       (marker, index) => marker && visibleIndexes.has(index)
@@ -627,6 +644,7 @@ export async function buildMarkers(options = {}) {
     const clusterLayer = new H.map.layer.ObjectLayer(clusterProvider);
     state.map.addLayer(clusterLayer);
     state.markerClusterer = clusterLayer;
+    hereLayerPlaces = visiblePlacesKey();
   }
 }
 
@@ -885,6 +903,10 @@ function trackMapLoad(provider, result, start) {
   });
 }
 
+// A blocked or stalled request may never fire `error`, which would leave the
+// spinner up forever. Long enough for a slow mobile connection to finish.
+export const GOOGLE_LOAD_TIMEOUT_MS = 12_000;
+
 export async function loadMapScript() {
   const start = performance.now();
   /** @type {ActiveMapProvider|'unavailable'} */
@@ -899,15 +921,21 @@ export async function loadMapScript() {
       // Before the SDK callback, provider is still null. Settle this attempt
       // once so late script errors or callbacks cannot replace a HERE map.
       let pending = true;
+      /** @type {ReturnType<typeof setTimeout>|undefined} */
+      let loadTimer;
+      const settle = () => {
+        pending = false;
+        clearTimeout(loadTimer);
+      };
       const failGoogle = () => {
         if (!pending || state.provider === 'here') return;
-        pending = false;
+        settle();
         trackMapLoad('google', 'failed', start);
         void fallbackToHere(cfg);
       };
       window.gm_authFailure = () => {
         if (state.provider !== 'google') return failGoogle();
-        pending = false;
+        settle();
         void fallbackToHere(cfg);
       };
 
@@ -915,7 +943,7 @@ export async function loadMapScript() {
         if (!pending || state.provider === 'here') return;
         try {
           initWithGoogle(cfg);
-          pending = false;
+          settle();
           trackMapLoad('google', 'ready', start);
         } catch (error) {
           console.error('Google Maps initialization failed', error);
@@ -931,6 +959,7 @@ export async function loadMapScript() {
         + '&map_ids=' + encodeURIComponent(cfg.googleMapId)
         + '&libraries=marker&callback=initMapCallback&loading=async';
       document.body.appendChild(script);
+      loadTimer = setTimeout(failGoogle, GOOGLE_LOAD_TIMEOUT_MS);
     } else {
       provider = 'here';
       // No Google key — load HERE directly

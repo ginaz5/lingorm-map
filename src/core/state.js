@@ -26,6 +26,7 @@
  * @property {boolean} locationLoadFailed
  * @property {Set<string>} favorites
  * @property {boolean} favFilterOn
+ * @property {Set<string>|null} sharedFavorites
  * @property {Set<string>} selectedDestinations
  * @property {boolean} pendingDestinationFit
  * @property {'default'|'USD_100'|'USD_50'|'TWD'|'USD_1965'|'TWD_1965'} exchangeSort
@@ -95,6 +96,9 @@ export const state = {
   favorites: new Set(),
   // Whether the "show favorites only" filter is active
   favFilterOn: false,
+  // Location ids from a `?favs=` link that the user has not added or skipped
+  // yet. While set, only these places are listed. null means no pending link.
+  sharedFavorites: null,
 
   // Destination filter — empty means every destination.
   selectedDestinations: new Set(),

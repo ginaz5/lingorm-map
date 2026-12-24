@@ -4,6 +4,7 @@ import test from 'node:test';
 import { setLang } from '../src/core/i18n.js';
 import { buildMarkers, syncVisibleMarkers } from '../src/map/map.js';
 import { applyFilters } from '../src/ui/render.js';
+import { loadChineseVariantsFor } from '../src/data/location-search.js';
 import { state } from '../src/core/state.js';
 
 function makeLocation(overrides = {}) {
@@ -76,6 +77,7 @@ function installBrowserState() {
       state.markerClusterer = null;
       state.favorites = new Set();
       state.favFilterOn = false;
+      state.sharedFavorites = null;
       state.selectedDestinations = new Set();
       state.pendingDestinationFit = false;
     },
@@ -137,14 +139,16 @@ test('name and alias matches list before notes-only matches, each in snapshot or
   const browser = installBrowserState();
 
   try {
+    // A category that no query below matches, so only names and notes decide.
+    const hotel = { catEn: 'Hotel', catZh: '飯店' };
     state.isLoading = false;
     state.data = [
-      makeLocation({ id: 'tea-notes', nameEn: 'Auntie Tea', nameZh: '奶茶店', notesZh: '也賣咖啡' }),
-      makeLocation({ id: 'cafe-zh', nameEn: 'Bean House', nameZh: '豆子咖啡' }),
-      makeLocation({ id: 'bar-notes', nameEn: 'Chocolate Bar', nameZh: '巧克力吧', notesEn: 'Coffee too' }),
-      makeLocation({ id: 'cafe-en', nameEn: 'Dachshund Coffee', nameZh: '臘腸狗' }),
-      makeLocation({ id: 'cafe-alt', nameEn: 'Eden', nameZh: '伊甸', alt: 'Eden Coffee Roasters' }),
-      makeLocation({ id: 'unrelated', nameEn: 'Field', nameZh: '田野' }),
+      makeLocation({ ...hotel, id: 'tea-notes', nameEn: 'Auntie Tea', nameZh: '奶茶店', notesZh: '也賣咖啡' }),
+      makeLocation({ ...hotel, id: 'cafe-zh', nameEn: 'Bean House', nameZh: '豆子咖啡' }),
+      makeLocation({ ...hotel, id: 'bar-notes', nameEn: 'Chocolate Bar', nameZh: '巧克力吧', notesEn: 'Coffee too' }),
+      makeLocation({ ...hotel, id: 'cafe-en', nameEn: 'Dachshund Coffee', nameZh: '臘腸狗' }),
+      makeLocation({ ...hotel, id: 'cafe-alt', nameEn: 'Eden', nameZh: '伊甸', alt: 'Eden Coffee Roasters' }),
+      makeLocation({ ...hotel, id: 'unrelated', nameEn: 'Field', nameZh: '田野' }),
     ];
 
     browser.elements.search.value = '咖啡';
@@ -158,6 +162,100 @@ test('name and alias matches list before notes-only matches, each in snapshot or
     browser.elements.search.value = '';
     applyFilters();
     assert.deepEqual(state.visIdx, [0, 1, 2, 3, 4, 5], 'an empty search keeps the snapshot order');
+  } finally {
+    browser.restore();
+  }
+});
+
+/** Run one search and return the matching ids in list order. */
+function searchIds(browser, query) {
+  browser.elements.search.value = query;
+  applyFilters();
+  return state.visIdx.map(i => state.data[i].id);
+}
+
+test('search ignores accents, apostrophes and word order', () => {
+  const browser = installBrowserState();
+  try {
+    state.isLoading = false;
+    state.data = [
+      makeLocation({ id: 'accent', nameEn: 'Wallflowers Café', nameZh: '壁花' }),
+      makeLocation({ id: 'mall', nameEn: 'Siam Paragon', nameZh: '暹羅百麗宮', catEn: 'Mall', catZh: '商場' }),
+      makeLocation({ id: 'apostrophe', nameEn: 'Mother’s Kitchen', nameZh: '媽媽廚房', catEn: 'Restaurant', catZh: '餐廳' }),
+      makeLocation({ id: 'thai', nameEn: 'Market', nameZh: '市集', alt: 'ตลาดน้ำ', catEn: 'Market', catZh: '市集' }),
+    ];
+
+    assert.deepEqual(searchIds(browser, 'wallflowers cafe'), ['accent']);
+    assert.deepEqual(searchIds(browser, 'WALLFLOWERS CAFÉ'), ['accent']);
+    assert.deepEqual(searchIds(browser, 'paragon siam'), ['mall']);
+    assert.deepEqual(searchIds(browser, "mother's"), ['apostrophe']);
+    assert.deepEqual(searchIds(browser, 'mothers'), ['apostrophe']);
+    assert.deepEqual(searchIds(browser, 'siam kitchen'), [], 'every word has to match');
+    assert.deepEqual(searchIds(browser, 'ตลาดน้ำ'), ['thai']);
+    assert.deepEqual(searchIds(browser, 'ตลาดนา'), [], 'Thai vowels and tone marks still matter');
+  } finally {
+    browser.restore();
+  }
+});
+
+test('search matches category, city, country and collection, ranked below names', () => {
+  const browser = installBrowserState();
+  try {
+    state.isLoading = false;
+    state.data = [
+      makeLocation({ id: 'notes', nameEn: 'Hotel One', nameZh: '飯店一', catEn: 'Hotel', catZh: '飯店', notesZh: '旁邊有咖啡廳' }),
+      makeLocation({ id: 'category', nameEn: 'Bean', nameZh: '豆子' }),
+      makeLocation({ id: 'name', nameEn: 'Corner', nameZh: '街角咖啡廳' }),
+      makeLocation({ id: 'tokyo', nameEn: 'Tokyo Bean', nameZh: '東京豆', countryCode: 'JP', destinationKey: 'tokyo', type: 'JKR Picks' }),
+    ];
+
+    assert.deepEqual(searchIds(browser, '咖啡廳'), ['name', 'category', 'tokyo', 'notes']);
+    assert.deepEqual(searchIds(browser, '曼谷 咖啡廳'), ['category', 'name', 'notes']);
+    assert.deepEqual(searchIds(browser, 'cafe bangkok'), ['category', 'name']);
+    assert.deepEqual(searchIds(browser, '日本'), ['tokyo']);
+    assert.deepEqual(searchIds(browser, 'jkr'), ['tokyo']);
+    assert.deepEqual(searchIds(browser, 'orm'), [], 'the default LingOrm label is not searchable text');
+  } finally {
+    browser.restore();
+  }
+});
+
+test('Simplified and Traditional Chinese match once the character table loads', async () => {
+  const browser = installBrowserState();
+  try {
+    state.isLoading = false;
+    state.data = [
+      makeLocation({ id: 'restaurant', nameEn: 'Noodles', nameZh: '牛肉麵', catEn: 'Restaurant', catZh: '餐廳' }),
+      makeLocation({ id: 'cafe', nameEn: 'Bean', nameZh: '豆子' }),
+    ];
+
+    assert.equal(await loadChineseVariantsFor('noodles'), false, 'Latin searches never download it');
+    assert.deepEqual(searchIds(browser, '餐厅'), []);
+    assert.equal(await loadChineseVariantsFor('餐厅'), true);
+    assert.deepEqual(searchIds(browser, '餐厅'), ['restaurant'], 'cached fields are folded again');
+    assert.deepEqual(searchIds(browser, '牛肉面'), ['restaurant']);
+    assert.deepEqual(searchIds(browser, '牛肉麵'), ['restaurant']);
+    assert.equal(await loadChineseVariantsFor('餐厅'), false, 'the table loads once');
+  } finally {
+    browser.restore();
+  }
+});
+
+test('a pending shared favorites link lists only its places and combines with search', () => {
+  const browser = installBrowserState();
+  try {
+    state.isLoading = false;
+    state.data = [
+      makeLocation({ id: 'shared-a', nameEn: 'Alpha' }),
+      makeLocation({ id: 'own', nameEn: 'Beta' }),
+      makeLocation({ id: 'shared-b', nameEn: 'Gamma' }),
+    ];
+    state.favorites = new Set(['own']);
+    state.sharedFavorites = new Set(['shared-a', 'shared-b']);
+    assert.deepEqual(searchIds(browser, ''), ['shared-a', 'shared-b']);
+    assert.deepEqual(searchIds(browser, 'gamma'), ['shared-b']);
+    state.sharedFavorites = null;
+    assert.deepEqual(searchIds(browser, ''), ['shared-a', 'own', 'shared-b']);
   } finally {
     browser.restore();
   }
@@ -409,6 +507,47 @@ test('Google marker rebuild seeds the cluster from the current filtered indexes'
   }
 });
 
+test('overlapping Google builds leave exactly one live clusterer', async () => {
+  const browser = installBrowserState();
+  const previousGoogle = globalThis.google;
+  const previousDocument = globalThis.document;
+  const clusterers = [];
+  class MarkerClusterer {
+    constructor(options) { this.markers = [...options.markers]; clusterers.push(this); }
+    clearMarkers() { this.markers = []; }
+    removeMarkers(markers) { this.markers = this.markers.filter(marker => !markers.includes(marker)); }
+    addMarkers(markers) { this.markers.push(...markers); }
+  }
+  globalThis.google = { maps: { marker: { AdvancedMarkerElement: class { addListener() {} } } } };
+  globalThis.document = { ...previousDocument, createElement: () => ({ classList: { add() {} } }) };
+
+  try {
+    state.data = [makeLocation({ id: 'a' }), makeLocation({ id: 'b' })];
+    state.map = {};
+    state.provider = 'google';
+    state.visIdx = [0, 1];
+    // The first build waits for the clusterer module while locations arrive
+    // and start a second one.
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const options = { loadMarkerClusterer: () => gate };
+    const first = buildMarkers(options);
+    const second = buildMarkers(options);
+    release(MarkerClusterer);
+    await Promise.all([first, second]);
+
+    assert.equal(clusterers.length, 1);
+    assert.equal(state.markerClusterer, clusterers[0]);
+    state.visIdx = [0];
+    syncVisibleMarkers();
+    assert.deepEqual(clusterers[0].markers, [state.markers[0]]);
+  } finally {
+    globalThis.google = previousGoogle;
+    globalThis.document = previousDocument;
+    browser.restore();
+  }
+});
+
 test('HERE clustering uses the same notes search results as the list', async () => {
   const browser = installBrowserState();
   const previousHere = globalThis.H;
@@ -475,6 +614,19 @@ test('HERE clustering uses the same notes search results as the list', async () 
     await buildMarkers();
 
     assert.deepEqual(createdDataPoints.map(point => point.data.index), [0]);
+
+    // A rate refresh re-filters to the same places: the layer must stay.
+    const layer = state.markerClusterer;
+    applyFilters();
+    syncVisibleMarkers();
+    assert.equal(state.markerClusterer, layer);
+    assert.equal(createdDataPoints.length, 1);
+
+    browser.elements.search.value = '巧克力';
+    applyFilters();
+    syncVisibleMarkers();
+    assert.notEqual(state.markerClusterer, layer);
+    assert.deepEqual(createdDataPoints.slice(1).map(point => point.data.index), [0, 1]);
   } finally {
     globalThis.H = previousHere;
     browser.restore();

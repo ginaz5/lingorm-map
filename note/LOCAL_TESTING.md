@@ -191,6 +191,7 @@ http://localhost:8888
 npm run typecheck
 npm test
 python3 -I -B tests/exchange-rates-1965-python-http.test.py
+npm run test:browser   # 第一次先執行 npx playwright install chromium
 npm run build
 git status --short
 git add <changed-files>

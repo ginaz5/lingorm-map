@@ -46,7 +46,7 @@ export function initFxAnalytics(root) {
   const seen = new Set();
   /** @type {Map<Element, ReturnType<typeof setTimeout>>} */
   const timers = new Map();
-  const blocked = () => root.hidden || !!root.querySelector('dialog[open], .modal-overlay.open');
+  const blocked = () => root.hidden || !!root.querySelector('dialog[open]');
   const observer = new IntersectionObserver(entries => {
     for (const { target, isIntersecting, intersectionRatio } of entries) {
       clearTimeout(timers.get(target));
@@ -81,8 +81,8 @@ export function initFxAnalytics(root) {
     const body = root.getElementById(id);
     if (body) changes.observe(body, { childList: true });
   }
-  root.querySelectorAll('dialog, .modal-overlay').forEach(node =>
-    changes.observe(node, { attributes: true, attributeFilter: ['open', 'class'] }));
+  root.querySelectorAll('dialog').forEach(node =>
+    changes.observe(node, { attributes: true, attributeFilter: ['open'] }));
   root.addEventListener('visibilitychange', sync);
   sync();
 }

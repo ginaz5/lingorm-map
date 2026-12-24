@@ -18,7 +18,8 @@ test('a list refresh retains the focused action and scroll, and unchanged markup
     scrollTop: 275,
     contains: node => node === currentAction,
     querySelectorAll: () => [currentAction],
-    get innerHTML() { return html; },
+    // Browsers re-serialize markup, so it never reads back as it was written.
+    get innerHTML() { return `${html}<!-- serialized -->`; },
     set innerHTML(value) { html = value; replacements++; currentAction = action(); },
   };
   documentRoot.getElementById = id => id === 'loc-list' ? list : null;

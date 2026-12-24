@@ -86,9 +86,9 @@ test('updateLangUI updates text, HTML, and placeholders without status controls'
   assert.equal(langBtnLabel.textContent, 'Language');
 });
 
-test('search placeholders explain that names and notes are searchable', () => {
-  assert.equal(T.zh.search_ph, '搜尋地點或內文關鍵字…');
-  assert.equal(T.en.search_ph, 'Search names or notes…');
+test('search placeholders explain that names, cities and notes are searchable', () => {
+  assert.equal(T.zh.search_ph, '搜尋地點、城市或內文…');
+  assert.equal(T.en.search_ph, 'Search names, cities, notes…');
 });
 
 test('type filter label is available in both supported languages', () => {

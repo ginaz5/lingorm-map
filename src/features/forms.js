@@ -20,17 +20,25 @@ function requiredValueControl(id) {
 }
 
 // ═══════════════════════════════════════════════════
-// ISSUE REPORT MODAL
+// ISSUE REPORT DIALOG
 // ═══════════════════════════════════════════════════
+/** @returns {HTMLDialogElement} */
+function issueDialog() {
+  return /** @type {HTMLDialogElement} */ (requiredElement('issue-modal'));
+}
+
+/** Opening keeps unsent text: Escape must not throw away a half-written report. */
 export function openIssueModal() {
-  ['issue-message', 'issue-contact'].forEach(id => { requiredValueControl(id).value = ''; });
+  const dialog = issueDialog();
+  if (dialog.open) return;
   resetFeedback('issue-feedback', 'issue-submit-btn', t('issue_submit'));
-  requiredElement('issue-modal').classList.add('open');
+  dialog.showModal();
   trackEvent('issue_report_open');
 }
 
 export function closeIssueModal() {
-  requiredElement('issue-modal').classList.remove('open');
+  const dialog = issueDialog();
+  if (dialog.open) dialog.close();
 }
 
 /** @param {string} message @returns {string} */
@@ -57,6 +65,7 @@ export async function submitIssueReport() {
 
   await doNetlifySubmit('issue-submit-btn', 'issue-feedback', t('issue_submit'), buildIssueReportPayload(), () => {
     trackEvent('issue_report_submit');
+    ['issue-message', 'issue-contact'].forEach(id => { requiredValueControl(id).value = ''; });
     fb.className = 'submit-feedback ok'; fb.textContent = t('issue_submit_ok');
     setTimeout(closeIssueModal, 2200);
   });
