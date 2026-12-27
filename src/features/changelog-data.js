@@ -35,7 +35,7 @@ export const CHANGELOG = [
       en: 'Opening a favorites link now shows its places first, and you choose to add or skip them. Adding them keeps all of your own favorites.',
     },
     badge: { zh: '改善', en: 'Improvement' },
-    publishTime: Date.parse('2026-12-24T00:00:00Z'),
+    publishTime: Date.parse('2026-12-27T00:00:00Z'),
     releaseId: CURRENT_CHANGELOG_RELEASE_ID,
   },
   {
@@ -49,7 +49,21 @@ export const CHANGELOG = [
       en: 'Search by city, country, or category, such as “Bangkok cafe”, in any word order. Typing “cafe” also finds “Café”, and Simplified Chinese works too.',
     },
     badge: { zh: '改善', en: 'Improvement' },
-    publishTime: Date.parse('2026-12-24T00:00:00Z'),
+    publishTime: Date.parse('2026-12-27T00:00:00Z'),
+    releaseId: CURRENT_CHANGELOG_RELEASE_ID,
+  },
+  {
+    id: 'fix-011',
+    title: {
+      zh: '手機上更容易拖曳清單',
+      en: 'The list is easier to drag on phones',
+    },
+    description: {
+      zh: '按住清單上方的把手就能拖曳。清單捲到最上面後繼續往下拉，也會縮小清單，不用拉很遠。',
+      en: 'Drag the list by the handle at its top. When you reach the top of the list, keep pulling down to shrink it. A short pull is enough.',
+    },
+    badge: { zh: '改善', en: 'Improvement' },
+    publishTime: Date.parse('2026-12-27T00:00:00Z'),
     releaseId: CURRENT_CHANGELOG_RELEASE_ID,
   },
   {

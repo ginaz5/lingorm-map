@@ -226,7 +226,7 @@ HERE Maps 主題同步：依 `getHereBaseLayer()` 切換可用的日間／夜間
 - sheet 用 `transform` 移動（不改高度），避免拖曳時每幀 layout／地圖 resize。
 - 標頭區（grip、結果數、返回列）用 pointer events + `touch-action:none`；
   內容區用 touch events，只有在非 full 狀態、或 full 且已捲到頂往下拉時才接手並 `preventDefault`，
-  其餘交給原生捲動。非 full 狀態清單 `overflow-y:hidden`，避免原生捲動先搶到手勢。
+  其餘交給原生捲動（2026-12-27 起，捲到頂後同一次手勢會直接接手，見文末）。非 full 狀態清單 `overflow-y:hidden`，避免原生捲動先搶到手勢。
 
 **Provider 條款與可見性：**
 - 地圖不延伸到面板下方：桌機 `#map-wrap` 從面板右側開始（收合時才全寬），
@@ -759,3 +759,19 @@ Python helper 的 URL 改以字面值固定於測試，避免三層常數只改�
 因此新增 Playwright 測試（`npm run test:browser`），併入 CI 既有的 `test` 檢查。
 測試使用正式 build，所有 API 與地圖 SDK 都是本機替身，不連線正式服務，也不使用正式地點快照。
 `@playwright/test` 固定版本，避免瀏覽器版本與執行環境不一致。
+
+### 2026-12-27：手機清單拖曳
+
+使用者回報手機上很難把清單拖小。以真實觸控事件重現後有三個原因：
+
+- **拖把手或標題列完全不動。** 觸控指標一開始由手指碰到的元素自動 capture；`#panel` 接手時，
+  該元素發出的 `lostpointercapture` 會冒泡到 `#panel`，被當成拖曳結束。改為只處理 `#panel` 自己失去 capture。
+  滑鼠沒有自動 capture，所以桌機模擬看不到這個問題。
+- **清單捲過後，拉到頂也不會收合。** 原本在手勢開始時就決定交給捲動，必須放手再拉一次。
+  改為捲到頂後由同一次手勢接手。接手後瀏覽器仍可能繼續捲動，因此往回推時暫時鎖住清單；
+  清單的 `overscroll-behavior` 改為 `none`，避免回彈和收合同時發生。
+- **慢拖要超過半程（約 175px）才換段。** 改為朝拖曳方向超過該段的 20%（約 70px）就換段，
+  滑動門檻由 0.45 降為 0.3 px/ms，速度取放手前 100ms 的平均，停住再放手不算滑動。
+
+取捨：把清單快速捲回頂端時，若手指還沒離開就到頂，清單會跟著縮小；這和一般地圖 App 相同。
+瀏覽器測試（`tests/browser/sheet-drag.spec.mjs`）使用 Chromium 真實觸控，iOS Safari 仍需實機確認。

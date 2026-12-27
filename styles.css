@@ -326,8 +326,12 @@ header {
   .place-detail-bar{padding-top:0}
   /* Below full height a vertical drag moves the sheet instead of scrolling. */
   .panel:not([data-sheet="full"]) .loc-list,
-  .panel:not([data-sheet="full"]) .place-detail-body{overflow-y:hidden}
-  .loc-list{overscroll-behavior:contain;padding-bottom:calc(12px + env(safe-area-inset-bottom,0px))}
+  .panel:not([data-sheet="full"]) .place-detail-body,
+  .panel.is-list-locked .loc-list,
+  .panel.is-list-locked .place-detail-body{overflow-y:hidden}
+  .loc-list{padding-bottom:calc(12px + env(safe-area-inset-bottom,0px))}
+  /* No bounce: at the top, the same pull goes on to lower the sheet. */
+  .loc-list,.place-detail-body{overscroll-behavior:none}
   /* +26px clears the provider attribution row (≈14px) above the peek sheet. */
   .map-fabs{bottom:calc(var(--sheet-visible,var(--sheet-peek)) + 26px);
     transition:bottom .32s cubic-bezier(.2,.8,.2,1),opacity .2s,visibility 0s}
