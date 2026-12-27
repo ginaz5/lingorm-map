@@ -61,10 +61,6 @@ export function showListFromTop({ focusResults = false } = {}) {
   }
 }
 
-export function toggleLang() {
-  setAppLanguage(lang === 'zh' ? 'en' : 'zh');
-}
-
 /** @param {'zh'|'en'} nextLang */
 export function setAppLanguage(nextLang) {
   const previousLang = lang;
