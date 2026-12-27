@@ -1,14 +1,10 @@
 #!/usr/bin/env node
 
-import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 import {
   FORMAL_DATA_SOURCE_ID,
-  TARGET_STATUSES,
   assertAllowedDataSource,
-  buildCandidatePatch,
-  buildStatusMigrationPatch,
   haversineMeters,
   mapsUrlForPlaceId,
 } from './location-verification-core.mjs';
@@ -21,7 +17,6 @@ import {
   CURRENT_FORMAL_WORKFLOW_FIELDS,
   currentFormalSchemaIssueMessages,
   inspectCurrentFormalDataSourceProperties,
-  inspectCurrentFormalLocationProperties,
 } from './formal-location-current-schema.mjs';
 import { buildSnapshotCsv } from './export-snapshot.mjs';
 import { loadSnapshotPolicy } from './validate-location-snapshot.mjs';
@@ -32,9 +27,7 @@ import {
 
 const NOTION_API_BASE = 'https://api.notion.com/v1';
 const NOTION_VERSION = '2025-09-03';
-const PLACES_API_BASE = 'https://places.googleapis.com/v1';
 const LEGACY_PLACES_API_BASE = 'https://maps.googleapis.com/maps/api/place';
-const REVIEW_TTL_DAYS = 30;
 const COMMITTED_LOCATION_SNAPSHOT_URL = new URL(
   '../data/locations.csv',
   import.meta.url
@@ -60,21 +53,6 @@ function requireNotionApiKey(notionApiKey) {
   if (!notionApiKey) throw new Error('Missing NOTION_API_KEY');
   return notionApiKey;
 }
-
-const PLACE_FIELD_MASK = [
-  'id',
-  'displayName',
-  'formattedAddress',
-  'addressComponents',
-  'location',
-  'businessStatus',
-  'types',
-].join(',');
-
-const TEXT_SEARCH_FIELD_MASK = PLACE_FIELD_MASK
-  .split(',')
-  .map((field) => `places.${field}`)
-  .join(',');
 
 const DESTINATION_ADDRESS_ALIASES = Object.freeze({
   tokyo: ['Tokyo', 'Tokyo-to', '東京都', '東京'],
@@ -221,12 +199,9 @@ export function notionPageToRow(page) {
     'Country Code': select(properties['Country Code']),
     'Destination Key': select(properties['Destination Key']),
     Type: select(properties.Type),
-    'Branch Group': richText(properties['Branch Group']),
     Status: select(properties.Status),
     'Review Needed': checkbox(properties['Review Needed']),
     'Verification Note': richText(properties['Verification Note']),
-    'Rejected Place IDs': richText(properties['Rejected Place IDs']),
-    'Candidate Payload': richText(properties['Candidate Payload']),
     'Last Verified': date(properties['Last Verified']),
   };
 }
@@ -467,96 +442,6 @@ export async function validateAllLocations({
   };
 }
 
-export async function productionPreflightPage({
-  pageReference,
-  notionApiKey,
-  fetchImpl = fetch,
-}) {
-  requireNotionApiKey(notionApiKey);
-
-  const pageId = parsePageReference(pageReference);
-  const page = await fetchNotionPage({
-    pageId,
-    notionApiKey,
-    fetchImpl,
-  });
-  const dataSourceId = page.parent?.data_source_id;
-  if (dataSourceId !== FORMAL_DATA_SOURCE_ID) {
-    throw new Error(
-      `Refusing production preflight: page data source ${dataSourceId} is not formal allowlist ${FORMAL_DATA_SOURCE_ID}`
-    );
-  }
-  if (page.in_trash || page.archived) {
-    throw new Error(
-      'Refusing production preflight for an archived or trashed page'
-    );
-  }
-
-  const row = notionPageToRow(page);
-  if (!row.Name || !row.Slug || !row.Status) {
-    throw new Error(
-      'Formal Notion page is missing Name, Slug, or legacy Status'
-    );
-  }
-
-  const properties = new Set(Object.keys(page.properties || {}));
-  const missingFormalFields = ACTIVE_FORMAL_FIELDS.filter(
-    (field) => !properties.has(field)
-  );
-  const presentWorkflowFields = ACTIVE_FORMAL_WORKFLOW_FIELDS.filter((field) =>
-    properties.has(field)
-  );
-  const missingWorkflowFields = ACTIVE_FORMAL_WORKFLOW_FIELDS.filter(
-    (field) => !properties.has(field)
-  );
-  const currentSchema = inspectCurrentFormalLocationProperties(
-    page.properties
-  );
-  const proposedPatch = TARGET_STATUSES.has(row.Status)
-    ? {}
-    : buildStatusMigrationPatch(row);
-  const canaryWriteReady =
-    missingFormalFields.length === 0 &&
-    missingWorkflowFields.length === 0 &&
-    currentSchema.ok;
-
-  return {
-    mode: 'formal-read-only',
-    writePerformed: false,
-    page: {
-      id: page.id,
-      url: page.url,
-      recordRevision: page.last_edited_time || null,
-      dataSourceId,
-      name: row.Name,
-      slug: row.Slug,
-      status: row.Status,
-    },
-    schema: {
-      formalFieldCount: ACTIVE_FORMAL_FIELDS.length,
-      missingFormalFields,
-      requiredWorkflowFieldCount: ACTIVE_FORMAL_WORKFLOW_FIELDS.length,
-      presentWorkflowFields,
-      missingWorkflowFields,
-      expectedPropertyCount:
-        ACTIVE_FORMAL_FIELDS.length + ACTIVE_FORMAL_WORKFLOW_FIELDS.length,
-      wrongPropertyTypes: currentSchema.wrongTypes,
-      unexpectedProperties: currentSchema.unexpected,
-      statusOptions: currentSchema.statusOptions,
-      typeOptions: currentSchema.typeOptions,
-      countryOptions: currentSchema.countryOptions,
-      destinationOptions: currentSchema.destinationOptions,
-    },
-    proposedPatch,
-    gates: {
-      formalReadBoundary: true,
-      conservativeMigrationPreview: true,
-      canaryWriteReady,
-      formalWriteCredentialConsumed: false,
-    },
-  };
-}
-
 async function findDuplicatePlaceIds({
   placeId,
   currentPageId,
@@ -593,39 +478,6 @@ async function findDuplicatePlaceIds({
     }));
 }
 
-async function fetchExistingPlace({
-  placeId,
-  googlePlacesKey,
-  fetchImpl,
-  placesApiMode = 'legacy',
-}) {
-  if (placesApiMode === 'legacy') {
-    return fetchLegacyExistingPlace({ placeId, googlePlacesKey, fetchImpl });
-  }
-
-  const response = await fetchImpl(
-    `${PLACES_API_BASE}/places/${encodeURIComponent(placeId)}`,
-    {
-      headers: {
-        'X-Goog-Api-Key': googlePlacesKey,
-        'X-Goog-FieldMask': PLACE_FIELD_MASK,
-      },
-    }
-  );
-  if (response.status === 404) return null;
-  if (response.ok) {
-    return {
-      place: await response.json(),
-      apiMode: 'places_new',
-    };
-  }
-  if (response.status !== 403) {
-    await readJsonResponse(response, 'Google Place ID refresh');
-  }
-
-  return fetchLegacyExistingPlace({ placeId, googlePlacesKey, fetchImpl });
-}
-
 async function fetchLegacyExistingPlace({
   placeId,
   googlePlacesKey,
@@ -651,43 +503,6 @@ async function fetchLegacyExistingPlace({
     place: normalizeLegacyPlace(body.result),
     apiMode: 'places_legacy',
   };
-}
-
-async function searchPlaces({
-  query,
-  googlePlacesKey,
-  fetchImpl,
-  placesApiMode = 'legacy',
-}) {
-  if (placesApiMode === 'legacy') {
-    return searchLegacyPlaces({ query, googlePlacesKey, fetchImpl });
-  }
-
-  const response = await fetchImpl(`${PLACES_API_BASE}/places:searchText`, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      'X-Goog-Api-Key': googlePlacesKey,
-      'X-Goog-FieldMask': TEXT_SEARCH_FIELD_MASK,
-    },
-    body: JSON.stringify({
-      textQuery: query,
-      regionCode: 'TH',
-      maxResultCount: 5,
-    }),
-  });
-  if (response.ok) {
-    const body = await response.json();
-    return {
-      places: body.places || [],
-      apiMode: 'places_new',
-    };
-  }
-  if (response.status !== 403) {
-    await readJsonResponse(response, 'Google Places text search');
-  }
-
-  return searchLegacyPlaces({ query, googlePlacesKey, fetchImpl });
 }
 
 async function searchLegacyPlaces({ query, googlePlacesKey, fetchImpl }) {
@@ -787,7 +602,7 @@ function componentEvidence(component) {
 
 /**
  * Builds read-only taxonomy suggestions from Google address evidence.
- * Suggestions intentionally stay outside Candidate Payload and never mutate Notion.
+ * Suggestions are evidence for a person to review and never change Notion.
  */
 export function buildCandidateLocationSuggestions({
   currentCountryCode = '',
@@ -942,20 +757,10 @@ function buildSearchQuery(row) {
     .trim();
 }
 
-function rejectedPlaceIds(row) {
-  return new Set(
-    String(row['Rejected Place IDs'] || '')
-      .split(/\r?\n/)
-      .map((value) => value.trim())
-      .filter(Boolean)
-  );
-}
-
-function uniqueCandidates(candidates, rejected) {
+function uniqueCandidates(candidates) {
   const byId = new Map();
   for (const candidate of candidates) {
-    if (!candidate?.id || rejected.has(candidate.id)) continue;
-    byId.set(candidate.id, candidate);
+    if (candidate?.id) byId.set(candidate.id, candidate);
   }
   return [...byId.values()];
 }
@@ -981,21 +786,12 @@ function distanceRisk(distanceMeters) {
   return 'high';
 }
 
-function plusDays(iso, days) {
-  const date = new Date(iso);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString();
-}
-
 export async function resolvePageDryRun({
   pageReference,
   notionApiKey,
   googlePlacesKey,
   expectedDataSourceId = FORMAL_DATA_SOURCE_ID,
   fetchImpl = fetch,
-  now = new Date(),
-  randomUUIDImpl = randomUUID,
-  placesApiMode = 'legacy',
 }) {
   if (!notionApiKey) throw new Error('Missing NOTION_API_KEY');
   if (!googlePlacesKey) {
@@ -1017,17 +813,15 @@ export async function resolvePageDryRun({
     throw new Error('Notion page is missing Name, Slug, or resolver query input');
   }
 
-  const rejected = rejectedPlaceIds(row);
   let candidateSource = 'text_search';
   let apiMode = null;
   let candidates = [];
 
-  if (row['Google Place ID'] && !rejected.has(row['Google Place ID'])) {
-    const refreshed = await fetchExistingPlace({
+  if (row['Google Place ID']) {
+    const refreshed = await fetchLegacyExistingPlace({
       placeId: row['Google Place ID'],
       googlePlacesKey,
       fetchImpl,
-      placesApiMode,
     });
     if (refreshed) {
       candidateSource = 'existing_place_id';
@@ -1037,34 +831,22 @@ export async function resolvePageDryRun({
   }
 
   if (candidates.length === 0) {
-    const searchResult = await searchPlaces({
+    const searchResult = await searchLegacyPlaces({
       query,
       googlePlacesKey,
       fetchImpl,
-      placesApiMode,
     });
     apiMode = searchResult.apiMode;
-    candidates = uniqueCandidates(
-      searchResult.places,
-      rejected
-    );
-    if (apiMode === 'places_legacy') {
-      candidates = await enrichLegacyCandidateAddressComponents({
-        candidates,
-        googlePlacesKey,
-        fetchImpl,
-      });
-    }
+    candidates = await enrichLegacyCandidateAddressComponents({
+      candidates: uniqueCandidates(searchResult.places),
+      googlePlacesKey,
+      fetchImpl,
+    });
   }
-
-  const resolvedAt = new Date(now).toISOString();
-  const reviewExpiresAt = plusDays(resolvedAt, REVIEW_TTL_DAYS);
-  const reviewRunId = `review-${randomUUIDImpl()}`;
 
   let result;
   let selectedCandidate = null;
   let duplicatePages = [];
-  let errorCode = null;
 
   if (candidates.length === 0) {
     result = 'no_candidate';
@@ -1079,34 +861,8 @@ export async function resolvePageDryRun({
       dataSourceId,
       fetchImpl,
     });
-    if (duplicatePages.length > 0) {
-      result = 'error';
-      errorCode = 'duplicate_place_id';
-    } else {
-      result = 'place_id_candidate';
-    }
+    result = duplicatePages.length > 0 ? 'error' : 'place_id_candidate';
   }
-
-  const patch = buildCandidatePatch({
-    row,
-    dataSourceId,
-    expectedDataSourceId,
-    result,
-    placeId: result === 'place_id_candidate' ? selectedCandidate.id : null,
-    coordinateReviewRequired:
-      result === 'place_id_candidate' &&
-      distanceRisk(candidateDistance(row, selectedCandidate)) === 'high',
-    candidateSource,
-    verificationMethod:
-      candidateSource === 'existing_place_id'
-        ? 'places_refresh'
-        : 'places_text_search',
-    query,
-    reviewRunId,
-    resolvedAt,
-    reviewExpiresAt,
-    errorCode,
-  });
 
   const displayedCandidates =
     result === 'ambiguous' ? candidates : selectedCandidate ? [selectedCandidate] : [];
@@ -1136,9 +892,10 @@ export async function resolvePageDryRun({
       query,
       candidateSource,
       apiMode,
-      reviewRunId,
-      resolvedAt,
-      reviewExpiresAt,
+      // More than 500 m from the stored coordinates.
+      coordinateReviewRequired:
+        result === 'place_id_candidate' &&
+        distanceRisk(candidateDistance(row, selectedCandidate)) === 'high',
       candidates: displayedCandidates.map((candidate) => {
         const distanceMeters = candidateDistance(row, candidate);
         return {
@@ -1163,7 +920,6 @@ export async function resolvePageDryRun({
       }),
       duplicatePages,
     },
-    proposedPatch: patch,
   };
 }
 
@@ -1176,40 +932,13 @@ export function parseRunnerArgs(args) {
     }
     return { command, mode: 'all' };
   }
-  if (command === 'production-preflight') {
-    let pageReference = '';
-    for (let index = 0; index < rest.length; index += 1) {
-      const arg = rest[index];
-      if (arg === '--page') {
-        pageReference = rest[index + 1] || '';
-        index += 1;
-      } else if (arg.startsWith('--page=')) {
-        pageReference = arg.slice('--page='.length);
-      } else if (arg === '--dry-run') {
-        // Explicitly accepted for readability; read-only is always the default.
-      } else if (arg === '--write' || arg === '--confirm') {
-        throw new Error(
-          'production-preflight is read-only; --write and --confirm are not supported'
-        );
-      } else {
-        throw new Error(`Unknown production-preflight argument: ${arg}`);
-      }
-    }
-    if (!pageReference) throw new Error('--page is required');
-    return {
-      command,
-      pageReference,
-      mode: 'dry-run',
-    };
-  }
   if (command !== 'resolve') {
     throw new Error(
-      'Usage: location:verify -- <resolve|validate|production-preflight> [options]'
+      'Usage: location:verify -- <resolve|validate> [options]'
     );
   }
 
   let pageReference = '';
-  let placesApiMode = 'legacy';
   for (let index = 0; index < rest.length; index += 1) {
     const arg = rest[index];
     if (arg === '--page') {
@@ -1219,25 +948,16 @@ export function parseRunnerArgs(args) {
       pageReference = arg.slice('--page='.length);
     } else if (arg === '--dry-run') {
       // Explicitly accepted for readability; resolve is always read-only.
-    } else if (arg === '--places-api') {
-      placesApiMode = rest[index + 1] || '';
-      index += 1;
-    } else if (arg.startsWith('--places-api=')) {
-      placesApiMode = arg.slice('--places-api='.length);
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
   }
 
   if (!pageReference) throw new Error('--page is required');
-  if (placesApiMode !== 'legacy') {
-    throw new Error('--places-api must be legacy');
-  }
   return {
     command,
     pageReference,
     mode: 'dry-run',
-    placesApiMode,
   };
 }
 
@@ -1263,8 +983,7 @@ export function formatDryRun(result) {
     `  Source: ${result.resolver.candidateSource}`,
     `  API mode: ${result.resolver.apiMode}`,
     `  Query: ${result.resolver.query}`,
-    `  reviewRunId: ${result.resolver.reviewRunId}`,
-    `  Review expires: ${result.resolver.reviewExpiresAt}`,
+    `  Coordinate review required: ${result.resolver.coordinateReviewRequired}`,
   ];
 
   if (result.resolver.candidates.length > 0) {
@@ -1294,9 +1013,6 @@ export function formatDryRun(result) {
   }
 
   lines.push(
-    '',
-    'Proposed Notion patch',
-    JSON.stringify(result.proposedPatch, null, 2),
     '',
     'NOTION_WRITE_PERFORMED=false',
     'Do not redirect this interactive output to a file; it may contain transient Places content.'
@@ -1360,51 +1076,13 @@ export function formatValidationReport(result) {
   return lines.join('\n');
 }
 
-export function formatProductionPreflight(result) {
-  const missing = (values) =>
-    values.length > 0 ? values.join(', ') : '(none)';
-  return [
-    'LOCATION VERIFICATION — PRODUCTION PREFLIGHT',
-    '',
-    'Execution',
-    '  Mode: read-only',
-    '  Credential: NOTION_API_KEY',
-    `  Formal data source: ${result.page.dataSourceId}`,
-    `  Page: ${result.page.url}`,
-    `  Name: ${result.page.name}`,
-    `  Slug: ${result.page.slug}`,
-    `  Legacy Status: ${result.page.status}`,
-    '',
-    'Schema readiness',
-    `  Formal fields: ${result.schema.formalFieldCount - result.schema.missingFormalFields.length}/${result.schema.formalFieldCount}`,
-    `  Missing formal fields: ${missing(result.schema.missingFormalFields)}`,
-    `  Target workflow fields: ${result.schema.presentWorkflowFields.length}/${result.schema.requiredWorkflowFieldCount}`,
-    `  Missing target workflow fields: ${missing(result.schema.missingWorkflowFields)}`,
-    '',
-    'Proposed conservative initialization',
-    JSON.stringify(result.proposedPatch, null, 2),
-    '',
-    `  Formal read boundary: ${result.gates.formalReadBoundary ? 'PASS' : 'FAIL'}`,
-    `  Migration preview: ${result.gates.conservativeMigrationPreview ? 'PASS' : 'FAIL'}`,
-    `  Canary write readiness: ${result.gates.canaryWriteReady ? 'READY' : 'BLOCKED'}`,
-    '  Formal write credential consumed: false',
-    '',
-    'PRODUCTION_WRITE_ENABLED=false',
-    'NOTION_WRITE_PERFORMED=false',
-    `PREFLIGHT_RESULT=${result.gates.canaryWriteReady ? 'READY' : 'BLOCKED'}`,
-    '',
-  ].join('\n');
-}
-
 function usage() {
   return [
     'Usage:',
-    '  npm run location:verify -- resolve --page <page-id-or-url> --dry-run [--places-api legacy]',
+    '  npm run location:verify -- resolve --page <page-id-or-url> --dry-run',
     '  npm run location:verify -- validate --all',
-    '  npm run location:verify -- production-preflight --page <formal-page-id-or-url> --dry-run',
     '',
-    'Every command is read-only; edit locations in Notion. Resolve uses legacy',
-    'Places. production-preflight only reads the formal allowlist.',
+    'Every command is read-only; edit locations in Notion.',
   ].join('\n');
 }
 
@@ -1424,22 +1102,11 @@ async function main() {
     return;
   }
 
-  if (options.command === 'production-preflight') {
-    const result = await productionPreflightPage({
-      pageReference: options.pageReference,
-      notionApiKey: process.env.NOTION_API_KEY,
-    });
-    process.stdout.write(formatProductionPreflight(result));
-    if (!result.gates.canaryWriteReady) process.exitCode = 2;
-    return;
-  }
-
   const result = await resolvePageDryRun({
     pageReference: options.pageReference,
     notionApiKey: process.env.NOTION_API_KEY,
     googlePlacesKey:
       process.env.GOOGLE_PLACE_KEY || process.env.GOOGLE_PLACES_KEY,
-    placesApiMode: options.placesApiMode,
   });
   process.stdout.write(formatDryRun(result));
 }

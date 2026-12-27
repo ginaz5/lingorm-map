@@ -7,7 +7,6 @@ import {
   notionPageToRow,
   parsePageReference,
   parseRunnerArgs,
-  productionPreflightPage,
   queryAllNotionDataSourcePages,
   resolvePageDryRun,
   validateAllLocations,
@@ -74,7 +73,6 @@ function page(overrides = {}) {
         url: 'https://www.google.com/maps/search/?api=1&query=Han+Wang+Miao',
       },
       'Google Place ID': richText('ChIJcurrent'),
-      'Coordinates Approx': { type: 'checkbox', checkbox: false },
       Lat: { type: 'number', number: 13.73288 },
       Lng: { type: 'number', number: 100.51218 },
       'Notes EN': richText(''),
@@ -84,20 +82,10 @@ function page(overrides = {}) {
         type: 'multi_select',
         multi_select: [{ name: 'Threads' }],
       },
-      'Branch Group': richText(''),
-      Origin: select('manual'),
       Status: select('Paused'),
       'Review Needed': { type: 'checkbox', checkbox: true },
-      'Review Decision': select(''),
-      'Coordinate Type': select(''),
       'Verification Note': richText(''),
-      'Rejected Place IDs': richText(''),
-      'Candidate Summary': richText(''),
-      'Candidate Maps URL': { type: 'url', url: null },
-      'Candidate Payload': richText(''),
-      'Apply Metadata': richText(''),
       'Last Verified': { type: 'date', date: null },
-      'Place ID Checked At': { type: 'date', date: null },
     },
     ...overrides,
   };
@@ -362,7 +350,7 @@ test('Candidate taxonomy suggestions fail closed for unsupported or unmapped add
   assert.deepEqual(osaka.destinationKey.options, []);
 });
 
-test('resolve dry-run defaults to legacy Place ID refresh and never writes Notion', async () => {
+test('resolve dry-run refreshes the Place ID with legacy Places and never writes Notion', async () => {
   const calls = [];
   const fetchImpl = async (url, options = {}) => {
     calls.push({ url: String(url), options });
@@ -405,8 +393,6 @@ test('resolve dry-run defaults to legacy Place ID refresh and never writes Notio
     notionApiKey: 'notion-test-key',
     googlePlacesKey: 'google-test-key',
     fetchImpl,
-    now: new Date('2026-07-19T08:00:00.000Z'),
-    randomUUIDImpl: () => '00000000-0000-4000-8000-000000000001',
   });
 
   assert.equal(result.mode, 'dry-run');
@@ -432,25 +418,20 @@ test('resolve dry-run defaults to legacy Place ID refresh and never writes Notio
     ).searchParams.get('fields'),
     /address_components/
   );
-  assert.equal(result.proposedPatch['Candidate Summary'], '[Candidate Ready]');
-  assert.match(result.proposedPatch['Candidate Maps URL'], /query_place_id=ChIJcurrent/);
-
-  const payload = JSON.parse(
-    result.proposedPatch['Candidate Payload'].slice('lv2:'.length)
+  assert.equal(result.resolver.candidates[0].placeId, 'ChIJcurrent');
+  assert.match(
+    result.resolver.candidates[0].mapsUrl,
+    /query_place_id=ChIJcurrent/
   );
-  assert.equal(payload.placeId, 'ChIJcurrent');
-  assert.equal(payload.coordinateReviewRequired, false);
-  assert.equal(
-    payload.reviewRunId,
-    'review-00000000-0000-4000-8000-000000000001'
-  );
+  assert.equal(result.resolver.coordinateReviewRequired, false);
+  assert.equal(Object.hasOwn(result, 'proposedPatch'), false);
   assert.equal(
     calls.some(({ options }) => (options.method || 'GET') === 'PATCH'),
     false
   );
 });
 
-test('resolve marks a single candidate over 500 metres away as requiring coordinate correction', async () => {
+test('resolve marks a single candidate over 500 metres away as requiring coordinate review', async () => {
   const fetchImpl = async (url) => {
     const value = String(url);
     if (value.includes('/v1/pages/')) return jsonResponse(page());
@@ -479,68 +460,13 @@ test('resolve marks a single candidate over 500 metres away as requiring coordin
     notionApiKey: 'notion-test-key',
     googlePlacesKey: 'google-test-key',
     fetchImpl,
-    now: new Date('2026-07-19T08:00:00.000Z'),
-    randomUUIDImpl: () => '00000000-0000-4000-8000-000000000091',
   });
-  const payload = JSON.parse(
-    result.proposedPatch['Candidate Payload'].slice('lv2:'.length)
-  );
 
   assert.equal(result.resolver.candidates[0].distanceRisk, 'high');
-  assert.equal(payload.coordinateReviewRequired, true);
-  assert.equal(
-    result.proposedPatch['Candidate Summary'],
-    '[Candidate Ready] [Coordinate Correction Required]'
-  );
+  assert.equal(result.resolver.coordinateReviewRequired, true);
 });
 
-test('resolve dry-run falls back to legacy Places when Places New is forbidden', async () => {
-  const fetchImpl = async (url) => {
-    const value = String(url);
-    if (value.includes('/v1/pages/')) return jsonResponse(page());
-    if (value.includes('places.googleapis.com/v1/places/ChIJcurrent')) {
-      return jsonResponse(
-        { error: { status: 'PERMISSION_DENIED' } },
-        403
-      );
-    }
-    if (value.includes('/place/details/json')) {
-      return jsonResponse({
-        status: 'OK',
-        result: {
-          place_id: 'ChIJcurrent',
-          name: 'Han Wang Shrine',
-          formatted_address: 'Bangkok',
-          geometry: {
-            location: { lat: 13.7329, lng: 100.5122 },
-          },
-          business_status: 'OPERATIONAL',
-          types: ['place_of_worship'],
-        },
-      });
-    }
-    if (value.includes('/data_sources/')) {
-      return jsonResponse({ results: [page()] });
-    }
-    throw new Error(`Unexpected fetch: ${url}`);
-  };
-
-  const result = await resolvePageDryRun({
-    pageReference: PAGE_ID,
-    notionApiKey: 'notion-test-key',
-    googlePlacesKey: 'google-test-key',
-    fetchImpl,
-    now: new Date('2026-07-19T08:00:00.000Z'),
-    randomUUIDImpl: () => '00000000-0000-4000-8000-000000000003',
-    placesApiMode: 'auto',
-  });
-
-  assert.equal(result.resolver.result, 'place_id_candidate');
-  assert.equal(result.resolver.apiMode, 'places_legacy');
-  assert.equal(result.resolver.candidates[0].placeId, 'ChIJcurrent');
-});
-
-test('duplicate Place IDs are blocked before a candidate patch can be written', async () => {
+test('a Place ID that another page already uses is reported as an error', async () => {
   const duplicate = page({
     id: '4b2d3426-9fb3-921d-a925-ea6151d76027',
     properties: {
@@ -552,11 +478,14 @@ test('duplicate Place IDs are blocked before a candidate patch can be written', 
   const fetchImpl = async (url) => {
     const value = String(url);
     if (value.includes('/v1/pages/')) return jsonResponse(page());
-    if (value.includes('/v1/places/ChIJcurrent')) {
+    if (value.includes('/place/details/json')) {
       return jsonResponse({
-        id: 'ChIJcurrent',
-        displayName: { text: 'Example Candidate' },
-        location: { latitude: 13.7, longitude: 100.5 },
+        status: 'OK',
+        result: {
+          place_id: 'ChIJcurrent',
+          name: 'Example Candidate',
+          geometry: { location: { lat: 13.7, lng: 100.5 } },
+        },
       });
     }
     if (value.includes('/data_sources/')) {
@@ -570,17 +499,11 @@ test('duplicate Place IDs are blocked before a candidate patch can be written', 
     notionApiKey: 'notion-test-key',
     googlePlacesKey: 'google-test-key',
     fetchImpl,
-    now: new Date('2026-07-19T08:00:00.000Z'),
-    randomUUIDImpl: () => '00000000-0000-4000-8000-000000000004',
-    placesApiMode: 'auto',
   });
 
-  const payload = JSON.parse(
-    result.proposedPatch['Candidate Payload'].slice('lv2:'.length)
-  );
   assert.equal(result.resolver.result, 'error');
-  assert.equal(payload.errorCode, 'duplicate_place_id');
-  assert.equal(Object.hasOwn(payload, 'placeId'), false);
+  assert.equal(result.resolver.coordinateReviewRequired, false);
+  assert.equal(result.resolver.duplicatePages.length, 1);
   assert.equal(result.resolver.duplicatePages[0].slug, 'different-location');
 });
 
@@ -651,8 +574,6 @@ test('resolve dry-run can inspect an explicitly allowlisted formal page without 
     googlePlacesKey: 'google-test-key',
     expectedDataSourceId: FORMAL_DATA_SOURCE_ID,
     fetchImpl,
-    now: new Date('2026-07-19T08:00:00.000Z'),
-    randomUUIDImpl: () => '00000000-0000-4000-8000-000000000099',
   });
 
   assert.equal(result.page.dataSourceId, FORMAL_DATA_SOURCE_ID);
@@ -661,7 +582,7 @@ test('resolve dry-run can inspect an explicitly allowlisted formal page without 
   assert.equal(calls.some(({ method }) => method === 'PATCH'), false);
 });
 
-test('multiple Text Search results produce ambiguous payload without a Place ID', async () => {
+test('multiple Text Search results are ambiguous and each keeps its own Maps link', async () => {
   const pageWithoutPlaceId = page();
   pageWithoutPlaceId.properties['Google Place ID'] = richText('');
 
@@ -669,18 +590,19 @@ test('multiple Text Search results produce ambiguous payload without a Place ID'
     if (String(url).includes('/v1/pages/')) {
       return jsonResponse(pageWithoutPlaceId);
     }
-    if (String(url).endsWith('/places:searchText')) {
+    if (String(url).includes('/place/textsearch/json')) {
       return jsonResponse({
-        places: [
+        status: 'OK',
+        results: [
           {
-            id: 'ChIJone',
-            displayName: { text: 'One' },
-            location: { latitude: 13.7, longitude: 100.5 },
+            place_id: 'ChIJone',
+            name: 'One',
+            geometry: { location: { lat: 13.7, lng: 100.5 } },
           },
           {
-            id: 'ChIJtwo',
-            displayName: { text: 'Two' },
-            location: { latitude: 13.8, longitude: 100.6 },
+            place_id: 'ChIJtwo',
+            name: 'Two',
+            geometry: { location: { lat: 13.8, lng: 100.6 } },
           },
         ],
       });
@@ -693,17 +615,10 @@ test('multiple Text Search results produce ambiguous payload without a Place ID'
     notionApiKey: 'notion-test-key',
     googlePlacesKey: 'google-test-key',
     fetchImpl,
-    now: new Date('2026-07-19T08:00:00.000Z'),
-    randomUUIDImpl: () => '00000000-0000-4000-8000-000000000002',
-    placesApiMode: 'auto',
   });
 
-  const payload = JSON.parse(
-    result.proposedPatch['Candidate Payload'].slice('lv2:'.length)
-  );
   assert.equal(result.resolver.result, 'ambiguous');
-  assert.equal(result.proposedPatch['Candidate Summary'], '[Multiple Candidates]');
-  assert.equal(Object.hasOwn(payload, 'placeId'), false);
+  assert.equal(result.resolver.coordinateReviewRequired, false);
   assert.equal(result.resolver.candidates.length, 2);
   assert.match(
     result.resolver.candidates[0].mapsUrl,
@@ -783,8 +698,6 @@ test('legacy Text Search enriches Candidate suggestions with Place Details addre
     notionApiKey: 'notion-test-key',
     googlePlacesKey: 'google-test-key',
     fetchImpl,
-    now: new Date('2026-07-19T08:00:00.000Z'),
-    randomUUIDImpl: () => '00000000-0000-4000-8000-000000000004',
   });
 
   assert.equal(detailsCalls, 1);
@@ -801,37 +714,22 @@ test('legacy Text Search enriches Candidate suggestions with Place Details addre
   );
 });
 
-test('resolve CLI is always a dry-run and accepts only legacy Places', () => {
-  const expected = {
-    command: 'resolve',
-    pageReference: PAGE_ID,
-    mode: 'dry-run',
-    placesApiMode: 'legacy',
-  };
+test('resolve CLI is always a dry-run', () => {
   for (const args of [
     ['--page', PAGE_ID],
     [`--page=${PAGE_ID}`, '--dry-run'],
-    ['--page', PAGE_ID, '--places-api', 'legacy'],
-    ['--page', PAGE_ID, '--places-api=legacy'],
   ]) {
-    assert.deepEqual(parseRunnerArgs(['resolve', ...args]), expected);
+    assert.deepEqual(parseRunnerArgs(['resolve', ...args]), {
+      command: 'resolve',
+      pageReference: PAGE_ID,
+      mode: 'dry-run',
+    });
   }
-  assert.throws(
-    () =>
-      parseRunnerArgs([
-        'resolve',
-        '--page',
-        PAGE_ID,
-        '--places-api',
-        'auto',
-      ]),
-    /must be legacy/
-  );
   assert.throws(() => parseRunnerArgs(['resolve']), /--page is required/);
 });
 
-test('retired Notion write commands are rejected before any request', () => {
-  for (const flag of ['--write', '--confirm']) {
+test('retired commands and options are rejected before any request', () => {
+  for (const flag of ['--write', '--confirm', '--places-api']) {
     assert.throws(
       () => parseRunnerArgs(['resolve', '--page', PAGE_ID, flag]),
       new RegExp(`Unknown argument: ${flag}`)
@@ -842,10 +740,11 @@ test('retired Notion write commands are rejected before any request', () => {
     ['apply', '--page', PAGE_ID, '--confirm'],
     ['lock', 'inspect', '--page', PAGE_ID],
     ['lock', 'clear', '--page', PAGE_ID, '--confirm'],
+    ['production-preflight', '--page', PAGE_ID, '--dry-run'],
   ]) {
     assert.throws(
       () => parseRunnerArgs(args),
-      /Usage: location:verify -- <resolve\|validate\|production-preflight>/
+      /Usage: location:verify -- <resolve\|validate>/
     );
   }
 });
@@ -859,221 +758,6 @@ test('validate CLI accepts only the explicit all mode', () => {
   assert.throws(
     () => parseRunnerArgs(['validate', '--all', '--page', PAGE_ID]),
     /validate --all/
-  );
-});
-
-test('production-preflight CLI is explicit and has no write mode', () => {
-  assert.deepEqual(
-    parseRunnerArgs([
-      'production-preflight',
-      '--page',
-      PAGE_ID,
-      '--dry-run',
-    ]),
-    {
-      command: 'production-preflight',
-      pageReference: PAGE_ID,
-      mode: 'dry-run',
-    }
-  );
-  assert.deepEqual(
-    parseRunnerArgs(['production-preflight', `--page=${PAGE_ID}`]),
-    {
-      command: 'production-preflight',
-      pageReference: PAGE_ID,
-      mode: 'dry-run',
-    }
-  );
-  assert.throws(
-    () =>
-      parseRunnerArgs([
-        'production-preflight',
-        '--page',
-        PAGE_ID,
-        '--write',
-      ]),
-    /read-only/
-  );
-  assert.throws(
-    () =>
-      parseRunnerArgs([
-        'production-preflight',
-        '--page',
-        PAGE_ID,
-        '--confirm',
-      ]),
-    /read-only/
-  );
-});
-
-test('production preflight reads one formal page and previews conservative migration without writes', async () => {
-  const formalPage = page();
-  formalPage.parent.data_source_id = FORMAL_DATA_SOURCE_ID;
-  formalPage.properties.Status = select('Verified');
-  for (const field of [
-    'Branch Group',
-    'Coordinates Approx',
-    'Origin',
-    'Review Needed',
-    'Candidate Summary',
-    'Candidate Maps URL',
-    'Coordinate Type',
-    'Review Decision',
-    'Verification Note',
-    'Last Verified',
-    'Candidate Payload',
-    'Apply Metadata',
-    'Rejected Place IDs',
-    'Place ID Checked At',
-  ]) {
-    delete formalPage.properties[field];
-  }
-  const calls = [];
-  const result = await productionPreflightPage({
-    pageReference: PAGE_ID,
-    notionApiKey: 'notion-test-key',
-    fetchImpl: async (url, options = {}) => {
-      calls.push({
-        url: String(url),
-        method: options.method || 'GET',
-        authorization: options.headers.Authorization,
-      });
-      return jsonResponse(formalPage);
-    },
-  });
-
-  assert.deepEqual(result.proposedPatch, {
-    Status: 'Paused',
-    'Review Needed': '__YES__',
-  });
-  assert.equal(result.schema.formalFieldCount, 17);
-  assert.deepEqual(result.schema.missingFormalFields, []);
-  assert.equal(result.schema.requiredWorkflowFieldCount, 3);
-  assert.equal(result.schema.presentWorkflowFields.length, 0);
-  assert.equal(result.schema.missingWorkflowFields.length, 3);
-  assert.equal(result.schema.expectedPropertyCount, 20);
-  assert.deepEqual(result.schema.wrongPropertyTypes, []);
-  assert.equal(result.gates.formalReadBoundary, true);
-  assert.equal(result.gates.canaryWriteReady, false);
-  assert.equal(result.gates.formalWriteCredentialConsumed, false);
-  assert.equal(result.writePerformed, false);
-  assert.deepEqual(calls, [
-    {
-      url: `https://api.notion.com/v1/pages/${parsePageReference(PAGE_ID)}`,
-      method: 'GET',
-      authorization: 'Bearer notion-test-key',
-    },
-  ]);
-});
-
-test('production preflight accepts the current 20-property formal schema', async () => {
-  const formalPage = page();
-  formalPage.parent.data_source_id = FORMAL_DATA_SOURCE_ID;
-  formalPage.properties.Status = select('Published');
-  for (const field of [
-    'Branch Group',
-    'Coordinates Approx',
-    'Origin',
-    'Candidate Summary',
-    'Candidate Maps URL',
-    'Coordinate Type',
-    'Review Decision',
-    'Candidate Payload',
-    'Apply Metadata',
-    'Rejected Place IDs',
-    'Place ID Checked At',
-  ]) {
-    delete formalPage.properties[field];
-  }
-
-  const result = await productionPreflightPage({
-    pageReference: PAGE_ID,
-    notionApiKey: 'notion-test-key',
-    fetchImpl: async () => jsonResponse(formalPage),
-  });
-
-  assert.deepEqual(result.proposedPatch, {});
-  assert.deepEqual(result.schema, {
-    formalFieldCount: 17,
-    missingFormalFields: [],
-    requiredWorkflowFieldCount: 3,
-    presentWorkflowFields: [
-      'Review Needed',
-      'Verification Note',
-      'Last Verified',
-    ],
-    missingWorkflowFields: [],
-    expectedPropertyCount: 20,
-    wrongPropertyTypes: [],
-    unexpectedProperties: [],
-    statusOptions: {
-      checked: false,
-      ok: true,
-      missing: [],
-      unexpected: [],
-      wrongColors: [],
-    },
-    typeOptions: {
-      checked: false,
-      ok: true,
-      missing: [],
-      unexpected: [],
-      wrongColors: [],
-    },
-    countryOptions: {
-      checked: false,
-      ok: true,
-      missing: [],
-      unexpected: [],
-      wrongColors: [],
-    },
-    destinationOptions: {
-      checked: false,
-      ok: true,
-      missing: [],
-      unexpected: [],
-      wrongColors: [],
-    },
-  });
-  assert.equal(result.gates.canaryWriteReady, true);
-  assert.equal(result.writePerformed, false);
-});
-
-test('production preflight fails closed before reading without NOTION_API_KEY', async () => {
-  let called = false;
-  await assert.rejects(
-    () =>
-      productionPreflightPage({
-        pageReference: PAGE_ID,
-        fetchImpl: async () => {
-          called = true;
-          throw new Error('must not fetch');
-        },
-      }),
-    /Missing NOTION_API_KEY/
-  );
-  assert.equal(called, false);
-});
-
-test('production preflight rejects a page outside the allowlisted Locations database and never writes', async () => {
-  const calls = [];
-  const outsidePage = page();
-  outsidePage.parent.data_source_id = OTHER_DATA_SOURCE_ID;
-  await assert.rejects(
-    () =>
-      productionPreflightPage({
-        pageReference: PAGE_ID,
-        notionApiKey: 'notion-test-key',
-        fetchImpl: async (url, options = {}) => {
-          calls.push({ method: options.method || 'GET', url: String(url) });
-          return jsonResponse(outsidePage);
-        },
-      }),
-    /not formal allowlist/
-  );
-  assert.deepEqual(
-    calls.map(({ method }) => method),
-    ['GET']
   );
 });
 

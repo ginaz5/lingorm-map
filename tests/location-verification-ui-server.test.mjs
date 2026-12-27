@@ -158,8 +158,7 @@ function resolveResult() {
       query: 'Tribe Sky Beach Club Bangkok',
       candidateSource: 'existing_place_id',
       apiMode: 'places_legacy',
-      reviewRunId: 'review-test',
-      reviewExpiresAt: '2026-08-18T10:00:00.000Z',
+      coordinateReviewRequired: true,
       candidates: [
         {
           placeId: 'ChIJcurrent',
@@ -216,7 +215,6 @@ function resolveResult() {
         },
       ],
     },
-    proposedPatch: {},
   };
 }
 
@@ -524,6 +522,7 @@ test('Candidate dry-run returns decision evidence without a write ticket', async
   const result = response.json();
   assert.equal(result.ticket, undefined);
   assert.equal(result.preview.resolver.apiMode, 'places_legacy');
+  assert.equal(result.preview.resolver.coordinateReviewRequired, true);
   assert.equal(result.preview.page.id, PAGE_ID);
   assert.equal(result.preview.page.countryCode, 'TH');
   assert.equal(result.preview.page.destinationKey, 'bangkok');
