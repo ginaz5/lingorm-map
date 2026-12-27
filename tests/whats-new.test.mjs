@@ -93,7 +93,7 @@ test('checkWhatsNew previews the current release with general update copy', () =
     );
     assert.equal(env.dom.dialog.open, true);
     assert.equal(WHATS_NEW_PREVIEW_LIMIT, 3);
-    assert.equal(currentReleaseItems.length, 3);
+    assert.equal(currentReleaseItems.length, 4);
     assert.equal(env.dom.elements['wn-title'].textContent, '✨ 最近更新');
     assert.equal(env.dom.elements['wn-desc'].textContent, '來看看上次造訪後的更新。');
     assert.equal(
@@ -104,6 +104,8 @@ test('checkWhatsNew previews the current release with general update copy', () =
     assert.match(env.dom.elements['wn-list'].innerHTML, /由你決定要加入或略過/);
     assert.match(env.dom.elements['wn-list'].innerHTML, /搜尋更容易找到地點/);
     assert.match(env.dom.elements['wn-list'].innerHTML, /手機上更容易拖曳清單/);
+    // The fourth item is only in the full changelog.
+    assert.doesNotMatch(env.dom.elements['wn-list'].innerHTML, /地圖不再一直停在載入中/);
     assert.doesNotMatch(env.dom.elements['wn-list'].innerHTML, /帶美金還是台幣？/);
     assert.doesNotMatch(env.dom.elements['wn-list'].innerHTML, /設定一次，每家分店都能比/);
     assert.doesNotMatch(env.dom.elements['wn-list'].innerHTML, /像地圖 App 一樣瀏覽/);

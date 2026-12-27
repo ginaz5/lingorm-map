@@ -12,7 +12,7 @@
  */
 /** @typedef {{ dateKey: string, publishTime: number, items: ChangelogItem[] }} ChangelogDateGroup */
 
-export const CURRENT_CHANGELOG_RELEASE_ID = '2026-12-24-shared-favorites-and-search';
+export const CURRENT_CHANGELOG_RELEASE_ID = '2026-12-27-list-drag-favorites-and-search';
 const USD_TWD_RELEASE_ID = '2026-12-15-usd-twd-compare';
 const MAP_FIRST_RELEASE_ID = '2026-11-28-map-first-layout';
 const ORANGE_RATES_RELEASE_ID = '2026-10-31-orange-rates-home-and-resources';
@@ -24,6 +24,20 @@ const ORANGE_RATES_RELEASE_ID = '2026-10-31-orange-rates-home-and-resources';
  * @type {ChangelogItem[]}
  */
 export const CHANGELOG = [
+  {
+    id: 'fix-011',
+    title: {
+      zh: '手機上更容易拖曳清單',
+      en: 'The list is easier to drag on phones',
+    },
+    description: {
+      zh: '按住清單上方的把手就能拖曳。清單捲到最上面後繼續往下拉，也會縮小清單，不用拉很遠。',
+      en: 'Drag the list by the handle at its top. When you reach the top of the list, keep pulling down to shrink it. A short pull is enough.',
+    },
+    badge: { zh: '改善', en: 'Improvement' },
+    publishTime: Date.parse('2026-12-27T00:00:00Z'),
+    releaseId: CURRENT_CHANGELOG_RELEASE_ID,
+  },
   {
     id: 'fix-009',
     title: {
@@ -53,14 +67,14 @@ export const CHANGELOG = [
     releaseId: CURRENT_CHANGELOG_RELEASE_ID,
   },
   {
-    id: 'fix-011',
+    id: 'fix-012',
     title: {
-      zh: '手機上更容易拖曳清單',
-      en: 'The list is easier to drag on phones',
+      zh: '地圖不再一直停在載入中',
+      en: 'The map no longer gets stuck loading',
     },
     description: {
-      zh: '按住清單上方的把手就能拖曳。清單捲到最上面後繼續往下拉，也會縮小清單，不用拉很遠。',
-      en: 'Drag the list by the handle at its top. When you reach the top of the list, keep pulling down to shrink it. A short pull is enough.',
+      zh: 'Google 地圖太久沒有回應時，會自動改用備用地圖，地點和篩選都能照常使用。',
+      en: 'If Google Maps takes too long to respond, a backup map opens instead. Places and filters work as usual.',
     },
     badge: { zh: '改善', en: 'Improvement' },
     publishTime: Date.parse('2026-12-27T00:00:00Z'),
