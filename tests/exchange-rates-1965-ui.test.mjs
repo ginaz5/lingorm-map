@@ -215,8 +215,7 @@ test('both brands retain their bilingual schedules when rates are missing, expir
       state.exchangeCompletedAt = new Date(START).toISOString();
       state.exchange1965Branches = { [orangeSlugs[0]]: {
         quote: mode === 'expired' ? orangeQuote() : null,
-        expiresAtMs: START - 1, loading: mode === 'loading',
-        reason: mode === 'disabled' ? 'disabled' : null, retryAtMs: null,
+        expiresAtMs: START - 1, reason: mode === 'disabled' ? 'disabled' : null,
       } };
       for (const [index, slug] of [greenSlugs[0], orangeSlugs[0]].entries()) {
         const html = renderExchangeRates({ id: slug, nameEn: 'Fixture branch' });
@@ -228,7 +227,7 @@ test('both brands retain their bilingual schedules when rates are missing, expir
   }
 });
 
-for (const unavailableState of ['missing', 'expired', 'disabled', 'loading']) {
+for (const unavailableState of ['missing', 'expired', 'disabled']) {
   test(`orange ${unavailableState} state keeps the common panel without manual refresh controls`, t => {
     harness(t);
     const row = { id: orangeSlugs[0], nameEn: 'Fixture branch' };
@@ -236,9 +235,7 @@ for (const unavailableState of ['missing', 'expired', 'disabled', 'loading']) {
       state.exchange1965Branches[row.id] = {
         quote: unavailableState === 'expired' ? orangeQuote() : null,
         expiresAtMs: unavailableState === 'expired' ? START - 1 : null,
-        loading: unavailableState === 'loading',
         reason: unavailableState === 'disabled' ? 'disabled' : null,
-        retryAtMs: START + 60_000,
       };
     }
     const html = renderExchangeRates(row);
@@ -246,7 +243,6 @@ for (const unavailableState of ['missing', 'expired', 'disabled', 'loading']) {
     assert.match(html, /非即時匯率，以櫃檯為準/);
     assert.match(html, /superrich1965\.com\/en\/exchange-rate/);
     assert.doesNotMatch(html, /fx-query|data-orange-query|class="fx-checked"|33\.04 THB/);
-    if (unavailableState === 'loading') assert.match(html, /匯率載入中/);
   });
 }
 

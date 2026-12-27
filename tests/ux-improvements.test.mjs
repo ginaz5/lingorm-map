@@ -110,7 +110,7 @@ test('missing quotes describe known status without attributing a cause or promis
   state.exchange1965Enabled = true;
   expireExchangeRates();
   assert.ok(panel(green).includes(T.zh.fx_status_expired));
-  state.exchange1965Branches[orange] = { quote: {}, expiresAtMs: Date.now() - 1, loading: false, reason: null, retryAtMs: null };
+  state.exchange1965Branches[orange] = { quote: {}, expiresAtMs: Date.now() - 1, reason: null };
   assert.equal(getBranchQueryState(orange).reason, 'expired');
   expireBranchQueries();
   assert.equal(getBranchQueryState(orange).reason, 'expired');

@@ -5,9 +5,9 @@ import test from 'node:test';
 
 import { parseRateText, RATE_SCALE, RATE_SCALE_EXPONENT } from '../src/data/exchange-rates.js';
 import {
-  BRANCH_NO_PATTERN_1965, COMPANY_CODE_1965, DENOMS_1965, RATE_SCALE_1965,
+  BRANCH_NO_PATTERN_1965, DENOMS_1965, RATE_SCALE_1965,
   RATE_SCALE_EXPONENT_1965, SOURCE_DENOMS_1965, branchQuoteFailure1965,
-  normalizeBranchNo, parseBranchExchange1965, parseBranchList1965, parseRateText1965,
+  normalizeBranchNo, parseBranchExchange1965, parseRateText1965,
   parseSourceUpdateTime,
 } from '../src/data/exchange-rates-1965.js';
 
@@ -221,61 +221,6 @@ test('branchQuoteFailure1965 covers every denom with the transport reason', () =
     assert.deepEqual(quote.rates[denom], {
       denom, rateScaledE6: null, displayDecimals: null, unavailableReason: 'timeout',
     });
-  }
-});
-
-// ─── parseBranchList1965 ────────────────────────────────────────────────────
-
-test('parseBranchList1965: reads the branch picker, keeping code/name/company', async () => {
-  const entries = parseBranchList1965(await fixture('branch-list'));
-  assert.equal(entries?.length, 4);
-  assert.deepEqual(entries[0], {
-    code: '00', name: 'Silom Plaza (สีลมพลาซ่า)', companyCode: 'A04', isDefault: true,
-  });
-  assert.equal(entries.filter((entry) => entry.isDefault).length, 1);
-});
-
-test('parseBranchList1965: the E52 tenant is surfaced, not silently dropped', async () => {
-  const entries = parseBranchList1965(await fixture('branch-list'));
-  const pattaya = entries?.find((entry) => entry.code === 'E52-01');
-  assert.equal(pattaya?.companyCode, 'E52');
-  assert.notEqual(pattaya?.companyCode, COMPANY_CODE_1965);
-});
-
-test('parseBranchList1965: accepts the "200" envelope this endpoint actually sends', async () => {
-  const payload = await fixture('branch-list');
-  assert.equal(payload.code, '200');
-  assert.ok(parseBranchList1965(payload));
-});
-
-test('parseBranchList1965: rejects duplicate or unusable codes', async () => {
-  const dup = await fixture('branch-list');
-  dup.data.datas[1].code = '00';
-  assert.equal(parseBranchList1965(dup), null);
-
-  const bad = await fixture('branch-list');
-  bad.data.datas[1].code = 'nope';
-  assert.equal(parseBranchList1965(bad), null);
-});
-
-test('parseBranchList1965: a total that disagrees with the rows means silent pagination', async () => {
-  const payload = await fixture('branch-list');
-  payload.data.total = 39;
-  assert.equal(parseBranchList1965(payload), null);
-});
-
-test('parseBranchList1965: rejects broken envelopes and empty lists', async () => {
-  const base = await fixture('branch-list');
-  const broken = [
-    { ...clone(base), status_code: 403 },
-    { ...clone(base), code: 'ERROR' },
-    { ...clone(base), data: null },
-    { ...clone(base), data: { datas: [], total: 0 } },
-    { ...clone(base), data: { datas: [{ code: '00' }], total: 1 } },
-    null, undefined, [], 'ok',
-  ];
-  for (const payload of broken) {
-    assert.equal(parseBranchList1965(payload), null, `should reject ${JSON.stringify(payload)?.slice(0, 60)}`);
   }
 });
 

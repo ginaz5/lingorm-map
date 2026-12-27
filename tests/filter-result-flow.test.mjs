@@ -51,7 +51,7 @@ function addExchangeQuotes() {
   const rate = { rateScaledE6: 33_000_000, displayDecimals: 2 };
   state.exchangeRatesBySlug = { [green]: { rates: { USD_100: rate, USD_50: rate, TWD: rate } } };
   state.exchange1965Branches = { [orange]: { quote: { branch: { rates: { USD_1965: rate, TWD_1965: rate } } },
-    expiresAtMs: Date.now() + 60_000, loading: false, reason: null, retryAtMs: null } };
+    expiresAtMs: Date.now() + 60_000, reason: null } };
 }
 
 for (const width of [390, 1280]) {

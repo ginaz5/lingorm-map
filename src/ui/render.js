@@ -384,7 +384,7 @@ export function renderExchangeRates(row, { compact = false } = {}) {
   const queried = orange ? getBranchQueryState(row.id) : undefined;
   const brandState = orange ? {
     enabled: queried?.quote ? true : state.exchange1965Enabled, completedAt: queried?.quote?.completedAt ?? null,
-    ratesLoading: queried?.loading ?? false, hasUsableSnapshot: !!queried?.quote,
+    ratesLoading: false, hasUsableSnapshot: !!queried?.quote,
   } : {
     enabled: state.exchangeRatesEnabled,
     completedAt: state.exchangeCompletedAt,

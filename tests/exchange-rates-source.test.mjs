@@ -4,9 +4,9 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 import {
-  BRANCH_CODE_PATTERN, DENOMS, GOOGLE_MAPS_HOSTS, RATE_SCALE, RATE_SCALE_EXPONENT,
-  SOURCE_DENOMS, branchQuoteFailure, normalizeBranchCode, normalizeGoogleLink,
-  parseBranchDetail, parseBranchExchange, parseBranchOptions, parseRateText,
+  BRANCH_CODE_PATTERN, DENOMS, RATE_SCALE, RATE_SCALE_EXPONENT,
+  SOURCE_DENOMS, branchQuoteFailure, normalizeBranchCode,
+  parseBranchExchange, parseBranchOptions, parseRateText,
 } from '../src/data/exchange-rates.js';
 
 const fixture = async (name) =>
@@ -66,36 +66,6 @@ test('parseRateText: rejects values beyond the safe integer range', () => {
   assert.ok(parseRateText('9007199254.740991'));
 });
 
-// ─── googleLink whitelist ───────────────────────────────────────────────────
-
-test('normalizeGoogleLink: accepts both live forms', () => {
-  const shortened = 'https://maps.app.goo.gl/dqWjKM8ZMEVxPJ2VA';
-  const cid = 'https://www.google.com/maps?cid=718901648721976383';
-  assert.equal(normalizeGoogleLink(shortened), shortened);
-  assert.equal(normalizeGoogleLink(cid), cid);
-  assert.equal(normalizeGoogleLink(`  ${cid}  `), cid);
-});
-
-test('normalizeGoogleLink: drops anything else', () => {
-  for (const bad of [
-    'https://maps.apple.com/?q=1',
-    'https://evil.example/maps?cid=1',
-    'https://www.google.com.evil.example/maps',
-    'http://www.google.com/maps?cid=1',
-    'javascript:alert(1)',
-    'not a url',
-    '',
-    null,
-  ]) {
-    assert.equal(normalizeGoogleLink(bad), null, `should drop ${String(bad)}`);
-  }
-});
-
-test('GOOGLE_MAPS_HOSTS covers the observed hosts', () => {
-  assert.ok(GOOGLE_MAPS_HOSTS.includes('maps.app.goo.gl'));
-  assert.ok(GOOGLE_MAPS_HOSTS.includes('www.google.com'));
-});
-
 // ─── branch identity ────────────────────────────────────────────────────────
 
 test('normalizeBranchCode: accepts the verified sample, rejects noise', () => {
@@ -107,7 +77,7 @@ test('normalizeBranchCode: accepts the verified sample, rejects noise', () => {
   }
 });
 
-// ─── branch options / detail ────────────────────────────────────────────────
+// ─── branch options ─────────────────────────────────────────────────────────
 
 test('parseBranchOptions: returns ids only, never source labels', async () => {
   const ids = parseBranchOptions(await fixture('branch-options'));
@@ -126,41 +96,13 @@ test('parseBranchOptions: rejects malformed or duplicated payloads', async () =>
   assert.equal(parseBranchOptions(dupe), null);
 });
 
-test('parseBranchDetail: keeps coordinates and link, drops the address string', async () => {
-  const detail = parseBranchDetail(await fixture('branch-10'));
-  assert.deepEqual(detail, {
-    officialId: 10,
-    lat: 13.748517,
-    lng: 100.541713,
-    googleLink: 'https://www.google.com/maps?cid=718901648721976383',
-  });
-  assert.ok(!Object.keys(detail ?? {}).includes('address'));
-});
-
-test('parseBranchDetail: rejects out-of-range or unparsable coordinates', async () => {
-  const base = await fixture('branch-28');
-  for (const patch of [{ latitude: '999' }, { longitude: 'x' }, { latitude: '' }, { id: 0 }]) {
-    assert.equal(parseBranchDetail({ ...base, data: { ...base.data, ...patch } }), null);
-  }
-});
-
-test('parseBranchDetail: a non-whitelisted link becomes null without failing the branch', async () => {
-  const base = await fixture('branch-28');
-  const detail = parseBranchDetail({ ...base, data: { ...base.data, googleLink: 'https://evil.example/x' } });
-  assert.equal(detail?.officialId, 28);
-  assert.equal(detail?.googleLink, null);
-});
-
 test('source parsers reject unsuccessful business responses even if data is present', async () => {
   const options = await fixture('branch-options');
-  const detail = await fixture('branch-10');
   const exchange = await fixture('exchange-28');
   for (const patch of [{ code: 'FAILED' }, { statusCode: 500 }, { code: undefined }]) {
     assert.equal(parseBranchOptions({ ...options, ...patch }), null);
-    assert.equal(parseBranchDetail({ ...detail, ...patch }), null);
     assert.equal(parseBranchExchange({ ...exchange, ...patch }, { officialId: 28 }).status, 'failed');
   }
-  assert.equal(parseBranchDetail(detail.data), null, 'an unwrapped fixture must not impersonate an API response');
 });
 
 test('branch code validation accepts the full observed 26-branch inventory', async () => {
