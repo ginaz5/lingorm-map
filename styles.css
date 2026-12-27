@@ -163,8 +163,6 @@ header {
 .logo svg {
   margin-top: -2px;
 }
-.logo-sub{font-size:12px;color:var(--text-muted);white-space:nowrap;display:none}
-@media(min-width:480px){.logo-sub{display:block}}
 .hdr-spacer{flex:1}
 
 .btn-ghost {
@@ -189,7 +187,6 @@ header {
 .btn-ghost svg {
   flex-shrink: 0;
 }
-.header-link{text-decoration:none}
 .theme-icon{width:14px;height:14px;display:inline-grid;place-items:center;flex-shrink:0}
 .theme-icon svg{grid-area:1/1}
 .theme-icon-moon{display:none}
@@ -683,7 +680,6 @@ header {
 /* Mobile header (changelog page) */
 @media(max-width:700px){
   header{gap:6px;padding:0 12px;}
-  .logo-sub{display:none}
   .logo{font-size:15px;min-width:0;overflow:hidden;text-overflow:ellipsis}
   .btn-ghost{display:none}
 }
@@ -845,8 +841,6 @@ header {
 /* Loading spinner */
 .loading-spinner{width:32px;height:32px;border:3px solid var(--border);border-top-color:var(--primary);
   border-radius:50%;animation:spin .8s linear infinite;margin:0 auto 12px}
-.loading-spinner--sm{width:14px;height:14px;border-width:2px;display:inline-block;
-  vertical-align:middle;margin:0 6px 0 0}
 @keyframes spin{to{transform:rotate(360deg)}}
 
 /* Map loading overlay */
@@ -863,9 +857,7 @@ header {
 .snackbar.show{opacity:1;transform:translateX(-50%) translateY(0)}
 @media(max-width:700px){.snackbar{bottom:calc(var(--sheet-visible,var(--sheet-peek)) + 26px)}}
 
-/* Popup footer: src-tag left, buttons right — always single row */
-.popup-footer{display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}
-.popup-footer .src-tags{margin-top:0}
+/* Place actions: navigate and Google Maps buttons */
 .popup-actions{display:flex;flex-direction:row;align-items:center;gap:6px;justify-content:flex-end}
 .popup-nav-btn,.popup-maps-btn{border-radius:6px;font-size:12px;font-weight:600;
   cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;
@@ -876,10 +868,9 @@ header {
 .card-footer .popup-actions>button{min-width:44px;min-height:44px;padding:10px}
 .card-footer .popup-actions>button svg{width:18px;height:18px}
 
-/* Mobile: hide button text, icon only */
+/* Mobile: show card actions with tighter padding */
 @media(max-width:700px){
   .card-footer .popup-nav-btn,.card-footer .popup-maps-btn{display:inline-flex}
-  .popup-btn-label{display:none}
   .popup-nav-btn,.popup-maps-btn{padding:6px 8px;}
 }
 
