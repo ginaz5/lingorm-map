@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { state } from '../src/core/state.js';
+import { favoritesForUrl } from '../src/features/favorites.js';
 import { loadLocations } from '../src/features/forms.js';
 import { isPublicLocation } from '../src/ui/render.js';
 import {
@@ -66,13 +67,13 @@ async function setup(t, slug = 'the-siam-hotel') {
   const opens = [], notices = [];
   let results = 0;
   const start = Function('state', 'initPlaceHistory', 'isPublicLocation', 'activateCard', 'showSnackbar', 't',
-    'clearActiveLocation', `let placeNavigationInitialized = false; ${body}; return initPlaceNavigation;`)(
+    'clearActiveLocation', 'favoritesForUrl', `let placeNavigationInitialized = false; ${body}; return initPlaceNavigation;`)(
     state, options => { navigation = initPlaceHistory(options); }, isPublicLocation,
     index => {
       opens.push(state.data[index].id);
       recordPlaceSelection(state.data[index].id);
     }, message => notices.push(message), key => key,
-    () => { results += 1; replacePlaceWithResults(); },
+    () => { results += 1; replacePlaceWithResults(); }, favoritesForUrl,
   );
   const jitterSource = main.match(/function applyCoordinateJitter\(\) \{[\s\S]*?\n\}/)?.[0];
   const rebuildSource = main.match(/function rebuild\(\) \{[\s\S]*?\n\}/)?.[0];
@@ -81,10 +82,10 @@ async function setup(t, slug = 'the-siam-hotel') {
   const markerCoordinates = [];
   const realRebuild = Function('state', 'buildCatFilter', 'buildTypeFilter', 'reconcileDestinationFilter',
     'renderDestinationFilter', 'applyFilters', 'setSheetSnap', 'buildMarkers', 'fitMapToVisibleLocations',
-    'initPlaceNavigation', `${jitterSource}; ${rebuildSource}; return rebuild;`)(
+    'initPlaceNavigation', 'offerSharedFavorites', 'showListFromTop', `${jitterSource}; ${rebuildSource}; return rebuild;`)(
     state, () => {}, () => {}, () => {}, () => {},
     () => { state.visIdx = state.data.map((_row, index) => index); }, () => {},
-    () => { markerCoordinates.push(state.data.map(row => [row.lat, row.lng])); }, () => {}, start,
+    () => { markerCoordinates.push(state.data.map(row => [row.lat, row.lng])); }, () => {}, start, () => false, () => {},
   );
   let rebuilds = 0;
   const rebuild = () => {

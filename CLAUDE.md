@@ -24,6 +24,7 @@ npm run dev                    # Vite only; /api/* will 404
 npm run typecheck              # tsc --noEmit -p jsconfig.json
 npm test                       # node --test (all tests/*.test.mjs)
 python3 -I -B tests/exchange-rates-1965-python-http.test.py   # offline Python transport test (CI runs it)
+npm run test:browser           # builds, then Playwright smoke tests (tests/browser/*.spec.mjs)
 npm run build                  # → dist/
 ```
 
@@ -45,7 +46,7 @@ npm run location:verify:ui                      # localhost review UI
 npm run test:location-verification              # the 6 verification test files
 ```
 
-Pre-push gate (also what CI check `test` runs, Node 22): `npm run typecheck && npm test` plus the Python test above. Netlify additionally runs `bash build.sh && npm run build`, which also validates the snapshot and both SuperRich branch mappings.
+Pre-push gate (also what CI check `test` runs, Node 22): `npm run typecheck && npm test`, the Python test above, and `npm run test:browser`. Netlify additionally runs `bash build.sh && npm run build`, which also validates the snapshot and both SuperRich branch mappings.
 
 ## Architecture
 
@@ -75,6 +76,8 @@ Module responsibilities table: see `README.md` § Module responsibilities.
 - **Typecheck scope is an explicit allowlist** in `jsconfig.json` `include`, not the whole `src/`. It expands incrementally; `tests/typecheck-config.test.mjs` asserts the configuration. Adding a file to `include` also pulls in its import graph.
 - **Bilingual is a test-enforced contract.** New user-facing strings go in both zh and en in `src/core/i18n.js`.
 - **`__DATA_UPDATED__`** is injected by `vite.config.js` from `git log -1 --format=%cI -- data/locations.csv`, so data freshness depends on the snapshot's commit time.
+- **`?favs=` links are offers, not state.** `state.sharedFavorites` holds an undecided link; `localStorage.favorites` changes only on a user action. Never write a URL's list into storage at boot.
+- **Browser tests stub every API and map SDK** (`tests/browser/app.mjs`) and use their own small snapshot, so location updates cannot break them. `@playwright/test` is pinned to an exact version so cloud sessions can use the preinstalled browser.
 - **Exchange-rate production state is live.** Workflow dispatches and `fx:*` control commands change what users see and hit real sources; they need owner approval (`AGENTS.md` § Exchange Rates). Tests never contact the real sources.
 - **`EXCHANGE_RATES_ENABLED` must be exactly `true` or `false`**, or `/api/exchange-rates` returns `503 invalid_configuration`. Day-to-day on/off is the runtime flag (`npm run fx:control`), not this variable.
 - `dist/` is build output — never edit or commit it.

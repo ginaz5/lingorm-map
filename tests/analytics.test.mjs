@@ -176,8 +176,8 @@ test('issue analytics record only opening and successful submission, never conta
   const { openIssueModal, submitIssueReport } = await import('../src/features/forms.js');
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const elements = {
-    'issue-modal': { classList: { add() {} } }, 'issue-submit-btn': {}, 'issue-feedback': {},
-    'issue-message': {}, 'issue-contact': {},
+    'issue-modal': { open: false, showModal() { this.open = true; }, close() { this.open = false; } }, 'issue-submit-btn': {}, 'issue-feedback': {},
+    'issue-message': { value: '' }, 'issue-contact': { value: '' },
   };
   let ok = false;
   for (const [key, value] of Object.entries({
@@ -194,7 +194,14 @@ test('issue analytics record only opening and successful submission, never conta
   elements['issue-contact'].value = 'private contact';
   await submitIssueReport();
   assert.deepEqual(window.dataLayer, [{ event: 'issue_report_open' }]);
+  // Reopening after a failed send or an accidental Escape keeps the draft.
+  elements['issue-modal'].open = false;
+  openIssueModal();
+  assert.equal(elements['issue-message'].value, 'private message');
+  window.dataLayer.pop();
   ok = true;
   await submitIssueReport();
+  assert.equal(elements['issue-message'].value, '');
+  assert.equal(elements['issue-contact'].value, '');
   assert.deepEqual(window.dataLayer, [{ event: 'issue_report_open' }, { event: 'issue_report_submit' }]);
 });

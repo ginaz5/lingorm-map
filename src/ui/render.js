@@ -26,6 +26,7 @@ import { showSelectedMarker } from '../map/map.js';
 import { renderActiveFilters } from '../features/filter-sheet.js';
 import { renderFilterChips } from '../features/filter-chips.js';
 import { locationCategoryLabel } from '../data/location-categories.js';
+import { locationSearchRank, searchWords } from '../data/location-search.js';
 
 // ISO commit time of data/locations.csv, injected by Vite (see vite.config.js).
 // Guarded so non-Vite contexts (Node tests) don't throw a ReferenceError.
@@ -577,11 +578,19 @@ export function compactCardNotes(notes) {
   return (notes || '').trim().replace(/\n[ \t]*(?:\n[ \t]*)+/g, '\n');
 }
 
+// The markup last written to each list. Reading innerHTML back never equals it:
+// the browser re-serializes attributes and entities, so comparing against the
+// DOM would rebuild every card on each rate refresh. In-place updates (favorite
+// hearts, the active card) follow the same state the markup is rendered from.
+/** @type {WeakMap<HTMLElement, string>} */
+const renderedListMarkup = new WeakMap();
+
 /** Preserve keyboard position when a rate refresh replaces card markup.
  * @param {HTMLElement} list @param {string} html
  */
 function setListContent(list, html) {
-  if (list.innerHTML === html) return;
+  if (renderedListMarkup.get(list) === html) return;
+  renderedListMarkup.set(list, html);
   const focused = /** @type {HTMLElement|null} */ (document.activeElement);
   const cardId = focused?.closest?.('.loc-card')?.id;
   const originalScope = cardId ? document.getElementById(cardId) ?? list : list;
@@ -695,21 +704,6 @@ export function activateCard(i, options = {}) {
   document.getElementById('card-' + i)?.classList.add('active');
 }
 
-/** @param {unknown} value */
-function normalizeSearchText(value) {
-  return String(value ?? '').normalize('NFKC').toLowerCase();
-}
-
-/**
- * Whether a place's own names (English, Chinese or local) contain the query.
- * @param {LocationRow} row
- * @param {string} normalizedQuery
- */
-function nameMatchesQuery(row, normalizedQuery) {
-  return [row.nameEn, row.nameZh, row.alt]
-    .some(value => normalizeSearchText(value).includes(normalizedQuery));
-}
-
 /**
  * @param {LocationRow} row
  * @param {string} query
@@ -719,10 +713,10 @@ function nameMatchesQuery(row, normalizedQuery) {
 export function matchesLocationFilters(row, query, category, type) {
   if (!isPublicLocation(row)) return false;
   if (state.favFilterOn && !state.favorites.has(row.id)) return false;
+  // An undecided shared list shows only its own places (features/shared-favorites.js).
+  if (state.sharedFavorites && !state.sharedFavorites.has(row.id)) return false;
 
-  const normalizedQuery = normalizeSearchText(query).trim();
-  const queryHit = !normalizedQuery || nameMatchesQuery(row, normalizedQuery) ||
-    [row.notesEn, row.notesZh].some(value => normalizeSearchText(value).includes(normalizedQuery));
+  const queryHit = locationSearchRank(row, searchWords(query)) >= 0;
   const categoryHit = !category || row.catEn === category;
   const typeHit = !type || row.type === type;
   const destinationHit =
@@ -741,16 +735,13 @@ export function applyFilters() {
     if (matchesLocationFilters(row, query, category, type)) state.visIdx.push(i);
   });
   // A search for a place's name should not list it after places that only
-  // mention the word in their notes. Each group keeps the snapshot order, and
-  // an explicit exchange-rate sort below still takes precedence (stable sort).
-  const normalizedQuery = normalizeSearchText(query).trim();
-  if (normalizedQuery) {
-    /** @type {number[]} */ const nameHits = [];
-    /** @type {number[]} */ const notesHits = [];
-    for (const i of state.visIdx) {
-      (nameMatchesQuery(state.data[i], normalizedQuery) ? nameHits : notesHits).push(i);
-    }
-    state.visIdx = [...nameHits, ...notesHits];
+  // match by category or city, or mention the word in their notes. Each group
+  // keeps the snapshot order, and an explicit exchange-rate sort below still
+  // takes precedence (stable sort).
+  const words = searchWords(query);
+  if (words.length) {
+    const ranks = new Map(state.visIdx.map(i => [i, locationSearchRank(state.data[i], words)]));
+    state.visIdx.sort((a, b) => (ranks.get(a) ?? 0) - (ranks.get(b) ?? 0));
   }
   if (isExchangeSortAvailable(state.exchangeSort)) {
     state.visIdx = sortVisibleIndexes(state.visIdx, state.exchangeSort);

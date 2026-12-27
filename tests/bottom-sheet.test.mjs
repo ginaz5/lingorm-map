@@ -9,7 +9,7 @@ import {
   setSheetSnap,
   sheetSnapHeights,
 } from '../src/ui/bottom-sheet.js';
-import { makeMapFirstDom } from './helpers/map-first-dom.mjs';
+import { element, makeMapFirstDom } from './helpers/map-first-dom.mjs';
 
 const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
 afterEach(() => {
@@ -24,15 +24,22 @@ test('snap heights keep the full sheet under the search bar and half near 45%', 
   assert.equal(SHEET_PEEK_PX, 112, 'keep in sync with --sheet-peek in styles.css');
 });
 
-test('a slow release settles on the nearest snap; a fling moves one step', () => {
+test('a slow release goes on in its direction after a fifth of a step; a fling moves one step', () => {
   const heights = { peek: 112, half: 360, full: 680 };
-  assert.equal(resolveSheetSnap(200, 0, heights), 'peek');
-  assert.equal(resolveSheetSnap(300, 0, heights), 'half');
-  assert.equal(resolveSheetSnap(600, 0.1, heights), 'full');
-  assert.equal(resolveSheetSnap(380, 0.6, heights), 'full');
-  assert.equal(resolveSheetSnap(340, -0.6, heights), 'peek');
-  assert.equal(resolveSheetSnap(680, 1, heights), 'full');
-  assert.equal(resolveSheetSnap(112, -1, heights), 'peek');
+  // full → half is 320px, so 64px commits; less springs back.
+  assert.equal(resolveSheetSnap(620, 0, heights, 'full'), 'full');
+  assert.equal(resolveSheetSnap(610, 0, heights, 'full'), 'half');
+  assert.equal(resolveSheetSnap(330, 0, heights, 'full'), 'half');
+  assert.equal(resolveSheetSnap(200, 0, heights, 'full'), 'peek');
+  assert.equal(resolveSheetSnap(420, 0, heights, 'half'), 'half');
+  assert.equal(resolveSheetSnap(430, 0.1, heights, 'half'), 'full');
+  assert.equal(resolveSheetSnap(300, -0.1, heights, 'half'), 'peek');
+  assert.equal(resolveSheetSnap(360, 0, heights, 'half'), 'half');
+  assert.equal(resolveSheetSnap(380, 0.6, heights, 'half'), 'full');
+  assert.equal(resolveSheetSnap(660, -0.35, heights, 'full'), 'half');
+  assert.equal(resolveSheetSnap(340, -0.6, heights, 'half'), 'peek');
+  assert.equal(resolveSheetSnap(680, 1, heights, 'full'), 'full');
+  assert.equal(resolveSheetSnap(112, -1, heights, 'peek'), 'peek');
 });
 
 function initSheet(options) {
@@ -101,6 +108,30 @@ test('dragging the header follows the finger and snaps on release', () => {
   assert.deepEqual(changes, [['full', 'drag']]);
 });
 
+test('taking the finger over from the touched element does not end the drag', () => {
+  const { elements } = initSheet();
+  const panel = elements.panel;
+  const grip = { closest: selector => selector.includes('#sheet-grip') ? grip : null };
+  const pointer = (type, clientY, timeStamp, target = grip) => {
+    const event = Object.assign(new Event(type), {
+      isPrimary: true, pointerType: 'touch', pointerId: 7, button: 0, clientX: 100, clientY,
+    });
+    Object.defineProperty(event, 'target', { value: target });
+    Object.defineProperty(event, 'timeStamp', { value: timeStamp });
+    return event;
+  };
+  panel.dispatchEvent(pointer('pointerdown', 440, 0));
+  panel.dispatchEvent(pointer('pointermove', 460, 100));
+  // The grip loses its implicit capture to the panel, and the event bubbles.
+  panel.dispatchEvent(pointer('lostpointercapture', 460, 101));
+  panel.dispatchEvent(pointer('pointermove', 540, 500));
+  assert.equal(panel.style.values['--sheet-y'], '420px');
+  // The panel itself losing the finger does end it.
+  panel.dispatchEvent(pointer('lostpointercapture', 540, 900, panel));
+  assert.equal(panel.classList.contains('is-dragging'), false);
+  assert.equal(getSheetSnap(), 'peek');
+});
+
 test('desktop leaves the panel alone', () => {
   const { elements, documentRoot } = initSheet({ width: 1280 });
   elements['sheet-handle'].dispatchEvent(new Event('click'));
@@ -136,6 +167,50 @@ test('a content drag still ends when a re-render detached the touched element', 
   detachedCard.dispatchEvent(touchEvent('touchend', detachedCard, 200, 280));
   assert.equal(elements.panel.classList.contains('is-dragging'), false);
   assert.equal(getSheetSnap(), 'full');
+});
+
+test('at full height the list scrolls first, then the same pull lowers the sheet', () => {
+  const { elements } = initSheet();
+  const { panel, 'loc-list': list } = elements;
+  const card = element({ closest: () => null });
+  list.append(card);
+  setSheetSnap('full');
+  list.scrollTop = 50;
+  const send = (type, y, time) => {
+    const event = touchEvent(type, card, y, time);
+    (type === 'touchstart' ? panel : card).dispatchEvent(event);
+    return event;
+  };
+  send('touchstart', 300, 0);
+  assert.equal(send('touchmove', 330, 100).defaultPrevented, false, 'the browser scrolls the list');
+  assert.equal(panel.style.values['--sheet-y'], '0px');
+  list.scrollTop = 0;
+  send('touchmove', 350, 200);
+  send('touchmove', 430, 600);
+  assert.equal(panel.style.values['--sheet-y'], '100px', 'follows from where the list ran out');
+  send('touchend', 430, 900);
+  assert.equal(getSheetSnap(), 'half');
+
+  // Scrolling the list back to its top without reaching it changes nothing.
+  setSheetSnap('full');
+  list.scrollTop = 900;
+  send('touchstart', 300, 1000);
+  send('touchmove', 500, 1100);
+  send('touchend', 500, 1110);
+  assert.equal(getSheetSnap(), 'full');
+});
+
+test('rows above a scrolled list still drag the sheet', () => {
+  const { elements } = initSheet();
+  setSheetSnap('full');
+  elements['loc-list'].scrollTop = 900;
+  const chip = new EventTarget(); // e.g. an active filter, outside #loc-list
+  chip.closest = () => null;
+  elements.panel.dispatchEvent(touchEvent('touchstart', chip, 200, 0));
+  chip.dispatchEvent(touchEvent('touchmove', chip, 320, 500));
+  assert.equal(elements.panel.style.values['--sheet-y'], '120px');
+  chip.dispatchEvent(touchEvent('touchend', chip, 320, 900));
+  assert.equal(getSheetSnap(), 'half');
 });
 
 test('a programmatic snap settles a gesture whose end never arrived', () => {

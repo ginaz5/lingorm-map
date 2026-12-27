@@ -1,5 +1,6 @@
+import { t } from '../core/i18n.js';
 import { state } from '../core/state.js';
-import { heartSVG } from '../ui/render.js';
+import { heartSVG, isPublicLocation } from '../ui/render.js';
 import { applyFiltersAndSyncMap } from '../app/app-coordinator.js';
 import { replaceFavoritesUrl } from '../services/place-history.js';
 
@@ -11,6 +12,15 @@ const STORAGE_NOTICE_KEY = 'favorites-storage-notice-seen-v1';
 // ═══════════════════════════════════════════════════
 // PERSIST — write to both localStorage and URL
 // ═══════════════════════════════════════════════════
+/**
+ * Ids mirrored in `?favs=`. An undecided shared list stays in the address, so
+ * reloading the page offers it again instead of losing it.
+ * @returns {Set<string>}
+ */
+export function favoritesForUrl() {
+  return state.sharedFavorites ?? state.favorites;
+}
+
 export function saveFavorites() {
   const ids = [...state.favorites];
 
@@ -18,34 +28,65 @@ export function saveFavorites() {
   localStorage.setItem(LS_KEY, JSON.stringify(ids));
 
   // URL — retain place navigation metadata and unrelated URL information.
-  replaceFavoritesUrl(ids);
+  replaceFavoritesUrl(favoritesForUrl());
 }
 
 // ═══════════════════════════════════════════════════
 // LOAD — called once on boot
-// URL takes priority (shared link); falls back to localStorage
+// localStorage is always this browser's own list. A `?favs=` link only offers
+// places (features/shared-favorites.js); it never replaces stored favorites.
 // ═══════════════════════════════════════════════════
-export function loadFavorites() {
-  const params = new URLSearchParams(window.location.search);
-  const urlFavs = params.get('favs');
-
-  if (urlFavs !== null) {
-    // Shared link: URL is the source of truth; sync back to localStorage
-    const ids = urlFavs.split(',').filter(Boolean);
-    state.favorites = new Set(ids);
-    localStorage.setItem(LS_KEY, JSON.stringify(ids));
-  } else {
-    // Normal open: restore from localStorage, then reflect in URL
-    let stored;
-    try {
-      const parsed = JSON.parse(localStorage.getItem(LS_KEY) || '[]');
-      stored = Array.isArray(parsed) ? parsed.filter(id => typeof id === 'string' && id) : [];
-    } catch {
-      stored = [];
-    }
-    state.favorites = new Set(stored);
-    if (stored.length > 0) saveFavorites();
+/** @returns {string[]} */
+function readStoredFavorites() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(LS_KEY) || '[]');
+    return Array.isArray(parsed) ? parsed.filter(id => typeof id === 'string' && id) : [];
+  } catch {
+    return [];
   }
+}
+
+export function loadFavorites() {
+  state.favorites = new Set(readStoredFavorites());
+  const linked = (new URLSearchParams(window.location.search).get('favs') ?? '').split(',').filter(Boolean);
+  // The address bar always carries favorites, so a reload or an old bookmark
+  // usually lists places that are already saved. Those need no decision.
+  state.sharedFavorites = linked.some(id => !state.favorites.has(id)) ? new Set(linked) : null;
+  if (!state.sharedFavorites && state.favorites.size > 0) replaceFavoritesUrl(state.favorites);
+}
+
+// ═══════════════════════════════════════════════════
+// SHARED LINK — add or skip the places from `?favs=`
+// ═══════════════════════════════════════════════════
+/**
+ * Keep only the shared ids that are public places, once locations are known.
+ * @returns {boolean} whether any of them is new to this browser
+ */
+export function resolveSharedFavorites() {
+  if (!state.sharedFavorites) return false;
+  const shared = state.sharedFavorites;
+  const ids = state.data.filter(row => shared.has(row.id) && isPublicLocation(row)).map(row => row.id);
+  if (!ids.some(id => !state.favorites.has(id))) {
+    dismissSharedFavorites();
+    return false;
+  }
+  state.sharedFavorites = new Set(ids);
+  return true;
+}
+
+/** @returns {number} how many places were added */
+export function acceptSharedFavorites() {
+  const before = state.favorites.size;
+  state.sharedFavorites?.forEach(id => state.favorites.add(id));
+  state.sharedFavorites = null;
+  saveFavorites();
+  return state.favorites.size - before;
+}
+
+export function dismissSharedFavorites() {
+  if (!state.sharedFavorites) return;
+  state.sharedFavorites = null;
+  replaceFavoritesUrl(state.favorites);
 }
 
 // ═══════════════════════════════════════════════════
@@ -79,7 +120,7 @@ export function toggleFavorite(id, event) {
       icon.innerHTML = heartSVG(isFav);
       return;
     }
-    btn.setAttribute('aria-label', isFav ? '移除最愛' : '加入最愛');
+    btn.setAttribute('aria-label', t(isFav ? 'favorite_remove' : 'favorite_add'));
     btn.innerHTML = heartSVG(isFav);
   });
 

@@ -132,6 +132,15 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         <span class="result-info" id="result-info"></span>
         <span class="last-updated" id="last-updated"></span>
       </div>
+      <!-- Shown while a ?favs= link waits for a decision (src/features/shared-favorites.js) -->
+      <section class="shared-favorites" id="shared-favorites" aria-labelledby="shared-favorites-title" hidden>
+        <h2 class="shared-favorites-title" id="shared-favorites-title" data-i18n="shared_fav_title"></h2>
+        <p class="shared-favorites-hint" data-i18n="shared_fav_hint"></p>
+        <div class="shared-favorites-actions">
+          <button type="button" class="btn-primary" id="shared-favorites-add" data-i18n="shared_fav_add"></button>
+          <button type="button" class="btn-secondary" id="shared-favorites-skip" data-i18n="shared_fav_skip"></button>
+        </div>
+      </section>
       <div class="active-filters" id="active-filters" hidden></div>
       <div class="loc-list" id="loc-list" tabindex="-1"></div>
     </div>
@@ -503,49 +512,45 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   </div>
 </dialog>
 
-<!-- MODAL: ISSUE REPORT -->
-<div class="modal-overlay" id="issue-modal">
-  <div class="modal">
-    <div class="modal-header">
-      <span class="modal-title" data-i18n="issue_title"></span>
-      <button class="modal-close">✕</button>
-    </div>
-    <p class="modal-desc" data-i18n="issue_desc"></p>
-    <div class="modal-body">
-      <div class="form-row">
-        <label class="form-label"><span data-i18n="issue_lbl_message"></span><span class="required-mark"> *</span></label>
-        <textarea class="form-textarea" id="issue-message" rows="4" data-i18n-ph="issue_ph_message"></textarea>
-      </div>
-      <div class="form-row">
-        <label class="form-label">
-          <span data-i18n="issue_lbl_contact"></span> <span class="lbl-opt" data-i18n="opt"></span>
-        </label>
-        <input class="form-input" id="issue-contact" data-i18n-ph="ph_submitter"/>
-      </div>
-      <div class="submit-feedback" id="issue-feedback"></div>
-    </div>
-    <div class="modal-footer">
-      <button class="btn-ghost" id="issue-cancel-btn" data-i18n="cancel"></button>
-      <button class="btn-primary" id="issue-submit-btn" data-i18n="issue_submit"></button>
-    </div>
+<!-- DIALOG: ISSUE REPORT -->
+<dialog class="modal" id="issue-modal" aria-labelledby="issue-title" aria-describedby="issue-desc">
+  <div class="modal-header">
+    <h2 class="modal-title" id="issue-title" data-i18n="issue_title"></h2>
+    <button type="button" class="modal-close" id="issue-close-btn" data-i18n-aria="modal_close">✕</button>
   </div>
-</div>
+  <p class="modal-desc" id="issue-desc" data-i18n="issue_desc"></p>
+  <div class="modal-body">
+    <div class="form-row">
+      <label class="form-label" for="issue-message"><span data-i18n="issue_lbl_message"></span><span class="required-mark"> *</span></label>
+      <textarea class="form-textarea" id="issue-message" rows="4" data-i18n-ph="issue_ph_message"></textarea>
+    </div>
+    <div class="form-row">
+      <label class="form-label" for="issue-contact">
+        <span data-i18n="issue_lbl_contact"></span> <span class="lbl-opt" data-i18n="opt"></span>
+      </label>
+      <input class="form-input" id="issue-contact" data-i18n-ph="ph_submitter"/>
+    </div>
+    <div class="submit-feedback" id="issue-feedback" role="status"></div>
+  </div>
+  <div class="modal-footer">
+    <button type="button" class="btn-ghost" id="issue-cancel-btn" data-i18n="cancel"></button>
+    <button type="button" class="btn-primary" id="issue-submit-btn" data-i18n="issue_submit"></button>
+  </div>
+</dialog>
 
-<!-- MODAL: WHAT'S NEW -->
-<div class="modal-overlay" id="whats-new-modal">
-  <div class="modal modal-sm">
-    <div class="modal-header">
-      <span class="modal-title" id="wn-title"></span>
-      <button class="modal-close" id="wn-close-btn" aria-label="關閉">✕</button>
-    </div>
-    <p class="modal-desc" id="wn-desc"></p>
-    <div class="modal-body" id="wn-list"></div>
-    <div class="modal-footer">
-      <a class="btn-secondary" id="wn-changelog-link" href="./changelog.html"></a>
-      <button class="btn-primary" id="wn-got-it-btn"></button>
-    </div>
+<!-- DIALOG: WHAT'S NEW -->
+<dialog class="modal modal-sm" id="whats-new-modal" tabindex="-1" aria-labelledby="wn-title" aria-describedby="wn-desc">
+  <div class="modal-header">
+    <h2 class="modal-title" id="wn-title"></h2>
+    <button type="button" class="modal-close" id="wn-close-btn" data-i18n-aria="modal_close">✕</button>
   </div>
-</div>
+  <p class="modal-desc" id="wn-desc"></p>
+  <div class="modal-body" id="wn-list"></div>
+  <div class="modal-footer">
+    <a class="btn-secondary" id="wn-changelog-link" href="./changelog.html"></a>
+    <button type="button" class="btn-primary" id="wn-got-it-btn"></button>
+  </div>
+</dialog>
 
 <script type="module" src="/src/main.js"></script>
 </body>

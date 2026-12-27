@@ -45,3 +45,7 @@ lingorm-map-update-demo-threads-9x16.mp4
 
 # Local Playwright browser logs and snapshots
 .playwright-mcp/
+
+# Playwright test output
+test-results/
+playwright-report/

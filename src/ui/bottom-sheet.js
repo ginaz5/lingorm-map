@@ -9,9 +9,10 @@
 // Gestures:
 // - the grip, result header and place header always drag the sheet (pointer
 //   events, `touch-action: none` in CSS);
-// - the scrollable content drags the sheet unless the sheet is full, or when
-//   it is full and already scrolled to the top and the finger pulls down
-//   (touch events, so the first move can still be cancelled).
+// - the content drags the sheet while it is below full (touch events, so the
+//   first move can still be cancelled). At full height the list scrolls
+//   natively; once it reaches the top, the rest of the same pull lowers the
+//   sheet, so nobody has to lift the finger and pull again.
 // Above 700px every handler is inert and the panel is a normal side panel.
 
 import { t } from '../core/i18n.js';
@@ -26,7 +27,11 @@ export const SHEET_SNAPS = Object.freeze(['peek', 'half', 'full']);
 export const SHEET_PEEK_PX = 112;
 const HALF_RATIO = 0.45;
 const DRAG_SLOP_PX = 8;
-const FLING_PX_PER_MS = 0.45;
+const FLING_PX_PER_MS = 0.3;
+/** Finger speed is averaged over this long; a longer pause means no fling. */
+const FLING_WINDOW_MS = 100;
+/** Share of the way to the next snap a slow drag must cover to go there. */
+const COMMIT_RATIO = 0.2;
 const DRAG_ZONE_SELECTOR = '#sheet-grip, #result-meta, #place-detail-bar';
 
 /**
@@ -44,24 +49,31 @@ export function sheetSnapHeights(viewportHeight, topReserve) {
 
 /**
  * Pick the snap a released drag settles on. A fling moves to the next snap in
- * its direction; a slow release picks the nearest snap.
+ * its direction. A slow release goes on in the direction it was dragged once
+ * it covered COMMIT_RATIO of a step: waiting for the halfway point would need
+ * about 175px of travel on a phone, and shorter drags would spring back.
  * @param {number} visible visible height at release, px
  * @param {number} velocity px/ms; positive means the sheet was growing
  * @param {SheetHeights} heights
+ * @param {SheetSnap} from snap the drag started at
  * @returns {SheetSnap}
  */
-export function resolveSheetSnap(visible, velocity, heights) {
+export function resolveSheetSnap(visible, velocity, heights, from) {
   if (velocity >= FLING_PX_PER_MS) {
     return SHEET_SNAPS.find(snap => heights[snap] > visible + 1) ?? 'full';
   }
   if (velocity <= -FLING_PX_PER_MS) {
     return [...SHEET_SNAPS].reverse().find(snap => heights[snap] < visible - 1) ?? 'peek';
   }
-  let nearest = SHEET_SNAPS[0];
-  for (const snap of SHEET_SNAPS) {
-    if (Math.abs(heights[snap] - visible) < Math.abs(heights[nearest] - visible)) nearest = snap;
+  const step = visible < heights[from] ? -1 : 1;
+  let index = SHEET_SNAPS.indexOf(from);
+  while (SHEET_SNAPS[index + step]) {
+    const here = heights[SHEET_SNAPS[index]];
+    const gap = Math.abs(heights[SHEET_SNAPS[index + step]] - here);
+    if ((visible - here) * step < Math.max(1, gap * COMMIT_RATIO)) break;
+    index += step;
   }
-  return nearest;
+  return SHEET_SNAPS[index];
 }
 
 /** @param {number} value @param {number} min @param {number} max */
@@ -147,11 +159,13 @@ export function initBottomSheet({ documentRoot = document, initialSnap = 'half',
   let keyboardNavigation = false;
   /**
    * @type {null | {
-   *   startY: number, startX: number, startVisible: number, lastY: number,
-   *   lastT: number, velocity: number, visible: number, dragging: boolean,
-   *   decided: boolean, content: boolean, scroller: HTMLElement|null,
+   *   startY: number, startX: number, startVisible: number,
+   *   samples: { y: number, time: number }[], visible: number,
+   *   dragging: boolean, decided: boolean, scrolling: boolean,
+   *   content: boolean, scroller: HTMLElement|null,
    *   pointerId: number|null, touchTarget: EventTarget|null,
    * }}
+   * `scrolling`: the list is scrolling natively and may still hand over.
    */
   let drag = null;
 
@@ -205,13 +219,36 @@ export function initBottomSheet({ documentRoot = document, initialSnap = 'half',
     return documentRoot.getElementById(id);
   }
 
-  /** @param {number} x @param {number} y @param {number} time @param {boolean} content */
-  function begin(x, y, time, content) {
+  /**
+   * @param {number} x
+   * @param {number} y
+   * @param {number} time
+   * @param {boolean} content
+   * @param {EventTarget|null} [target]
+   */
+  function begin(x, y, time, content, target = null) {
+    // Rows above the list (active filters, a shared-favorites offer) do not
+    // scroll with it, so a scrolled list must not stop them from dragging.
+    const scroller = content ? activeScroller() : null;
+    const inScroller = !!scroller?.contains(/** @type {Node|null} */ (target));
     drag = {
-      startY: y, startX: x, startVisible: heights[snap], lastY: y, lastT: time,
-      velocity: 0, visible: heights[snap], dragging: false, decided: !content,
-      content, scroller: content ? activeScroller() : null, pointerId: null, touchTarget: null,
+      startY: y, startX: x, startVisible: heights[snap], samples: [{ y, time }],
+      visible: heights[snap], dragging: false, decided: !content, scrolling: false,
+      content, scroller: inScroller ? scroller : null, pointerId: null, touchTarget: null,
     };
+  }
+
+  /**
+   * Finger speed over the last FLING_WINDOW_MS, positive when the sheet grows.
+   * One pair of events is too noisy to tell a flick from a slow drag.
+   * @param {{ y: number, time: number }[]} samples
+   * @param {number} time when the finger lifted
+   */
+  function releaseVelocity(samples, time) {
+    const first = samples[0];
+    const last = samples[samples.length - 1];
+    if (time - last.time > FLING_WINDOW_MS || last.time <= first.time) return 0;
+    return (first.y - last.y) / (last.time - first.time);
   }
 
   /** Forget the current gesture and its per-target touch listeners. */
@@ -222,6 +259,7 @@ export function initBottomSheet({ documentRoot = document, initialSnap = 'half',
       target.removeEventListener('touchend', onTouchEnd);
       target.removeEventListener('touchcancel', onTouchEnd);
     }
+    panel.classList.remove('is-list-locked');
     drag = null;
   }
 
@@ -233,23 +271,28 @@ export function initBottomSheet({ documentRoot = document, initialSnap = 'half',
       if (Math.abs(rise) < DRAG_SLOP_PX) return false;
       drag.dragging = true;
     }
-    const dt = time - drag.lastT;
-    if (dt > 0) drag.velocity = 0.7 * ((drag.lastY - y) / dt) + 0.3 * drag.velocity;
-    drag.lastY = y;
-    drag.lastT = time;
+    drag.samples.push({ y, time });
+    while (drag.samples.length > 2 && time - drag.samples[0].time > FLING_WINDOW_MS) drag.samples.shift();
     drag.visible = clamp(drag.startVisible + rise, heights.peek, heights.full);
     applyVisible(drag.visible, false);
     return true;
   }
 
-  function end() {
+  /** @param {number} time when the finger lifted, on the event clock */
+  function end(time) {
     if (!drag) return;
     const finished = drag;
     release();
     if (!finished.dragging) return;
     suppressHandleClick = true;
     setTimeout(() => { suppressHandleClick = false; }, 0);
-    setSnap(resolveSheetSnap(finished.visible, finished.velocity, heights), 'drag');
+    const velocity = releaseVelocity(finished.samples, time);
+    setSnap(resolveSheetSnap(finished.visible, velocity, heights, snap), 'drag');
+  }
+
+  /** @param {HTMLElement|null} scroller */
+  function atListTop(scroller) {
+    return (scroller?.scrollTop ?? 0) <= 0;
   }
 
   /** @param {EventTarget|null} target */
@@ -269,7 +312,7 @@ export function initBottomSheet({ documentRoot = document, initialSnap = 'half',
     if (!drag || drag.content || drag.pointerId !== event.pointerId) return;
     // A mouse release outside the window can be missed: no button, no drag.
     if (event.pointerType === 'mouse' && event.buttons === 0) {
-      end();
+      end(event.timeStamp);
       return;
     }
     if (move(event.clientY, event.timeStamp) && !panel.hasPointerCapture?.(event.pointerId)) {
@@ -277,13 +320,17 @@ export function initBottomSheet({ documentRoot = document, initialSnap = 'half',
     }
   });
   panel.addEventListener('pointerup', event => {
-    if (drag && !drag.content && drag.pointerId === event.pointerId) end();
+    if (drag && !drag.content && drag.pointerId === event.pointerId) end(event.timeStamp);
   });
   panel.addEventListener('pointercancel', event => {
-    if (drag && !drag.content && drag.pointerId === event.pointerId) end();
+    if (drag && !drag.content && drag.pointerId === event.pointerId) end(event.timeStamp);
   });
   panel.addEventListener('lostpointercapture', event => {
-    if (drag && !drag.content && drag.pointerId === event.pointerId) end();
+    // A finger is captured by the element it touched. When the panel takes the
+    // capture over, that element reports the loss and the event bubbles here;
+    // only the panel losing it ends the drag.
+    if (event.target !== panel) return;
+    if (drag && !drag.content && drag.pointerId === event.pointerId) end(event.timeStamp);
   });
 
   // Scrollable content: touch events so a sheet drag can cancel scrolling.
@@ -302,27 +349,41 @@ export function initBottomSheet({ documentRoot = document, initialSnap = 'half',
       const sideways = touch.clientX - drag.startX;
       if (Math.max(Math.abs(rise), Math.abs(sideways)) < DRAG_SLOP_PX) return;
       drag.decided = true;
-      const atTop = (drag.scroller?.scrollTop ?? 0) <= 0;
-      const takeOver = Math.abs(rise) > Math.abs(sideways) &&
-        (snap !== 'full' || (rise < 0 && atTop));
-      if (!takeOver) {
+      if (Math.abs(rise) <= Math.abs(sideways)) {
         release();
         return;
       }
+      drag.scrolling = snap === 'full' && (rise > 0 || !atListTop(drag.scroller));
     }
-    if (move(touch.clientY, event.timeStamp) && event.cancelable) event.preventDefault();
+    if (drag.scrolling) {
+      const previous = drag.samples[drag.samples.length - 1];
+      drag.samples = [{ y: touch.clientY, time: event.timeStamp }];
+      if (touch.clientY <= previous.y || !atListTop(drag.scroller)) return;
+      // The list has nothing left to scroll: the sheet follows from here.
+      drag.scrolling = false;
+      drag.dragging = true;
+      drag.startY = previous.y;
+      drag.samples = [previous];
+    }
+    const rising = touch.clientY < drag.samples[drag.samples.length - 1].y;
+    if (!move(touch.clientY, event.timeStamp)) return;
+    if (event.cancelable) event.preventDefault();
+    // After a handover the browser still owns the scroll, so pulling back up
+    // would scroll the list while the sheet rises. Hold the list still.
+    else if (rising) panel.classList.add('is-list-locked');
   }
 
-  function onTouchEnd() {
-    if (drag?.content) end();
+  /** @param {Event} event */
+  function onTouchEnd(event) {
+    if (drag?.content) end(event.timeStamp);
   }
 
   panel.addEventListener('touchstart', event => {
     if (!active || event.touches.length !== 1 || inDragZone(event.target)) return;
     if (drag) release(); // a gesture whose end was never delivered
     const touch = event.touches[0];
-    begin(touch.clientX, touch.clientY, event.timeStamp, true);
     const target = event.target;
+    begin(touch.clientX, touch.clientY, event.timeStamp, true, target);
     if (drag && target) {
       drag.touchTarget = target;
       target.addEventListener('touchmove', onTouchMove, { passive: false });

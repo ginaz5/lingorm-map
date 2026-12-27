@@ -186,6 +186,8 @@ graph LR
 | `core/i18n.js` | zh/en translations and the `t()` helper |
 | `data/csv-parser.js` | CSV tokeniser + `parseCSV` + `normalizeStatus` (pure functions) |
 | `data/destinations.js` | Canonical country and destination taxonomy |
+| `data/location-search.js` | Query matching and ranking across names, labels, and notes |
+| `data/chinese-variants.js` | Traditional → Simplified table, loaded on the first Chinese search |
 | `services/submit.js` | Shared Netlify Forms POST and feedback reset |
 | `map/map.js` | Google / HERE map init, marker synchronization, selection clearing, and theme sync |
 | `map/viewport.js` | Map insets from the floating UI; centring and fit padding inside the uncovered map area; deferred focus until a provider is ready |
@@ -195,7 +197,8 @@ graph LR
 | `features/filter-chips.js` | Collection / category chip row that mirrors the filter selects |
 | `features/filter-sheet.js` | All-filters dialog (bottom sheet on mobile, centered on desktop) and the Filters badge |
 | `features/install-app.js` | Add to Home Screen menu entry: browser install prompt when offered, otherwise platform hint |
-| `features/favorites.js` | Favorite persistence and toggle behavior |
+| `features/favorites.js` | Favorite persistence, toggle behavior, and resolving a `?favs=` link |
+| `features/shared-favorites.js` | Banner that offers to add or skip the places in a `?favs=` link |
 | `features/forms.js` | Issue report modal, validation, and location-data loading |
 | `features/changelog-data.js` | Shared bilingual changelog release data |
 | `features/whats-new.js` | Three-item changelog modal preview state and rendering |
@@ -207,11 +210,12 @@ graph LR
 | `ui/side-panel.js` | Desktop side panel collapse |
 | `ui/place-detail.js` | Results ↔ place detail view switching inside the panel |
 | `ui/side-menu.js` | Navigation drawer dialog |
+| `ui/modal-dialog.js` | Backdrop dismissal for the issue report and What's New dialogs |
 
 ### Key constraints
 
 - **Keep secrets server-side; restrict browser SDK keys.** `/api/config` reads the map configuration from Netlify environment variables, so credentials are not committed or bundled into `dist/`. The Google Maps and HERE JavaScript SDK keys are nevertheless browser-visible by design and must be treated as public identifiers protected by application restrictions, API restrictions, quotas, and monitoring. Server-only credentials such as `NOTION_API_KEY` and `GOOGLE_PLACE_KEY` must never be returned by this endpoint.
-- **HERE as fallback, not primary.** If `GOOGLE_MAPS_KEY` / `GOOGLE_MAP_ID` are absent or the script load fails, the app transparently switches to HERE Maps.
+- **HERE as fallback, not primary.** If `GOOGLE_MAPS_KEY` / `GOOGLE_MAP_ID` are absent, the script load fails, or it does not finish within 12 seconds, the app transparently switches to HERE Maps.
 - **No framework.** Vanilla JS + Vite — no React/Vue/Angular. DOM updates are string-templated HTML re-renders (card list) or direct marker manipulation (map).
 
 ---
@@ -248,6 +252,8 @@ lingorm-map/
 │   │   └── i18n.js         # Translations (zh/en) and t()
 │   ├── data/
 │   │   ├── destinations.js # Canonical country/destination taxonomy
+│   │   ├── location-search.js # Search matching and ranking
+│   │   ├── chinese-variants.js # Traditional → Simplified table (loaded on demand)
 │   │   ├── csv-parser.js   # CSV tokenizer + parseCSV (pure functions)
 │   │   ├── location-categories.js, location-types.js # Category/type labels and filter values
 │   │   ├── exchange-rates.js, exchange-rates-1965*.js # SuperRich green/orange source contracts
@@ -263,6 +269,7 @@ lingorm-map/
 │   │   └── map-globals.d.ts # Ambient map SDK globals
 │   ├── features/
 │   │   ├── favorites.js    # Favorite persistence and toggles
+│   │   ├── shared-favorites.js # Add-or-skip banner for ?favs= links
 │   │   ├── destination-filter.js # Destination multi-select and persistence
 │   │   ├── collection-info.js # Label guide interactions
 │   │   ├── filter-chips.js # Collection / category chip row
@@ -282,6 +289,7 @@ lingorm-map/
 │       ├── bottom-sheet.js # Mobile draggable results sheet
 │       ├── side-panel.js   # Desktop panel collapse
 │       ├── place-detail.js # Place detail view in the panel
+│       ├── modal-dialog.js # Backdrop dismissal for the modal dialogs
 │       └── side-menu.js    # Navigation drawer
 ├── public/
 │   ├── manifest.webmanifest # Web app manifest (installable, no service worker)
@@ -296,7 +304,7 @@ lingorm-map/
 │       ├── exchange-rates-1965-dispatch.mjs # Scheduled dispatcher for the orange Actions workflow
 │       └── _shared/        # Shared exchange-rate contracts, storage, breakers and source guards
 ├── .github/workflows/
-│   ├── test.yml            # CI check `test`: typecheck, npm test, Python transport test
+│   ├── test.yml            # CI check `test`: typecheck, npm test, Python transport test, browser smoke tests
 │   └── exchange-rates-1965.yml # Orange collector (workflow_dispatch, main only)
 ├── data/
 │   ├── locations.csv       # validated formal Notion export snapshot
@@ -384,11 +392,22 @@ npm test
 
 Expected: all tests pass with 0 failures.
 
+### Browser smoke tests
+
+```bash
+npx playwright install chromium   # first run only
+npm run test:browser              # builds the site, then tests it at phone and desktop sizes
+```
+
+These run the production build in Chromium with every API and map SDK replaced
+by a local stand-in, so they need no keys and never contact a real service.
+
 ### Pre-deploy verification
 
 ```bash
 npm run typecheck
 npm test
+npm run test:browser
 npm run build      # outputs to dist/
 ```
 
@@ -574,6 +593,7 @@ site errors. This is the only public contribution flow.
 ```bash
 npm test                                                     # every tests/*.test.mjs
 python3 -I -B tests/exchange-rates-1965-python-http.test.py  # offline Python transport test
+npm run test:browser                                         # tests/browser/*.spec.mjs in Chromium
 ```
 
 The table below lists the core UI, data and function suites; `tests/` also covers

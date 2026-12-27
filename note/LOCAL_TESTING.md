@@ -161,7 +161,7 @@ http://localhost:8888
 - 左上角選單（抽屜）在 320px、390px 與桌機寬度下，中英文完整顯示；開啟時搜尋列、chip 與定位鍵淡出，抽屜旁不露出半截元件；語言（中文｜English）與主題（淺色｜深色）兩個選項都顯示、目前值反白，點選各選項會直接套用對應值，點目前選項不變；設定即時生效且選單保持開啟，關閉後焦點回到 ☰；粉絲資源、問題回報會先關閉選單再開啟對話框；Escape／點背景可關閉
 - 目的地可跨國複選，國家 checkbox 能全選／取消子目的地，部分選取時顯示 indeterminate
 - 目的地變更立即套用，重新整理後保留，且地圖自動縮放至全部篩選結果
-- 手機版 bottom sheet：拖曳把手或標頭可在 peek／half／full 間切換，快速滑動會跳到下一段；half 時在清單上往上滑會展開，full 時清單可捲動、捲到頂再往下拉會收合；點把手切換 half／full。實機（iOS Safari、Android Chrome）都要測
+- 手機版 bottom sheet：拖曳把手或標頭可在 peek／half／full 間切換，快速滑動會跳到下一段；half 時在清單上往上滑會展開，full 時清單可捲動，捲到頂後同一次手勢繼續往下拉會收合；慢拖約 70px 即換段；點把手切換 half／full。實機（iOS Safari、Android Chrome）都要測
 - 點列表卡片後，即使該地點在 zoom 15 仍落在群聚內，也會出現較大的「已選取」圖釘；返回清單後圖釘消失
 - 手機版 320px／390px：點地圖標記或列表卡片後，sheet 升到 half，地點落在 sheet 與搜尋列之間的可見地圖中央；點標記維持原縮放、點卡片縮放到 15。Google Maps 與 HERE 都要確認。回歸測試：`node --test tests/place-focus.test.mjs tests/bottom-sheet.test.mjs`
 - 手機開啟地點後單指拖曳地圖：sheet 降到 peek，只顯示一行地點名稱；點把手回到 half（peek→half→full）
@@ -191,6 +191,7 @@ http://localhost:8888
 npm run typecheck
 npm test
 python3 -I -B tests/exchange-rates-1965-python-http.test.py
+npm run test:browser   # 第一次先執行 npx playwright install chromium
 npm run build
 git status --short
 git add <changed-files>
