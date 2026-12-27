@@ -444,25 +444,9 @@ function clusterRenderer({ count, position, markers }) {
 }
 
 /**
- * Whether every leaf data point inside a HERE cluster is a currency-exchange
- * location (Phase D2). HERE's `H.clustering.ICluster` exposes `forEachDataPoint`
- * to walk its leaves recursively; this helper takes that iterator function
- * directly (rather than the cluster object) so it can be unit-tested without
- * the HERE Maps runtime.
- * @param {(callback: (dataPoint: {getData: () => any}) => void) => void} forEachDataPoint
- * @returns {boolean}
- */
-export function isExchangeOnlyDataPoints(forEachDataPoint) {
-  let sawDataPoint = false;
-  let allExchange = true;
-  forEachDataPoint(dataPoint => {
-    sawDataPoint = true;
-    if (dataPoint?.getData?.()?.isExchange !== true) allExchange = false;
-  });
-  return sawDataPoint && allExchange;
-}
-
-/**
+ * Brand shared by every leaf data point of a HERE cluster, or null when it is
+ * mixed, empty, or holds a non-exchange place. Takes the cluster's
+ * `forEachDataPoint` iterator so it can be tested without the HERE runtime.
  * @param {(callback:(dataPoint:{getData:()=>any})=>void)=>void} forEachDataPoint
  * @returns {'green'|'orange'|null}
  */

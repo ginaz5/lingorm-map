@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
-import { isExchangeOnlyCluster, isExchangeOnlyDataPoints, makeMarkerContent } from '../src/map/map.js';
+import { isExchangeOnlyCluster, makeMarkerContent } from '../src/map/map.js';
 import { buildPlaceDetailContent, compactCardNotes, renderList } from '../src/ui/render.js';
 import { state } from '../src/core/state.js';
 
@@ -129,19 +129,6 @@ test('Google cluster renderer colors a cluster green only when every marker is a
   assert.equal(isExchangeOnlyCluster([fakeClusteredMarker(true), fakeClusteredMarker(false)]), false);
   assert.equal(isExchangeOnlyCluster([fakeClusteredMarker(false)]), false);
   assert.equal(isExchangeOnlyCluster([]), false);
-});
-
-function fakeDataPoint(isExchange) {
-  return { getData: () => ({ isExchange }) };
-}
-
-test('HERE cluster theme colors a cluster green only when every leaf data point is an exchange location', () => {
-  const forEachOf = points => callback => points.forEach(callback);
-
-  assert.equal(isExchangeOnlyDataPoints(forEachOf([fakeDataPoint(true), fakeDataPoint(true)])), true);
-  assert.equal(isExchangeOnlyDataPoints(forEachOf([fakeDataPoint(true), fakeDataPoint(false)])), false);
-  assert.equal(isExchangeOnlyDataPoints(forEachOf([fakeDataPoint(false)])), false);
-  assert.equal(isExchangeOnlyDataPoints(forEachOf([])), false);
 });
 
 test('list card notes drop blank separator lines; place detail keeps notes as authored', () => {

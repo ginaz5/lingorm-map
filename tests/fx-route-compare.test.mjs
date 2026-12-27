@@ -118,7 +118,7 @@ function quoteOrange() {
       USD_1965: { denom: 'USD_1965', rateScaledE6: 33_040_000, displayDecimals: 2, unavailableReason: null },
       TWD_1965: { denom: 'TWD_1965', rateScaledE6: 1_020_000, displayDecimals: 2, unavailableReason: null },
     } } },
-    expiresAtMs: Date.now() + 60_000, loading: false, reason: null, retryAtMs: null,
+    expiresAtMs: Date.now() + 60_000, reason: null,
   } };
 }
 

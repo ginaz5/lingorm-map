@@ -28,13 +28,6 @@
  * @property {Record<Denom, RateCell>} rates
  */
 /**
- * @typedef {Object} BranchDetail
- * @property {number} officialId
- * @property {number} lat
- * @property {number} lng
- * @property {string|null} googleLink
- */
-/**
  * @typedef {Object} ParsedRate
  * @property {number} rateScaledE6
  * @property {number} displayDecimals
@@ -62,15 +55,6 @@ export const SOURCE_DENOMS = Object.freeze({
   USD_50: Object.freeze({ unit: 'USD', denomRem: '50' }),
   TWD: Object.freeze({ unit: 'TWD', denomRem: '2000 - 100' }),
 });
-
-/** Both forms observed in live data; anything else is dropped. */
-export const GOOGLE_MAPS_HOSTS = Object.freeze([
-  'maps.app.goo.gl',
-  'goo.gl',
-  'www.google.com',
-  'google.com',
-  'maps.google.com',
-]);
 
 /**
  * Verified against all 26 branches on 2026-09-09 (plan §2.2).
@@ -128,48 +112,11 @@ export function parseRateText(text) {
   };
 }
 
-/**
- * @param {unknown} value
- * @returns {string|null} the trimmed original when it is an https Google Maps URL
- */
-export function normalizeGoogleLink(value) {
-  if (typeof value !== 'string') return null;
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  let url;
-  try {
-    url = new URL(trimmed);
-  } catch {
-    return null;
-  }
-  if (url.protocol !== 'https:') return null;
-  if (!GOOGLE_MAPS_HOSTS.includes(url.hostname)) return null;
-  return trimmed;
-}
-
 /** @param {unknown} value @returns {string|null} */
 export function normalizeBranchCode(value) {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
   return BRANCH_CODE_PATTERN.test(trimmed) ? trimmed : null;
-}
-
-/**
- * Strict numeric coordinate. `Number('')` is 0, which would silently place a
- * branch off the coast of Africa, so blank and non-numeric input is rejected
- * rather than coerced.
- * @param {unknown} value
- * @param {number} limit
- * @returns {number|null}
- */
-function toCoordinate(value, limit) {
-  const text = typeof value === 'number' ? String(value) : value;
-  if (typeof text !== 'string') return null;
-  const trimmed = text.trim();
-  if (!/^-?\d+(?:\.\d+)?$/.test(trimmed)) return null;
-  const parsed = Number(trimmed);
-  if (!Number.isFinite(parsed) || parsed < -limit || parsed > limit) return null;
-  return parsed;
 }
 
 /** @param {unknown} value @returns {number|null} */
@@ -195,26 +142,6 @@ export function parseBranchOptions(payload) {
     ids.push(officialId);
   }
   return ids.length > 0 ? ids : null;
-}
-
-/**
- * `GET /branch-client/{id}` returns a success envelope with details in `data`.
- * `address` is a source display string and is
- * intentionally dropped; branch names and addresses come from Notion.
- * @param {unknown} payload
- * @returns {BranchDetail|null}
- */
-export function parseBranchDetail(payload) {
-  if (!isSuccessfulResponse(payload) || !isPlainObject(payload.data)) return null;
-  const detail = payload.data;
-  const officialId = toOfficialId(detail.id);
-  if (officialId === null) return null;
-
-  const lat = toCoordinate(detail.latitude, 90);
-  const lng = toCoordinate(detail.longitude, 180);
-  if (lat === null || lng === null) return null;
-
-  return { officialId, lat, lng, googleLink: normalizeGoogleLink(detail.googleLink) };
 }
 
 /**

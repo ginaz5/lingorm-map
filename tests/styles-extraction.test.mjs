@@ -74,7 +74,6 @@ test('location card favorite heart is visible at every viewport; nav/maps button
     css,
     /@media\(max-width:700px\)\{\s*\.card-footer \.popup-nav-btn,\.card-footer \.popup-maps-btn\{display:inline-flex\}/,
   );
-  assert.doesNotMatch(css, /\.popup-footer\{[^}]*display:none/);
 });
 
 test('unused map-link and Leaflet styles are not kept', async () => {

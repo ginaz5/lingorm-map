@@ -5,7 +5,7 @@ import { state } from '../src/core/state.js';
 import { T } from '../src/core/i18n.js';
 import { parseCSV } from '../src/data/csv-parser.js';
 import { ORANGE_BRANCHES, BRANCH_QUOTE_TTL_MS, parseBranchQueryPayload } from '../src/data/exchange-rates-1965-branch.js';
-import { queryOrangeBranch, loadCachedBranchQuotes, getBranchQueryState, getExchangeRateCell1965, initBranchQueries, cancelBranchQueries, BRANCH_QUERY_API, BRANCH_CACHE_API } from '../src/features/exchange-rates-1965-branch.js';
+import { loadCachedBranchQuotes, getBranchQueryState, getExchangeRateCell1965, initBranchQueries, cancelBranchQueries, BRANCH_CACHE_API } from '../src/features/exchange-rates-1965-branch.js';
 import { cancelExchangeScheduling, isExchangeSortAvailable, syncExchangeControls } from '../src/features/exchange-rates.js';
 import { renderExchangeRates, buildPlaceDetailContent, sortVisibleIndexes } from '../src/ui/render.js';
 import { refreshPlaceDetail } from '../src/ui/place-detail.js';
@@ -79,34 +79,22 @@ function cachePayload(quotes = [payload().quote], overrides = {}) {
     controlVersion: uuid(1), quotes, ...overrides };
 }
 
-test('single-branch and shared-cache reads both abort after twelve seconds', async t => {
+test('a shared-cache read aborts after twelve seconds', async t => {
   harness(t);
-  let querySignal;
-  t.mock.method(globalThis, 'fetch', async (url, options) => {
-    assert.equal(url, BRANCH_QUERY_API);
-    querySignal = options.signal;
-    return new Promise((_, reject) => options.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true }));
-  });
-  const query = queryOrangeBranch(slug);
-  await Promise.resolve();
-  t.mock.timers.tick(11_999);
-  assert.equal(querySignal.aborted, false);
-  t.mock.timers.tick(1);
-  assert.equal(querySignal.aborted, true);
-  await query;
-  assert.equal(getBranchQueryState(slug).quote, null);
-
-  let cacheSignal;
+  let signal;
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     assert.equal(url, BRANCH_CACHE_API);
-    cacheSignal = options.signal;
+    signal = options.signal;
     return new Promise((_, reject) => options.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true }));
   });
-  const cache = loadCachedBranchQuotes();
+  const read = loadCachedBranchQuotes();
   await Promise.resolve();
-  t.mock.timers.tick(12_000);
-  assert.equal(cacheSignal.aborted, true);
-  await cache;
+  t.mock.timers.tick(11_999);
+  assert.equal(signal.aborted, false);
+  t.mock.timers.tick(1);
+  assert.equal(signal.aborted, true);
+  await read;
+  assert.equal(getBranchQueryState(slug), undefined);
 });
 
 test('cache reads render rates while missing branches use the same unavailable rows without manual controls', async t => {
@@ -160,61 +148,32 @@ test('cache disable invalidates orange quotes without touching green quotes', as
   assert.deepEqual(state.exchangeRatesBySlug.green, { preserved: true });
 });
 
-test('a failed manual request cannot erase a newer quote obtained by a concurrent cache read', async t => {
+test('a cache read with an older quote keeps the newer one', async t => {
   harness(t);
-  let finish;
-  t.mock.method(globalThis, 'fetch', async url => {
-    if (url === BRANCH_CACHE_API) return Response.json(cachePayload());
-    return new Promise(resolve => { finish = resolve; });
-  });
-  const manual = queryOrangeBranch(slug);
-  await Promise.resolve();
+  const older = payload().quote;
+  const newer = { ...older, completedAt: new Date(START + 1000).toISOString() };
+  let body = null;
+  t.mock.method(globalThis, 'fetch', async () => Response.json(body));
+  t.mock.timers.tick(1000);
+  body = cachePayload([newer]);
   await loadCachedBranchQuotes();
-  finish(Response.json(payload(slug, { quote: null, reason: 'busy', retryAfterSeconds: 2 }), { status: 202 }));
-  await manual;
-  assert.ok(getBranchQueryState(slug).quote);
-  assert.equal(getBranchQueryState(slug).loading, false);
-  assert.doesNotMatch(renderExchangeRates(row), /data-orange-query/);
+  body = cachePayload([older]);
+  await loadCachedBranchQuotes();
+  assert.equal(getBranchQueryState(slug).quote.completedAt, newer.completedAt);
 });
 
-for (const newGeneration of [false, true]) {
-  test(`a delayed manual success cannot replace a newer cached quote (${newGeneration ? 'new control' : 'same control'})`, async t => {
-    harness(t);
-    let finish;
-    const fresh = payload().quote;
-    fresh.completedAt = new Date(START + 1000).toISOString();
-    if (newGeneration) fresh.controlVersion = uuid(2);
-    t.mock.method(globalThis, 'fetch', async url => {
-      if (url === BRANCH_CACHE_API) return Response.json(cachePayload([fresh], { controlVersion: fresh.controlVersion }));
-      return new Promise(resolve => { finish = resolve; });
-    });
-    const manual = queryOrangeBranch(slug);
-    await Promise.resolve();
-    t.mock.timers.tick(1000);
-    await loadCachedBranchQuotes();
-    finish(Response.json(payload()));
-    await manual;
-    assert.equal(getBranchQueryState(slug).quote.completedAt, fresh.completedAt);
-    assert.equal(getBranchQueryState(slug).quote.controlVersion, fresh.controlVersion);
-  });
-}
-
-test('programmatic duplicate reads share a request; cards and popups use only that branch’s rates and time', async t => {
+test('concurrent cache reads share a request; cards and details use only that branch’s rates and time', async t => {
   harness(t);
   let finish;
-  const fetch = t.mock.method(globalThis, 'fetch', (url, options) => {
-    assert.equal(url, BRANCH_QUERY_API);
-    assert.equal(options.method, 'POST');
-    assert.deepEqual(JSON.parse(options.body), { slug });
+  const fetch = t.mock.method(globalThis, 'fetch', url => {
+    assert.equal(url, BRANCH_CACHE_API);
     return new Promise(resolve => { finish = resolve; });
   });
-  const first = queryOrangeBranch(slug);
-  assert.equal(queryOrangeBranch(slug), first);
+  const first = loadCachedBranchQuotes();
+  assert.equal(loadCachedBranchQuotes(), first);
   await Promise.resolve();
   assert.equal(fetch.mock.callCount(), 1);
-  assert.match(renderExchangeRates(row), /匯率載入中/);
-  assert.doesNotMatch(renderExchangeRates(row), /data-orange-query|fx-query/);
-  finish(Response.json(payload()));
+  finish(Response.json(cachePayload()));
   await first;
   assert.equal(getExchangeRateCell1965(slug, 'USD_1965').rateScaledE6, 32_770_000);
   assert.equal(getExchangeRateCell1965(otherSlug, 'USD_1965'), null);
@@ -227,20 +186,18 @@ test('programmatic duplicate reads share a request; cards and popups use only th
     assert.match(html, /class="fx-checked"/);
     assert.doesNotMatch(html, /只比較已取得有效報價|fx-query/);
   }
-  await queryOrangeBranch(slug);
-  assert.equal(fetch.mock.callCount(), 1);
 });
 
 for (const provider of ['google', 'here']) {
-  test(`${provider} place detail loses expired manual quotes without touching green rates or fetching again`, async t => {
+  test(`${provider} place detail loses expired quotes without touching green rates`, async t => {
     const { listeners, document } = harness(t, () => refreshPlaceDetail());
     const body = { innerHTML: '', scrollTop: 0 };
     const detailElements = { 'place-detail': { hidden: false }, 'place-detail-body': body };
     document.getElementById = id => detailElements[id] ?? null;
     Object.assign(state, { provider, activeIdx: 0, map: null,
       exchangeRatesBySlug: { green: { rates: { USD_100: { rateScaledE6: 33_000_000 } } } }, exchangeHasUsableSnapshot: true });
-    const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(payload()));
-    await queryOrangeBranch(slug);
+    t.mock.method(globalThis, 'fetch', async () => Response.json(cachePayload()));
+    await loadCachedBranchQuotes();
     state.exchangeSort = 'USD_1965';
     refreshPlaceDetail();
     assert.match(body.innerHTML, /32\.77 THB/);
@@ -252,27 +209,8 @@ for (const provider of ['google', 'here']) {
     assert.equal(state.exchangeSort, 'default');
     assert.equal(state.exchangeHasUsableSnapshot, true);
     assert.equal(state.exchangeRatesBySlug.green.rates.USD_100.rateScaledE6, 33_000_000);
-    assert.equal(fetch.mock.callCount(), 1);
     assert.doesNotMatch(body.innerHTML, /data-orange-query|fx-query/);
     assert.equal((body.innerHTML.match(/暫無報價/g) || []).length, 2);
-  });
-}
-
-for (const reason of ['busy', 'cooldown', 'disabled', 'unavailable']) {
-  test(`${reason} disables repeat clicks until retry time, then permits a manual retry only`, async t => {
-    harness(t);
-    const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(payload(slug, {
-      quote: null, reason, retryAfterSeconds: 2, enabled: reason === 'disabled' ? false : true,
-    }), { status: reason === 'busy' ? 202 : 503 }));
-    await queryOrangeBranch(slug);
-    assert.equal(getBranchQueryState(slug).reason, reason);
-    assert.equal(isExchangeSortAvailable('USD_1965'), false);
-    await queryOrangeBranch(slug);
-    assert.equal(fetch.mock.callCount(), 1);
-    t.mock.timers.tick(2_000);
-    assert.equal(fetch.mock.callCount(), 1);
-    await queryOrangeBranch(slug);
-    assert.equal(fetch.mock.callCount(), 2);
   });
 }
 
@@ -293,39 +231,44 @@ test('client response validation rejects swapped identities, wrong control, stal
   assert.equal(parseBranchQueryPayload(input, slug).quote.branch.cookie, undefined);
 });
 
-test('invalid/network responses expose no rates and never automatically retry', async t => {
+test('invalid and failed cache responses expose no rates', async t => {
   harness(t);
-  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response('invalid JSON'));
-  await queryOrangeBranch(slug);
-  assert.equal(getBranchQueryState(slug).quote, null);
-  assert.equal(getBranchQueryState(slug).loading, false);
-  t.mock.timers.tick(60_000);
-  assert.equal(fetch.mock.callCount(), 1);
+  for (const respond of [
+    async () => new Response('invalid JSON'),
+    async () => Response.json(cachePayload([{ ...payload().quote, controlVersion: uuid(2) }])),
+    async () => { throw new TypeError('network'); },
+  ]) {
+    t.mock.method(globalThis, 'fetch', respond);
+    await loadCachedBranchQuotes();
+    assert.equal(getBranchQueryState(slug), undefined);
+    assert.equal((renderExchangeRates(row).match(/暫無報價/g) || []).length, 2);
+  }
 });
 
-test('newer disable invalidates other quotes and a delayed older response cannot restore them', async t => {
+test('a delayed older response cannot restore quotes after a newer disable', async t => {
   harness(t);
-  let finishOld;
-  const fetch = t.mock.method(globalThis, 'fetch', async (_url, options) => {
-    const target = JSON.parse(options.body).slug;
-    if (target === slug) return new Promise(resolve => { finishOld = resolve; });
-    return Response.json(payload(target, { enabled: false, quote: null, reason: 'disabled', controlVersion: uuid(2),
-      checkedAt: new Date(START + 1000).toISOString(), retryAfterSeconds: 60 }));
-  });
-  const old = queryOrangeBranch(slug);
-  await Promise.resolve();
-  await queryOrangeBranch(otherSlug);
-  finishOld(Response.json(payload()));
-  await old;
+  const old = cachePayload();
+  let body = old;
+  t.mock.method(globalThis, 'fetch', async () => Response.json(body));
+  await loadCachedBranchQuotes();
+  assert.ok(getBranchQueryState(slug).quote);
+
+  t.mock.timers.tick(1000);
+  body = cachePayload([], { enabled: false, controlVersion: uuid(2) });
+  await loadCachedBranchQuotes();
+  assert.equal(getBranchQueryState(slug).quote, null);
+
+  body = old;
+  await loadCachedBranchQuotes();
   assert.equal(state.exchange1965BranchControlVersion, uuid(2));
+  assert.equal(state.exchange1965Enabled, false);
   assert.equal(getBranchQueryState(slug).quote, null);
-  assert.equal(fetch.mock.callCount(), 2);
 });
 
-test('orange sorting puts quoted branches first without inventing rates for unqueried branches', async t => {
+test('orange sorting puts quoted branches first without inventing rates for the others', async t => {
   harness(t);
-  t.mock.method(globalThis, 'fetch', async () => Response.json(payload()));
-  await queryOrangeBranch(slug);
+  t.mock.method(globalThis, 'fetch', async () => Response.json(cachePayload()));
+  await loadCachedBranchQuotes();
   state.data = [{ ...row, id: otherSlug }, row, { ...row, id: 'regular' }];
   state.visIdx = [0, 1, 2];
   assert.deepEqual(sortVisibleIndexes(state.visIdx, 'USD_1965'), [1, 0, 2]);
@@ -335,19 +278,17 @@ test('orange sorting puts quoted branches first without inventing rates for unqu
   }
 });
 
-test('cancelling exchange scheduling also aborts orange branch queries', async t => {
+test('cancelling exchange scheduling also aborts the orange cache read', async t => {
   harness(t);
-  let querySignal;
-  t.mock.method(globalThis, 'fetch', async (url, options) => {
-    assert.equal(url, BRANCH_QUERY_API);
-    querySignal = options.signal;
+  let signal;
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    signal = options.signal;
     return new Promise((_, reject) => options.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true }));
   });
-  const query = queryOrangeBranch(slug);
+  const read = loadCachedBranchQuotes();
   await Promise.resolve();
-  assert.equal(getBranchQueryState(slug)?.loading, true);
+  assert.equal(signal.aborted, false);
   cancelExchangeScheduling();
-  assert.equal(querySignal.aborted, true);
-  assert.equal(getBranchQueryState(slug)?.loading, false);
-  await query;
+  assert.equal(signal.aborted, true);
+  await read;
 });

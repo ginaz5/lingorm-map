@@ -9,7 +9,6 @@ import { fileURLToPath } from 'node:url';
 import {
   FORMAL_DATA_SOURCE_ID,
   assertAllowedDataSource,
-  validateCandidatePayload,
 } from './location-verification-core.mjs';
 import {
   CURRENT_FORMAL_LOCATION_PROPERTIES,
@@ -43,34 +42,6 @@ const SECURITY_HEADERS = Object.freeze({
   'x-content-type-options': 'nosniff',
   'x-frame-options': 'DENY',
 });
-
-function parseCandidate(value) {
-  const text = String(value || '').trim();
-  if (!text) return { present: false, valid: true };
-  if (!text.startsWith('lv2:')) {
-    return { present: true, valid: false, error: 'Unsupported envelope' };
-  }
-  try {
-    const payload = validateCandidatePayload(
-      JSON.parse(text.slice('lv2:'.length))
-    );
-    return {
-      present: true,
-      valid: true,
-      result: payload.result,
-      reviewRunId: payload.reviewRunId,
-      reviewExpiresAt: payload.reviewExpiresAt || null,
-      expired: payload.reviewExpiresAt
-        ? Date.parse(payload.reviewExpiresAt) <= Date.now()
-        : false,
-      placeId: payload.placeId || null,
-      coordinateReviewRequired:
-        payload.coordinateReviewRequired === true,
-    };
-  } catch {
-    return { present: true, valid: false, error: 'Invalid payload' };
-  }
-}
 
 function schemaMismatchDetails(schema) {
   return currentFormalSchemaIssueMessages(schema).join('; ');
@@ -210,13 +181,7 @@ function sanitizeResolvePreview(result) {
       query: result.resolver.query,
       candidateSource: result.resolver.candidateSource,
       apiMode: result.resolver.apiMode,
-      reviewRunId: result.resolver.reviewRunId,
-      reviewExpiresAt: result.resolver.reviewExpiresAt,
-      coordinateReviewRequired:
-        result.proposedPatch['Candidate Payload']
-          ? parseCandidate(result.proposedPatch['Candidate Payload'])
-              .coordinateReviewRequired === true
-          : false,
+      coordinateReviewRequired: result.resolver.coordinateReviewRequired === true,
       candidates: result.resolver.candidates.map((candidate) => ({
         placeId: candidate.placeId,
         name: candidate.name,
@@ -447,7 +412,6 @@ export function createDefaultUiOperations({
       return resolvePageDryRun({
         pageReference: pageId,
         googlePlacesKey,
-        placesApiMode: 'legacy',
         notionApiKey,
         expectedDataSourceId,
         fetchImpl,

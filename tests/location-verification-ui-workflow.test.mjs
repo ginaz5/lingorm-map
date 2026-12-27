@@ -209,6 +209,5 @@ test('the server contains no Notion mutation implementation or write secret', ()
   assert.doesNotMatch(serverSource, /applyPageConfirm/);
   assert.doesNotMatch(serverSource, /coordinateCorrectionPageConfirm/);
   assert.doesNotMatch(serverSource, /commitFormalApprovalPlan/);
-  assert.match(serverSource, /placesApiMode: 'legacy'/);
   assert.match(serverSource, /filter\(\(item\) => item\.reviewNeeded\)/);
 });

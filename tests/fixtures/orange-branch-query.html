@@ -103,7 +103,7 @@
   state.exchange1965Branches = mode === 'missing' ? {} : { [orange]: {
     quote: available || mode === 'expired' ? orangeQuote : null,
     expiresAtMs: mode === 'expired' ? now - 1 : quoteExpiryMs(now),
-    loading, reason: null, retryAtMs: null,
+    reason: null,
   } };
   const selected = query.get('sort');
   state.exchangeSort = ['USD_100', 'USD_50', 'USD_1965'].includes(selected) ? selected : 'default';

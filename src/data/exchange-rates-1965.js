@@ -37,13 +37,6 @@
  * @property {number|null} sourceUpdatedAtMs raw `data.update_time`; semantics UNVERIFIED (plan §7.2)
  */
 /**
- * @typedef {Object} BranchListEntry1965
- * @property {string} code the `branch_no` used by exchange-rate/get
- * @property {string} name source display string, for human cross-checking only
- * @property {string} companyCode
- * @property {boolean} isDefault
- */
-/**
  * @typedef {Object} ParsedRate1965
  * @property {number} rateScaledE6
  * @property {number} displayDecimals
@@ -79,13 +72,6 @@ export const SOURCE_DENOMS_1965 = Object.freeze({
 });
 
 /**
- * Tenant code for SuperRich 1965 inside the shared `/spr/*` backend. 38 of the
- * 39 branch-list entries carry this; `E52-01` (Terminal 21 Pattaya) carries
- * `E52` and its inclusion is a Phase A1 decision, not an assumption.
- */
-export const COMPANY_CODE_1965 = 'A04';
-
-/**
  * `branch_no` shapes observed 2026-09-09: two digits ("00", "51", "64") plus
  * one prefixed form ("E52-01"). Anything else is rejected rather than guessed.
  */
@@ -105,18 +91,6 @@ function isPlainObject(value) {
  */
 function isSuccessfulRateResponse(value) {
   return isPlainObject(value) && value.status_code === 200 && value.code === 'SUCCESS';
-}
-
-/**
- * `exchange-rate/branch-list` answers with `code: "200"`, NOT `"SUCCESS"`.
- * The two endpoints of the same API disagree on the envelope, so they get
- * separate checks instead of one shared helper that would have to accept both
- * and therefore accept the wrong one.
- * @param {unknown} value
- * @returns {value is Record<string, unknown>}
- */
-function isSuccessfulBranchListResponse(value) {
-  return isPlainObject(value) && value.status_code === 200 && (value.code === '200' || value.code === 'SUCCESS');
 }
 
 /**
@@ -289,48 +263,4 @@ export function parseBranchExchange1965(payload, options) {
       TWD_1965: rates.TWD_1965 ?? unavailableCell('TWD_1965', 'missing'),
     },
   };
-}
-
-/**
- * `POST /spr/front/exchange-rate/branch-list` — the branch picker behind the
- * official page, and the only place `branch_no` values exist.
- *
- * `branch_group_no` is blank on every observed entry, so this response cannot
- * distinguish Our Branch from Partner Branch; that split has to come from
- * `/spr/front/branches`'s `groups[]` (plan §2.3). `name` is kept only so a
- * human can cross-check against that other endpoint — it is a source display
- * string and must never be rendered.
- *
- * @param {unknown} payload
- * @returns {BranchListEntry1965[]|null} null when the payload breaks the contract
- */
-export function parseBranchList1965(payload) {
-  if (!isSuccessfulBranchListResponse(payload) || !isPlainObject(payload.data)) return null;
-  const datas = payload.data.datas;
-  if (!Array.isArray(datas) || datas.length === 0) return null;
-
-  /** @type {BranchListEntry1965[]} */
-  const entries = [];
-  /** @type {Set<string>} */
-  const seen = new Set();
-
-  for (const entry of datas) {
-    if (!isPlainObject(entry)) return null;
-    const code = normalizeBranchNo(entry.code);
-    if (code === null || seen.has(code)) return null;
-    if (typeof entry.name !== 'string' || entry.name.trim() === '') return null;
-    if (typeof entry.company_code !== 'string' || entry.company_code.trim() === '') return null;
-    seen.add(code);
-    entries.push({
-      code,
-      name: entry.name.trim(),
-      companyCode: entry.company_code.trim(),
-      isDefault: entry.is_default === true,
-    });
-  }
-
-  // `total` is advisory, but a mismatch means the caller silently paginated.
-  if (typeof payload.data.total === 'number' && payload.data.total !== entries.length) return null;
-
-  return entries;
 }
