@@ -4,7 +4,6 @@ import { readFile } from 'node:fs/promises';
 import { state } from '../src/core/state.js';
 import { lang, setLang, T } from '../src/core/i18n.js';
 import { loadLocations } from '../src/features/forms.js';
-import { initFilterChips, syncChipOverflow } from '../src/features/filter-chips.js';
 import { syncExchangeControls, expireExchangeRates, applyExchangeRatesPayload } from '../src/features/exchange-rates.js';
 import { expireBranchQueries, getBranchQueryState } from '../src/features/exchange-rates-1965-branch.js';
 import { formatExchangeCheckedAt, renderExchangeRates, renderList } from '../src/ui/render.js';
@@ -25,8 +24,6 @@ function setup(t) {
     'cat-filter': element({ value: '' }), 'label-filter': element({ value: 'Currency Exchange' }),
     'exchange-sort': element({ value: 'default', options: [{ value: 'default' }, { value: 'USD_100' }, { value: 'USD_50' }] }),
     'exchange-sort-hint': element(), 'exchange-sort-label': element(),
-    'filter-chips': element(), 'chip-row': element({ scrollWidth: 900, clientWidth: 320, scrollLeft: 0 }),
-    'chip-more-btn': element(),
   };
   const documentRoot = Object.assign(new EventTarget(), {
     getElementById: id => nodes[id] ?? null,
@@ -148,67 +145,6 @@ test('rate sorting remains discoverable in exchange context and recovers when qu
   assert.equal(nodes['exchange-sort'].hidden, true);
 });
 
-test('the more-filters control advances the row and disappears at its end or without overflow', t => {
-  const { nodes, documentRoot } = setup(t);
-  const moves = [];
-  nodes['chip-row'].scrollBy = options => moves.push(options);
-  initFilterChips({ documentRoot });
-  assert.equal(nodes['chip-more-btn'].hidden, false);
-  nodes['chip-more-btn'].dispatchEvent(new Event('click'));
-  assert.equal(moves[0].left, 224);
-  nodes['chip-row'].scrollLeft = 580;
-  nodes['chip-row'].dispatchEvent(new Event('scroll'));
-  assert.equal(nodes['chip-more-btn'].hidden, true);
-  nodes['chip-row'].scrollLeft = 0;
-  nodes['chip-row'].scrollWidth = 300;
-  syncChipOverflow(documentRoot);
-  assert.equal(nodes['chip-more-btn'].hidden, true);
-});
-
-test('hiding the focused more-filters control preserves keyboard focus after native blur', t => {
-  const { nodes, documentRoot } = setup(t);
-  const lastChip = element();
-  lastChip.focus = options => { documentRoot.activeElement = lastChip; lastChip.focusOptions = options; };
-  nodes['chip-row'].querySelector = () => lastChip;
-  let hidden = false;
-  Object.defineProperty(nodes['chip-more-btn'], 'hidden', {
-    get: () => hidden,
-    set(value) {
-      hidden = value;
-      // Chrome drops focus as soon as the currently focused button is hidden.
-      if (value && documentRoot.activeElement === this) documentRoot.activeElement = documentRoot.body;
-    },
-  });
-  documentRoot.activeElement = nodes['chip-more-btn'];
-  nodes['chip-row'].scrollLeft = 580;
-  syncChipOverflow(documentRoot);
-  assert.equal(nodes['chip-more-btn'].hidden, true);
-  assert.equal(documentRoot.activeElement, lastChip);
-  assert.deepEqual(lastChip.focusOptions, { preventScroll: true });
-
-  // Background overflow checks must not move focus from another control.
-  documentRoot.activeElement = nodes.search;
-  syncChipOverflow(documentRoot);
-  assert.equal(documentRoot.activeElement, nodes.search);
-});
-
-test('more-filters focus falls back to a static filter control when generated chips are absent', t => {
-  const { nodes, documentRoot } = setup(t);
-  nodes['chip-row'].querySelector = () => null;
-  nodes['chip-row'].scrollWidth = 300;
-  for (const id of ['dest-chip', 'filter-open-btn']) {
-    nodes[id] = element();
-    nodes[id].focus = () => { documentRoot.activeElement = nodes[id]; };
-  }
-  documentRoot.activeElement = nodes['chip-more-btn'];
-  syncChipOverflow(documentRoot);
-  assert.equal(documentRoot.activeElement, nodes['dest-chip']);
-  delete nodes['dest-chip'];
-  documentRoot.activeElement = nodes['chip-more-btn'];
-  syncChipOverflow(documentRoot);
-  assert.equal(documentRoot.activeElement, nodes['filter-open-btn']);
-});
-
 test('favorite controls expose translated add/remove labels, and page zoom stays available', async t => {
   const { nodes } = setup(t);
   const row = { id: green, nameEn: 'Fixture', nameZh: '測試', notesEn: '', notesZh: '', icon: '💱', lat: '13.7', lng: '100.5' };
@@ -229,7 +165,7 @@ test('favorite controls expose translated add/remove labels, and page zoom stays
 
 test('new recovery, availability and accessibility messages are translated in both languages', () => {
   for (const key of ['locations_load_failed', 'locations_load_hint', 'locations_retry',
-    'favorites_filter', 'favorite_add', 'favorite_remove', 'quick_filters_more',
+    'favorites_filter', 'favorite_add', 'favorite_remove',
     'fx_status_missing', 'fx_status_expired', 'fx_status_disabled', 'fx_status_outside_schedule', 'fx_sort_unavailable']) {
     assert.equal(typeof T.zh[key], 'string', key);
     assert.equal(typeof T.en[key], 'string', key);

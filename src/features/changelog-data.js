@@ -56,12 +56,12 @@ export const CHANGELOG = [
   {
     id: 'fix-013',
     title: {
-      zh: '更容易找到清單和篩選',
-      en: 'The list and filters are easier to find',
+      zh: '更容易找到換匯和清單',
+      en: 'Exchange and the list are easier to find',
     },
     description: {
-      zh: '餐廳、咖啡廳和換匯移到快速篩選的最前面。手機畫面下方多了「查看清單」，點一下就能打開。',
-      en: 'Restaurant, Cafe, and Currency Exchange now come first in the quick filters. On phones, tap View list at the bottom to open the list.',
+      zh: '換匯移到目的地旁邊，後面是地點標籤和類別，左右滑動就能看到全部。手機畫面下方多了「查看清單」，點一下就能打開。',
+      en: 'Currency Exchange now sits next to Destinations, followed by the labels and categories. Swipe sideways to see them all. On phones, tap View list at the bottom to open the list.',
     },
     badge: { zh: '改善', en: 'Improvement' },
     publishTime: Date.parse('2026-12-30T00:00:00Z'),

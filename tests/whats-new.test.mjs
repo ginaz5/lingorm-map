@@ -103,7 +103,7 @@ test('checkWhatsNew previews the current release with general update copy', () =
     assert.match(env.dom.elements['wn-list'].innerHTML, /新增使用說明/);
     assert.match(env.dom.elements['wn-list'].innerHTML, /從選單的「使用說明」就能重看/);
     assert.match(env.dom.elements['wn-list'].innerHTML, /換匯店改為選了才顯示/);
-    assert.match(env.dom.elements['wn-list'].innerHTML, /更容易找到清單和篩選/);
+    assert.match(env.dom.elements['wn-list'].innerHTML, /更容易找到換匯和清單/);
     // Earlier releases are only in the full changelog.
     assert.doesNotMatch(env.dom.elements['wn-list'].innerHTML, /手機上更容易拖曳清單/);
     assert.doesNotMatch(env.dom.elements['wn-list'].innerHTML, /地圖不再一直停在載入中/);
@@ -146,7 +146,7 @@ test('checkWhatsNew shows earlier visitors only the current release and refreshe
     assert.match(html, /New: how to use the map/);
     assert.match(html, /find it later under “How to use” in the menu/);
     assert.match(html, /Exchange branches show when you choose them/);
-    assert.match(html, /The list and filters are easier to find/);
+    assert.match(html, /Exchange and the list are easier to find/);
     assert.doesNotMatch(html, /The list is easier to drag on phones/);
     assert.doesNotMatch(html, /Bring USD or TWD\?/);
     assert.doesNotMatch(html, /Set it once for every branch/);

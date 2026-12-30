@@ -136,3 +136,21 @@ test('phones show what the map is and a named way into the list', async ({ page,
   await expect(page.locator('#panel')).toHaveAttribute('data-sheet', 'half');
   await expect(open).toBeHidden();
 });
+
+test('exchange sits beside Destinations, and the whole chip row can be reached', async ({ page, app }, testInfo) => {
+  await app.open();
+  const chips = page.locator('#chip-row .chip');
+  await expect(chips.nth(1)).toHaveId('dest-chip');
+  await expect(chips.nth(2)).toHaveText(/換匯/);
+  await expect(chips.nth(3)).toHaveText('LingOrm');
+  if (testInfo.project.name === 'mobile') {
+    await expect(chips.nth(2)).toBeInViewport({ ratio: 1 });
+    return;
+  }
+  // A plain wheel turns sideways here; there is no arrow button to click.
+  await page.setViewportSize({ width: 760, height: 800 });
+  await expect(chips.last()).not.toBeInViewport({ ratio: 1 });
+  await page.locator('#dest-chip').hover();
+  await page.mouse.wheel(0, 2000);
+  await expect(chips.last()).toBeInViewport({ ratio: 1 });
+});

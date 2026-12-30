@@ -24,21 +24,17 @@ import { EXCHANGE_TYPE } from './exchange-rates.js';
  * @property {string} icon
  * @property {number} count
  * @property {boolean} selected
- * @property {'everyday'|'collection'|'more'} group a divider separates groups
+ * @property {'exchange'|'collection'|'category'} group a divider separates groups
  */
-
-/** Categories shown before the collections; phones only fit about two. */
-const EVERYDAY_CATEGORIES = 2;
 
 const SELECT_IDS = Object.freeze({ type: 'label-filter', category: 'cat-filter' });
 
 /**
- * Build the chip list. Chips a new visitor understands come first: the two
- * largest categories and currency exchange. The collections follow in their
- * canonical order (their names are fan terms), then the other categories by
- * size. A collection whose label repeats a category label (e.g. currency
- * exchange) is left to the category chip so the row never shows two identical
- * chips.
+ * Build the chip list in the owner's order: currency exchange first, because
+ * its branches stay hidden until it is chosen, then the collections in their
+ * canonical order, then the categories by size. A collection whose label
+ * repeats a category label (e.g. currency exchange) is left to the category
+ * chip so the row never shows two identical chips.
  * @param {readonly LocationRow[]} rows public rows only
  * @param {'zh'|'en'} language
  * @param {{ category: string, type: string }} selected current select values
@@ -89,12 +85,10 @@ export function listFilterChips(rows, language, selected) {
 
   /** @param {{ value: string }} chip */
   const isExchange = chip => chip.value === EXCHANGE_TYPE;
-  const places = categoryChips.filter(chip => !isExchange(chip));
-  const everyday = [...places.slice(0, EVERYDAY_CATEGORIES), ...[...typeChips, ...categoryChips].filter(isExchange)];
   return [
-    ...everyday.map(chip => ({ ...chip, group: /** @type {const} */ ('everyday') })),
+    ...[...typeChips, ...categoryChips].filter(isExchange).map(chip => ({ ...chip, group: /** @type {const} */ ('exchange') })),
     ...typeChips.filter(chip => !isExchange(chip)).map(chip => ({ ...chip, group: /** @type {const} */ ('collection') })),
-    ...places.slice(EVERYDAY_CATEGORIES).map(chip => ({ ...chip, group: /** @type {const} */ ('more') })),
+    ...categoryChips.filter(chip => !isExchange(chip)).map(chip => ({ ...chip, group: /** @type {const} */ ('category') })),
   ];
 }
 
@@ -126,22 +120,6 @@ function createChipButton(documentRoot, chip) {
 
 let lastSignature = '';
 
-/** @param {Document} [documentRoot] */
-export function syncChipOverflow(documentRoot = document) {
-  const row = documentRoot.getElementById('chip-row');
-  const more = documentRoot.getElementById('chip-more-btn');
-  if (row && more) {
-    // Hiding the focused control can synchronously return focus to the body.
-    const moreWasFocused = documentRoot.activeElement === more;
-    more.hidden = row.scrollWidth - row.clientWidth - row.scrollLeft <= 2;
-    if (more.hidden && moreWasFocused) {
-      const target = /** @type {HTMLElement|null} */ (row.querySelector('.chip-list .chip:last-child'))
-        ?? documentRoot.getElementById('dest-chip') ?? documentRoot.getElementById('filter-open-btn');
-      target?.focus({ preventScroll: true });
-    }
-  }
-}
-
 /**
  * Sync the chip row (and the destination chip label) with the selects and
  * loaded data. Cheap to call on every filter pass: it skips unchanged rows.
@@ -167,10 +145,7 @@ export function renderFilterChips(documentRoot = document) {
     type: type.value || '',
   });
   const signature = JSON.stringify(chips);
-  if (signature === lastSignature && container.childElementCount > 0) {
-    syncChipOverflow(documentRoot);
-    return;
-  }
+  if (signature === lastSignature && container.childElementCount > 0) return;
   lastSignature = signature;
 
   // Keep keyboard focus on the same chip across the re-render.
@@ -187,7 +162,6 @@ export function renderFilterChips(documentRoot = document) {
     return [divider, button];
   });
   container.replaceChildren(...nodes);
-  syncChipOverflow(documentRoot);
 
   if (focusKey) {
     buttons.find(button => `${button.dataset.filter}|${button.dataset.value}` === focusKey)?.focus();
@@ -201,19 +175,14 @@ export function initFilterChips({ documentRoot = document, onDestinationClick } 
   const container = documentRoot.getElementById('filter-chips');
   if (!container) return null;
   const row = documentRoot.getElementById('chip-row');
-  const syncOverflow = () => syncChipOverflow(documentRoot);
-  row?.addEventListener('scroll', syncOverflow, { passive: true });
-  documentRoot.defaultView?.addEventListener('resize', syncOverflow);
-  if (typeof ResizeObserver !== 'undefined' && row) {
-    const observer = new ResizeObserver(syncOverflow);
-    observer.observe(row);
-    observer.observe(container);
-  }
-  documentRoot.getElementById('chip-more-btn')?.addEventListener('click', () => {
-    const reducedMotion = documentRoot.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    row?.scrollBy({ left: Math.max(160, row.clientWidth * 0.7), behavior: reducedMotion ? 'auto' : 'smooth' });
-  });
-  syncOverflow();
+  // The row scrolls sideways only. A plain mouse wheel has no sideways axis, so
+  // it moves the row too; without this, a mouse could not reach the last chips.
+  row?.addEventListener('wheel', event => {
+    if (event.ctrlKey || row.scrollWidth <= row.clientWidth || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+    event.preventDefault();
+    const pixels = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 16 : event.deltaY;
+    row.scrollBy({ left: pixels });
+  }, { passive: false });
 
   container.addEventListener('click', event => {
     const target = /** @type {Element|null} */ (event.target);

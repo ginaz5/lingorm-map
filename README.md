@@ -8,7 +8,7 @@ Lingorm 曼谷踩點地圖 — An interactive map of Bangkok locations spotted i
 
 ## Features
 
-- Map-first layout in the style of a maps app: full-screen map, floating search bar with one-tap category / exchange / collection chips, a draggable bottom sheet on phones (peek / half / full) and a collapsible side panel on desktop
+- Map-first layout in the style of a maps app: full-screen map, floating search bar with one-tap exchange / collection / category chips, a draggable bottom sheet on phones (peek / half / full) and a collapsible side panel on desktop
 - Guide card that opens once for everyone: what the map collects, what its symbols and labels mean, and four places to start; it can be reopened from the side menu
 - Interactive map with consistent brand-color emoji category markers
 - Card list with search, category, label (stored as `Type`), destination, and favorites filters; the full filter set lives in one Filters sheet
@@ -38,7 +38,7 @@ USD／TWD 指定面額買入價、橘色 marker／群聚，以及地點資訊面
 `workflow_dispatch` 保留手動維運。
 匯率更新時間固定標示泰國時間；每日排程時段只在缺價時與已知狀態一起顯示。換匯情境中無有效報價時，
 排序選單保留並說明暫時不可用。地點載入失敗提供保留搜尋與篩選的重試入口；
-快捷篩選列提供更多選項箭頭，清單操作按鈕至少 44×44px，並允許頁面縮放。
+快捷篩選列可左右滑動（滑鼠用滾輪），清單操作按鈕至少 44×44px，並允許頁面縮放。
 兩品牌分店面板在 USD（綠標 USD 100、橘標 USD 50/100）與 TWD 都有有效報價時，
 比較帶美金或台幣。未填匯率時會提示「換 USD 1,000，如果每美元成本（含手續費）低於 NT$32.35，帶美金通常較划算。」
 綠標兩種面額價格不同或缺 USD 50 報價時，提示會註明「全用百元鈔」。在地點資訊面板按
@@ -196,7 +196,7 @@ graph LR
 | `map/map-globals.d.ts` | Ambient types for dynamically loaded Google and HERE SDK globals |
 | `features/destination-filter.js` | Destination multi-select UI, country grouping, and persisted selection |
 | `features/collection-info.js` | Label guide hover, focus, click, and dismissal behavior |
-| `features/filter-chips.js` | Chip row that mirrors the filter selects: everyday categories and exchange first, then collections, then other categories |
+| `features/filter-chips.js` | Chip row that mirrors the filter selects: exchange first, then collections, then categories; a mouse wheel scrolls it sideways |
 | `features/filter-sheet.js` | All-filters dialog (bottom sheet on mobile, centered on desktop) and the Filters badge |
 | `features/install-app.js` | Add to Home Screen menu entry: browser install prompt when offered, otherwise platform hint |
 | `features/favorites.js` | Favorite persistence, toggle behavior, and resolving a `?favs=` link |
@@ -275,7 +275,7 @@ lingorm-map/
 │   │   ├── shared-favorites.js # Add-or-skip banner for ?favs= links
 │   │   ├── destination-filter.js # Destination multi-select and persistence
 │   │   ├── collection-info.js # Label guide interactions
-│   │   ├── filter-chips.js # Category / exchange / collection chip row
+│   │   ├── filter-chips.js # Exchange / collection / category chip row
 │   │   ├── filter-sheet.js # All-filters dialog and badge
 │   │   ├── home-reset.js   # Header title resets to the default view
 │   │   ├── install-app.js  # Add to Home Screen entry
