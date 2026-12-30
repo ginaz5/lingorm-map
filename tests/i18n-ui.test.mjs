@@ -191,7 +191,7 @@ test('label guide explains every label in both supported languages', () => {
   assert.equal(T.zh.collection_info_close, '關閉標籤說明');
   assert.equal(T.zh.collection_info_title, '標籤怎麼分類？');
   assert.match(T.zh.collection_info_lingorm, /劇集、綜藝節目取景地/);
-  assert.equal(T.zh.collection_info_jkr_picks, '粉絲分享的地點，必須得存個！');
+  assert.equal(T.zh.collection_info_jkr_picks, '同擔分享的地點，必須得存個！');
   assert.match(T.zh.collection_info_jkr_projects, /曾經或正在進行應援活動/);
   assert.match(T.zh.collection_info_admin, /特別留給她看的哈哈/);
 

@@ -24,7 +24,8 @@ test('a new visitor gets the guide once and can reopen it from the menu', async 
   await page.getByRole('button', { name: '使用說明' }).click();
   await expect(guide).toBeVisible();
   await guide.getByText('標籤是什麼意思？').click();
-  await expect(guide.getByText('粉絲分享的地點，必須得存個！')).toBeVisible();
+  await expect(guide.getByText('JKR 是 LingOrm 粉絲的名字。')).toBeVisible();
+  await expect(guide.getByText('同擔分享的地點，必須得存個！')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('#menu-btn')).toBeFocused();
 });

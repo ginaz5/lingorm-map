@@ -203,7 +203,7 @@ export const T = {
     collection_label_jkr_projects: 'JKR 應援',
     collection_label_admin: '留友看',
     collection_info_lingorm: 'LingOrm 曾造訪或公開分享，包含劇集、綜藝節目取景地等。',
-    collection_info_jkr_picks: '粉絲分享的地點，必須得存個！',
+    collection_info_jkr_picks: '同擔分享的地點，必須得存個！',
     collection_info_jkr_projects: '記錄曾經或正在進行應援活動的地點。',
     collection_info_admin: '純屬私心（笑）。跟我同行的友人也會用這地圖，這特別留給她看的哈哈。',
     collection_info_currency_exchange: '提供換匯服務的店家，可比較各分行匯率。',
@@ -270,6 +270,7 @@ export const T = {
     guide_pick_cafe: '咖啡廳',
     guide_pick_exchange: '換匯',
     guide_labels_title: '標籤是什麼意思？',
+    guide_jkr: 'JKR 是 LingOrm 粉絲的名字。',
     guide_start: '直接看地圖',
     // What's New modal
     whats_new_title: '✨ 最近更新',
@@ -548,6 +549,7 @@ export const T = {
     guide_pick_cafe: 'Cafes',
     guide_pick_exchange: 'Currency exchange',
     guide_labels_title: 'What do the labels mean?',
+    guide_jkr: 'JKR is the name for LingOrm fans.',
     guide_start: 'Go to the map',
     // What's New modal
     whats_new_title: '✨ Latest updates',
