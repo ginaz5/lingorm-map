@@ -52,7 +52,7 @@ four custom parameters. The open tag continues to contain exactly two.
 
 使用說明裡的「看飯圈用語整理」連到同一篇，但不在粉絲資源視窗內，不送 `fan_resource_click`。
 
-The guide's "More fan terms" link opens the same post but is outside this dialog,
+The guide's "More fan terms (in Chinese)" link opens the same post but is outside this dialog,
 so it does not emit `fan_resource_click`.
 
 `link_type`: `website` (前往網站／地圖清單), `source` (作者來源),
