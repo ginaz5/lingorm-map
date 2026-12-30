@@ -88,6 +88,12 @@ export function initGuide({ documentRoot = document, onPick }) {
     picked = { filter, value };
     close();
   });
+  // The card may already fill the screen, and nothing would show that the
+  // explanations continue below its edge.
+  const labels = /** @type {HTMLDetailsElement|null} */ (documentRoot.getElementById('guide-labels'));
+  labels?.addEventListener('toggle', () => {
+    if (labels.open) labels.scrollIntoView({ block: 'nearest' });
+  });
   // Escape and the backdrop only reach this event; they count as seen too.
   dialog.addEventListener('close', () => {
     markSeen();

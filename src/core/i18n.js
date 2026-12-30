@@ -270,7 +270,7 @@ export const T = {
     guide_pick_cafe: '咖啡廳',
     guide_pick_exchange: '換匯',
     guide_labels_title: '標籤是什麼意思？',
-    guide_jkr: 'JKR 是 LingOrm 粉絲的名字。',
+    guide_jkr: 'JKR 是 LingOrm 的官方粉絲名，全稱 Jao Kwam Rak，意思是「我的愛」。',
     guide_start: '直接看地圖',
     // What's New modal
     whats_new_title: '✨ 最近更新',
@@ -549,7 +549,7 @@ export const T = {
     guide_pick_cafe: 'Cafes',
     guide_pick_exchange: 'Currency exchange',
     guide_labels_title: 'What do the labels mean?',
-    guide_jkr: 'JKR is the name for LingOrm fans.',
+    guide_jkr: 'JKR is LingOrm’s official fan name. It stands for Jao Kwam Rak, meaning “My Love”.',
     guide_start: 'Go to the map',
     // What's New modal
     whats_new_title: '✨ Latest updates',
