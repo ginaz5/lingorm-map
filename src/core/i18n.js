@@ -265,7 +265,7 @@ export const T = {
     opt: '（選填）', cancel: '取消',
     // Guide ("How to use") modal
     guide_menu: '使用說明',
-    guide_intro: '收錄泰國演員 LingOrm（鄺玲玲與 Orm）去過或分享過的地點，還有粉絲推薦的店。',
+    guide_intro: '收錄泰國演員 LingOrm（Lingling 與 Orm）去過或分享過的地點，還有粉絲推薦的店。',
     guide_map_title: '地圖怎麼看',
     guide_cluster: '數字是附近的地點數，點一下放大。',
     guide_marker: '圖示是一個地點，點一下看介紹。',
