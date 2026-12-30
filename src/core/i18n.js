@@ -293,8 +293,9 @@ export const T = {
     // Navigation & location
     nav_btn: '導航',
     open_maps_btn: 'Maps',
-    locate_btn_label: '定位',
-    locate_snack: '✓ 已定位　點選地點後按「導航」即可開啟路線',
+    locate_btn_label: '附近地點',
+    locate_snack: '✓ 藍點是你的位置',
+    locate_none: (/** @type {number} */ km) => `✓ 已定位，但 ${km} 公里內沒有清單上的地點`,
     locate_err: '無法取得位置，請稍後再試。',
     locate_deny: '請允許位置存取權限後重試。',
     sheet_loading: '載入中…',
@@ -580,8 +581,9 @@ export const T = {
     // Navigation & location
     nav_btn: 'Navigate',
     open_maps_btn: 'Maps',
-    locate_btn_label: 'Locate me',
-    locate_snack: '✓ Located　Open a place and tap "Navigate" for directions',
+    locate_btn_label: 'Near me',
+    locate_snack: '✓ The blue dot is you',
+    locate_none: (/** @type {number} */ km) => `✓ Located, but no listed place is within ${km} km`,
     locate_err: 'Could not get your location. Please try again.',
     locate_deny: 'Please allow location access and retry.',
     sheet_loading: 'Loading…',

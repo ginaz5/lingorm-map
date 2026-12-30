@@ -255,6 +255,8 @@ header {
 .map-fab{width:48px;height:48px;display:grid;place-items:center;padding:0;border:1px solid var(--float-border);
   border-radius:50%;background:var(--canvas);color:var(--primary);box-shadow:var(--float-shadow);cursor:pointer;
   -webkit-tap-highlight-color:transparent;transition:background .15s}
+.map-fab.locate-btn{width:auto;display:flex;align-items:center;gap:6px;padding:0 16px 0 12px;border-radius:24px;
+  font:inherit;font-size:14px;font-weight:500;white-space:nowrap}
 .map-fab:hover{background:var(--surface)}
 .map-fab:focus-visible{outline:2px solid var(--brand-accent);outline-offset:2px}
 
@@ -283,7 +285,7 @@ header {
     stroke-linejoin:round;transition:transform .2s}
   [data-panel="collapsed"] .panel-toggle svg{transform:rotate(180deg)}
   .map-fabs{right:10px;bottom:118px}
-  .map-fab{width:40px;height:40px}
+  .map-fab{height:40px}
 }
 
 /* Mobile: draggable bottom sheet (src/ui/bottom-sheet.js sets --sheet-h,
@@ -873,7 +875,8 @@ header {
   max-width:calc(100vw - 32px);white-space:normal;text-align:center;line-height:1.45;
   opacity:0;pointer-events:none;transition:opacity .25s,transform .25s}
 .snackbar.show{opacity:1;transform:translateX(-50%) translateY(0)}
-@media(max-width:700px){.snackbar{bottom:calc(var(--sheet-visible,var(--sheet-peek)) + 26px)}}
+/* Above the map button (26px + 48px), but on screen when the sheet is full. */
+@media(max-width:700px){.snackbar{bottom:min(calc(var(--sheet-visible,var(--sheet-peek)) + 86px),calc(100dvh - 130px))}}
 
 /* Place actions: navigate and Google Maps buttons */
 .popup-actions{display:flex;flex-direction:row;align-items:center;gap:6px;justify-content:flex-end}
@@ -928,7 +931,7 @@ header {
 
 /* User location blue dot */
 .user-location-dot{width:18px;height:18px;border-radius:50%;background:#3b82f6;
-  border:2.5px solid #fff;box-shadow:0 2px 4px rgba(0,0,0,0.2);position:relative}
+  border:2.5px solid #fff;box-shadow:0 2px 4px rgba(0,0,0,0.2);position:relative;pointer-events:none}
 .user-location-dot::after{content:'';position:absolute;inset:-7px;border-radius:50%;
   background:rgba(59,130,246,.22);animation:pulse-ring 2s ease-out infinite}
 @keyframes pulse-ring{0%{transform:scale(.55);opacity:.9}100%{transform:scale(1.8);opacity:0}}

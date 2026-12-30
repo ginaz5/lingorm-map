@@ -207,7 +207,7 @@ graph LR
 | `features/guide.js` | "How to use" dialog: opens once in every browser, reopens from the side menu, and applies the starting filter they pick |
 | `changelog-page.js` | Full changelog page rendering, language, and theme controls |
 | `ui/render.js` | Card list HTML, place detail content, place selection, and map-independent filter rendering |
-| `ui/ui.js` | Theme primitives, snackbar, locate-me, navigation, and place sharing |
+| `ui/ui.js` | Theme primitives, snackbar, nearby places around the user, navigation, and place sharing |
 | `ui/layout.js` | Shared 700px mobile breakpoint |
 | `ui/bottom-sheet.js` | Mobile results sheet: snap points, drag gestures, tapping the header to open the list, CSS geometry variables |
 | `ui/side-panel.js` | Desktop side panel collapse |
@@ -288,7 +288,7 @@ lingorm-map/
 │   │   └── whats-new.js    # Changelog modal
 │   └── ui/
 │       ├── render.js       # Card list, place detail content, filter helpers
-│       ├── ui.js           # Theme, snackbar, locate me, navigation, share
+│       ├── ui.js           # Theme, snackbar, nearby places, navigation, share
 │       ├── layout.js       # Mobile breakpoint
 │       ├── bottom-sheet.js # Mobile draggable results sheet
 │       ├── side-panel.js   # Desktop panel collapse
@@ -324,7 +324,7 @@ lingorm-map/
 ├── tools/location-verification-ui/ # Local review UI for location verification
 ├── tests/                  # node:test suite plus one offline Python test
 ├── docs/                   # Current exchange-rate contracts and runbooks (index: docs/README.md); archive/ is history
-├── note/                   # TECH_DECISIONS, LOCAL_TESTING, analytics notes
+├── note/                   # TECH_DECISIONS, LOCAL_TESTING, analytics notes, share image source
 ├── jsconfig.json           # Strict incremental TypeScript checkJs configuration
 ├── vite.config.js          # Vite build config
 ├── build.sh                # Netlify pre-build: validates env vars, snapshot and branch mappings
