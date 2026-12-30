@@ -58,6 +58,8 @@ export function makeMapFirstDom({ width = 390, height = 800, mapTopBottom = 112 
     'sheet-handle': element(),
     'panel-toggle': element(),
     'panel-results': element(),
+    'panel-head': element(),
+    'result-meta': element(),
     'loc-list': element(),
     'place-detail': element({ hidden: true }),
     'place-detail-body': element(),
@@ -82,7 +84,7 @@ export function makeMapFirstDom({ width = 390, height = 800, mapTopBottom = 112 
     node.focus = options => { documentRoot.activeElement = node; node.focusOptions = options; };
   }
   elements.panel.append(elements['sheet-handle'], elements['panel-results'], elements['place-detail'], elements['panel-toggle']);
-  elements['panel-results'].append(elements['loc-list']);
+  elements['panel-results'].append(elements['panel-head'], elements['result-meta'], elements['loc-list']);
   elements['place-detail'].append(elements['place-detail-body']);
   elements['place-detail-body'].append(elements['place-detail-title']);
   return { elements, view, documentRoot, mediaQuery };

@@ -67,13 +67,13 @@ async function setup(t, slug = 'the-siam-hotel') {
   const opens = [], notices = [];
   let results = 0;
   const start = Function('state', 'initPlaceHistory', 'isPublicLocation', 'activateCard', 'showSnackbar', 't',
-    'clearActiveLocation', 'favoritesForUrl', `let placeNavigationInitialized = false; ${body}; return initPlaceNavigation;`)(
+    'clearActiveLocation', 'favoritesForUrl', 'isExchangeLocation', `let placeNavigationInitialized = false; ${body}; return initPlaceNavigation;`)(
     state, options => { navigation = initPlaceHistory(options); }, isPublicLocation,
     index => {
       opens.push(state.data[index].id);
       recordPlaceSelection(state.data[index].id);
     }, message => notices.push(message), key => key,
-    () => { results += 1; replacePlaceWithResults(); }, favoritesForUrl,
+    () => { results += 1; replacePlaceWithResults(); }, favoritesForUrl, () => false,
   );
   const jitterSource = main.match(/function applyCoordinateJitter\(\) \{[\s\S]*?\n\}/)?.[0];
   const rebuildSource = main.match(/function rebuild\(\) \{[\s\S]*?\n\}/)?.[0];
@@ -82,10 +82,10 @@ async function setup(t, slug = 'the-siam-hotel') {
   const markerCoordinates = [];
   const realRebuild = Function('state', 'buildCatFilter', 'buildTypeFilter', 'reconcileDestinationFilter',
     'renderDestinationFilter', 'applyFilters', 'setSheetSnap', 'buildMarkers', 'fitMapToVisibleLocations',
-    'initPlaceNavigation', 'offerSharedFavorites', 'showListFromTop', `${jitterSource}; ${rebuildSource}; return rebuild;`)(
+    'initPlaceNavigation', 'offerSharedFavorites', 'showListFromTop', 'pendingGuidePick', `${jitterSource}; ${rebuildSource}; return rebuild;`)(
     state, () => {}, () => {}, () => {}, () => {},
     () => { state.visIdx = state.data.map((_row, index) => index); }, () => {},
-    () => { markerCoordinates.push(state.data.map(row => [row.lat, row.lng])); }, () => {}, start, () => false, () => {},
+    () => { markerCoordinates.push(state.data.map(row => [row.lat, row.lng])); }, () => {}, start, () => false, () => {}, null,
   );
   let rebuilds = 0;
   const rebuild = () => {

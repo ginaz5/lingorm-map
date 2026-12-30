@@ -60,6 +60,8 @@ for (const width of [390, 1280]) {
       const dom = setup(width);
       addExchangeQuotes();
       state.exchangeSort = sort;
+      // main.js pairs every rate sort with the exchange label.
+      if (sort !== 'default') dom.elements['label-filter'].value = 'Currency Exchange';
       dom.elements['loc-list'].scrollTop = 480;
       setSheetSnap('peek');
       if (width > 700) setPanelCollapsed(true);

@@ -32,6 +32,7 @@ function makeEnvironment() {
     ['lingorm_pics', 'source'], ['lingorm_pics', 'website'],
     ['lingorm_music', 'source'], ['lingorm_music', 'website'],
     ['lingorm_feed_your_mind', 'source'], ['lingorm_feed_your_mind', 'website'],
+    ['fan_terms', 'source'], ['fan_terms', 'website'],
   ].map(([resourceId, linkType]) => {
     const card = element();
     card.setAttribute('data-resource-id', resourceId);
@@ -183,12 +184,12 @@ test('each resource link queues its card and link type without preventing naviga
   }
 });
 
-test('all seven cards have stable analytics IDs and all fifteen links have a defined type', async () => {
+test('all eight cards have stable analytics IDs and all seventeen links have a defined type', async () => {
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
   const cards = [...html.matchAll(/<article class="fan-resource" data-resource-id="([^"]+)">([\s\S]*?)<\/article>/g)];
   assert.deepEqual(cards.map(card => card[1]), [
     'lingorm_google_maps', 'lingorm_fanpage', 'loism', 'lingorm_news', 'lingorm_pics', 'lingorm_music',
-    'lingorm_feed_your_mind',
+    'lingorm_feed_your_mind', 'fan_terms',
   ]);
   for (const card of cards) {
     for (const link of card[2].matchAll(/<a\b[^>]*>/g)) {
@@ -205,7 +206,7 @@ test('resource links distinguish the Fanpage homepage from its schedule shortcut
   const dialog = html.match(/<dialog class="fan-resources-dialog"[\s\S]*?<\/dialog>/)?.[0];
   assert.ok(dialog);
   const links = [...dialog.matchAll(/<a\b[^>]*>/g)].map(match => match[0]);
-  assert.equal(links.length, 15);
+  assert.equal(links.length, 17);
   for (const [url, className] of [
     ['https://maps.app.goo.gl/eSnPtMYzPsqS3PjU7?g_st=i', 'fan-resource-visit'],
     ['https://www.threads.com/@___epoh___/post/DPv0bDVieSE', 'fan-resource-source'],
@@ -222,6 +223,8 @@ test('resource links distinguish the Fanpage homepage from its schedule shortcut
     ['https://www.threads.com/share/FL9IREfmh/', 'fan-resource-source'],
     ['https://lingormfeedyourmind.com/', 'fan-resource-visit'],
     ['https://www.threads.com/share/DZSk9W9bZ/', 'fan-resource-source'],
+    ['https://www.threads.com/@whatslulu/post/DC_CE6ZJMmG', 'fan-resource-visit'],
+    ['https://www.threads.com/@whatslulu', 'fan-resource-source'],
   ]) {
     const link = links.find(markup => markup.includes(`href="${url}"`));
     assert.ok(link, url);
@@ -267,4 +270,11 @@ test('the original map card keeps its author source beside the complete Google M
   assert.match(card, /href="https:\/\/www\.threads\.com\/@___epoh___\/post\/DPv0bDVieSE"/);
   assert.match(card, /data-i18n="fan_resources_map_source"/);
   assert.match(card, /data-i18n="fan_resources_map_open"/);
+});
+
+test('the guide and Fan Resources link to the same fan terms post', async () => {
+  const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  const guide = html.match(/<dialog class="modal guide"[\s\S]*?<\/dialog>/)?.[0] ?? '';
+  const card = html.match(/<article class="fan-resource" data-resource-id="fan_terms">[\s\S]*?<\/article>/)?.[0] ?? '';
+  for (const markup of [guide, card]) assert.ok(markup.includes('href="https://www.threads.com/@whatslulu/post/DC_CE6ZJMmG"'));
 });

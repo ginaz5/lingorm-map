@@ -12,7 +12,8 @@
  */
 /** @typedef {{ dateKey: string, publishTime: number, items: ChangelogItem[] }} ChangelogDateGroup */
 
-export const CURRENT_CHANGELOG_RELEASE_ID = '2026-12-27-list-drag-favorites-and-search';
+export const CURRENT_CHANGELOG_RELEASE_ID = '2026-12-30-first-visit-guide';
+const LIST_DRAG_RELEASE_ID = '2026-12-27-list-drag-favorites-and-search';
 const USD_TWD_RELEASE_ID = '2026-12-15-usd-twd-compare';
 const MAP_FIRST_RELEASE_ID = '2026-11-28-map-first-layout';
 const ORANGE_RATES_RELEASE_ID = '2026-10-31-orange-rates-home-and-resources';
@@ -25,6 +26,48 @@ const ORANGE_RATES_RELEASE_ID = '2026-10-31-orange-rates-home-and-resources';
  */
 export const CHANGELOG = [
   {
+    id: 'feat-029',
+    title: {
+      zh: '新增使用說明',
+      en: 'New: how to use the map',
+    },
+    description: {
+      zh: '介紹這張地圖收錄什麼、圖示和標籤代表什麼，也可以直接選想看的地點。打開網站時會自動顯示一次，之後從選單的「使用說明」就能重看。粉絲資源也新增了飯圈用語整理。',
+      en: 'It explains what is on the map and what the icons and labels mean, and lets you pick where to start. It opens by itself once; find it later under “How to use” in the menu. Fan Resources also links to a guide to fan terms.',
+    },
+    badge: { zh: '功能', en: 'Feature' },
+    publishTime: Date.parse('2026-12-30T00:00:00Z'),
+    releaseId: CURRENT_CHANGELOG_RELEASE_ID,
+  },
+  {
+    id: 'feat-030',
+    title: {
+      zh: '換匯店改為選了才顯示',
+      en: 'Exchange branches show when you choose them',
+    },
+    description: {
+      zh: '地圖一開始只顯示踩點地點。點搜尋列下方的「換匯」，就會顯示綠標和橘標分店；用搜尋或收藏也找得到。',
+      en: 'The map now starts with LingOrm places only. Tap Currency Exchange under the search bar to show the green and orange branches. Search and favorites still find them too.',
+    },
+    badge: { zh: '改善', en: 'Improvement' },
+    publishTime: Date.parse('2026-12-30T00:00:00Z'),
+    releaseId: CURRENT_CHANGELOG_RELEASE_ID,
+  },
+  {
+    id: 'fix-013',
+    title: {
+      zh: '更容易找到換匯和清單',
+      en: 'Exchange and the list are easier to find',
+    },
+    description: {
+      zh: '換匯移到目的地旁邊，後面是地點標籤和類別，左右滑動就能看到全部。手機畫面下方多了「查看清單」，點一下就能打開。點地圖上的數字圓點，放大時會馬上散開成各個地點。',
+      en: 'Currency Exchange now sits next to Destinations, followed by the labels and categories. Swipe sideways to see them all. On phones, tap View list at the bottom to open the list. Tapping a numbered circle on the map now splits it as the map zooms in.',
+    },
+    badge: { zh: '改善', en: 'Improvement' },
+    publishTime: Date.parse('2026-12-30T00:00:00Z'),
+    releaseId: CURRENT_CHANGELOG_RELEASE_ID,
+  },
+  {
     id: 'fix-011',
     title: {
       zh: '手機上更容易拖曳清單',
@@ -36,7 +79,7 @@ export const CHANGELOG = [
     },
     badge: { zh: '改善', en: 'Improvement' },
     publishTime: Date.parse('2026-12-27T00:00:00Z'),
-    releaseId: CURRENT_CHANGELOG_RELEASE_ID,
+    releaseId: LIST_DRAG_RELEASE_ID,
   },
   {
     id: 'fix-009',
@@ -50,7 +93,7 @@ export const CHANGELOG = [
     },
     badge: { zh: '改善', en: 'Improvement' },
     publishTime: Date.parse('2026-12-27T00:00:00Z'),
-    releaseId: CURRENT_CHANGELOG_RELEASE_ID,
+    releaseId: LIST_DRAG_RELEASE_ID,
   },
   {
     id: 'fix-010',
@@ -64,7 +107,7 @@ export const CHANGELOG = [
     },
     badge: { zh: '改善', en: 'Improvement' },
     publishTime: Date.parse('2026-12-27T00:00:00Z'),
-    releaseId: CURRENT_CHANGELOG_RELEASE_ID,
+    releaseId: LIST_DRAG_RELEASE_ID,
   },
   {
     id: 'fix-012',
@@ -78,7 +121,7 @@ export const CHANGELOG = [
     },
     badge: { zh: '改善', en: 'Improvement' },
     publishTime: Date.parse('2026-12-27T00:00:00Z'),
-    releaseId: CURRENT_CHANGELOG_RELEASE_ID,
+    releaseId: LIST_DRAG_RELEASE_ID,
   },
   {
     id: 'feat-027',

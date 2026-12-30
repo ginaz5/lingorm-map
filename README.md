@@ -8,20 +8,21 @@ Lingorm 曼谷踩點地圖 — An interactive map of Bangkok locations spotted i
 
 ## Features
 
-- Map-first layout in the style of a maps app: full-screen map, floating search bar with one-tap collection / category chips, a draggable bottom sheet on phones (peek / half / full) and a collapsible side panel on desktop
+- Map-first layout in the style of a maps app: full-screen map, floating search bar with one-tap exchange / collection / category chips, a draggable bottom sheet on phones (peek / half / full) and a collapsible side panel on desktop
+- Guide card that opens once for everyone: what the map collects, what its symbols and labels mean, and four places to start; it can be reopened from the side menu
 - Interactive map with consistent brand-color emoji category markers
 - Card list with search, category, label (stored as `Type`), destination, and favorites filters; the full filter set lives in one Filters sheet
 - Country-grouped destination multi-select with persisted choices and automatic map fitting
 - Place detail view (replaces the map InfoWindow / InfoBubble popups) with Navigate, Save, Open in Google Maps and Share; `?place=<slug>` links preserve the selected place on reload, with browser Back / Forward navigation
 - zh / en bilingual UI with one-click toggle
 - Light / dark theme
-- Bilingual Fan Resources dialog with Abu Chicken Kwong (epoh)’s Google Maps list and source attribution, LingOrm Fanpage, its schedule shortcut, LOism, LingOrmNews, LingOrm Pics, LingOrm Music Archive, and LingOrm · Feed Your Mind
+- Bilingual Fan Resources dialog with Abu Chicken Kwong (epoh)’s Google Maps list and source attribution, LingOrm Fanpage, its schedule shortcut, LOism, LingOrmNews, LingOrm Pics, LingOrm Music Archive, LingOrm · Feed Your Mind, and a guide to fan terms
 - Low-friction issue reporting via Netlify Forms
-- Side menu for home reset, language, theme, Fan Resources, changelog, issue reporting and Add to Home Screen
+- Side menu for home reset, language, theme, the guide, Fan Resources, changelog, issue reporting and Add to Home Screen
 - Installable to the home screen through a web app manifest (no service worker, so it stays a normal web app on the same URL and never serves cached location data)
 - Google Maps primary; HERE Maps fallback if Google Maps is unavailable
 - Analytics via Google Tag Manager (GTM-NVNXGP44) + GA4 (G-31MF79LHFM)
-- SuperRich Thailand currency-exchange overlay: 26 branches shown like any other location, with USD 50/100 (combined when equal) / TWD buying rates updated every 30 minutes from 08:00 to 22:30 Thailand time and best-rate sorting when quotes are available (rate fetching is gated behind a runtime control flag — see [note/LOCAL_TESTING.md](note/LOCAL_TESTING.md#換匯功能上線與維運手冊))
+- SuperRich Thailand currency-exchange overlay: 26 branches that appear when the visitor chooses 換匯 / Currency Exchange or searches for them, with USD 50/100 (combined when equal) / TWD buying rates updated every 30 minutes from 08:00 to 22:30 Thailand time and best-rate sorting when quotes are available (rate fetching is gated behind a runtime control flag — see [note/LOCAL_TESTING.md](note/LOCAL_TESTING.md#換匯功能上線與維運手冊))
 
 SuperRich 1965（橘標）沿用同一個「換匯」標籤、卡片與排序選單，提供
 USD／TWD 指定面額買入價、橘色 marker／群聚，以及地點資訊面板。
@@ -37,7 +38,7 @@ USD／TWD 指定面額買入價、橘色 marker／群聚，以及地點資訊面
 `workflow_dispatch` 保留手動維運。
 匯率更新時間固定標示泰國時間；每日排程時段只在缺價時與已知狀態一起顯示。換匯情境中無有效報價時，
 排序選單保留並說明暫時不可用。地點載入失敗提供保留搜尋與篩選的重試入口；
-快捷篩選列提供更多選項箭頭，清單操作按鈕至少 44×44px，並允許頁面縮放。
+快捷篩選列可左右滑動（滑鼠用滾輪），清單操作按鈕至少 44×44px，並允許頁面縮放。
 兩品牌分店面板在 USD（綠標 USD 100、橘標 USD 50/100）與 TWD 都有有效報價時，
 比較帶美金或台幣。未填匯率時會提示「換 USD 1,000，如果每美元成本（含手續費）低於 NT$32.35，帶美金通常較划算。」
 綠標兩種面額價格不同或缺 USD 50 報價時，提示會註明「全用百元鈔」。在地點資訊面板按
@@ -162,9 +163,10 @@ graph LR
     SUBMIT["services/submit.js"]
     FAV["features/favorites.js"]
     WHATS["features/whats-new.js"]
+    GUIDE["features/guide.js"]
 
     MAIN --> STATE & I18N & RENDER & UI & FORMS & MAP & COORD & FAV & DEST & WHATS
-    MAIN --> COLL
+    MAIN --> COLL & GUIDE
     COORD --> I18N & RENDER & MAP & DEST & WHATS
     MAP --> STATE & UI & RENDER
     RENDER --> STATE & I18N & UI
@@ -194,7 +196,7 @@ graph LR
 | `map/map-globals.d.ts` | Ambient types for dynamically loaded Google and HERE SDK globals |
 | `features/destination-filter.js` | Destination multi-select UI, country grouping, and persisted selection |
 | `features/collection-info.js` | Label guide hover, focus, click, and dismissal behavior |
-| `features/filter-chips.js` | Collection / category chip row that mirrors the filter selects |
+| `features/filter-chips.js` | Chip row that mirrors the filter selects: exchange first, then collections, then categories; a mouse wheel scrolls it sideways |
 | `features/filter-sheet.js` | All-filters dialog (bottom sheet on mobile, centered on desktop) and the Filters badge |
 | `features/install-app.js` | Add to Home Screen menu entry: browser install prompt when offered, otherwise platform hint |
 | `features/favorites.js` | Favorite persistence, toggle behavior, and resolving a `?favs=` link |
@@ -202,15 +204,16 @@ graph LR
 | `features/forms.js` | Issue report modal, validation, and location-data loading |
 | `features/changelog-data.js` | Shared bilingual changelog release data |
 | `features/whats-new.js` | Three-item changelog modal preview state and rendering |
+| `features/guide.js` | "How to use" dialog: opens once in every browser, reopens from the side menu, and applies the starting filter they pick |
 | `changelog-page.js` | Full changelog page rendering, language, and theme controls |
 | `ui/render.js` | Card list HTML, place detail content, place selection, and map-independent filter rendering |
 | `ui/ui.js` | Theme primitives, snackbar, locate-me, navigation, and place sharing |
 | `ui/layout.js` | Shared 700px mobile breakpoint |
-| `ui/bottom-sheet.js` | Mobile results sheet: snap points, drag gestures, CSS geometry variables |
+| `ui/bottom-sheet.js` | Mobile results sheet: snap points, drag gestures, tapping the header to open the list, CSS geometry variables |
 | `ui/side-panel.js` | Desktop side panel collapse |
 | `ui/place-detail.js` | Results ↔ place detail view switching inside the panel |
 | `ui/side-menu.js` | Navigation drawer dialog |
-| `ui/modal-dialog.js` | Backdrop dismissal for the issue report and What's New dialogs |
+| `ui/modal-dialog.js` | Backdrop dismissal for the guide, issue report and What's New dialogs |
 
 ### Key constraints
 
@@ -272,7 +275,7 @@ lingorm-map/
 │   │   ├── shared-favorites.js # Add-or-skip banner for ?favs= links
 │   │   ├── destination-filter.js # Destination multi-select and persistence
 │   │   ├── collection-info.js # Label guide interactions
-│   │   ├── filter-chips.js # Collection / category chip row
+│   │   ├── filter-chips.js # Exchange / collection / category chip row
 │   │   ├── filter-sheet.js # All-filters dialog and badge
 │   │   ├── home-reset.js   # Header title resets to the default view
 │   │   ├── install-app.js  # Add to Home Screen entry
@@ -281,6 +284,7 @@ lingorm-map/
 │   │   ├── exchange-rates.js, exchange-rates-1965-branch.js # Rate panels, polling and sorting
 │   │   ├── fx-route-compare.js # "Bring USD or TWD?" dialog and saved settings
 │   │   ├── changelog-data.js # Shared bilingual release data
+│   │   ├── guide.js        # "How to use" dialog, shown once
 │   │   └── whats-new.js    # Changelog modal
 │   └── ui/
 │       ├── render.js       # Card list, place detail content, filter helpers
@@ -579,6 +583,13 @@ These branches use `Type = Currency Exchange` with a blank Category, so the
 label filter is their single exchange-specific filter. Published exchange
 rows outside both shipped branch mappings remain hidden from the public UI.
 
+The default view leaves these branches out of both the list and the map, so the
+places the map is about come first. `applyFilters()` in `src/ui/render.js` shows
+them when the exchange label is selected, during a search, in the favorites
+view, while a `?favs=` offer is open, or when the current filters match nothing
+else (some destinations only have exchange branches). Choosing a rate sort
+selects the exchange label, and leaving that label resets the sort.
+
 ---
 
 ## Reporting Issues
@@ -607,6 +618,8 @@ exchange rates, the USD/TWD comparison, location verification and the changelog.
 | `ui-events.test.mjs` | No inline handlers in the search bar / side menu; side menu order and dialog hand-off |
 | `bottom-sheet.test.mjs` | Sheet snap heights, fling/nearest snapping, handle toggle, header drag, desktop no-op |
 | `place-focus.test.mjs` | Marker / card selection opens the place detail and centres it inside the uncovered map area |
+| `guide.test.mjs` | Guide opening once, shared links, seen state, starting filters, bilingual copy |
+| `exchange-default-visibility.test.mjs` | When exchange branches are listed, and when they are left out |
 | `filter-chips.test.mjs` | Chip ordering, de-duplicated labels, select mirroring through `change` events |
 | `side-menu.test.mjs` | Drawer focus and backdrop dismissal; install entry; manifest contract |
 | `view-first-ui.test.mjs` | Removed UI contracts, status-free rendering, uniform markers |

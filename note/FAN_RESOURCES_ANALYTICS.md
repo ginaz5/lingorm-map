@@ -46,6 +46,14 @@ four custom parameters. The open tag continues to contain exactly two.
 | `loism` | LOism |
 | `lingorm_news` | LingOrmNews |
 | `lingorm_pics` | LingOrm Pics |
+| `lingorm_music` | LingOrm Music Archive |
+| `lingorm_feed_your_mind` | LingOrm · Feed Your Mind |
+| `fan_terms` | 飯圈用語整理 / Fan terms explained |
+
+使用說明裡的「看飯圈用語整理」連到同一篇，但不在粉絲資源視窗內，不送 `fan_resource_click`。
+
+The guide's "More fan terms (in Chinese)" link opens the same post but is outside this dialog,
+so it does not emit `fan_resource_click`.
 
 `link_type`: `website` (前往網站／地圖清單), `source` (作者來源),
 `schedule` (Fanpage 近期行程). `interaction_source` retains the entry point

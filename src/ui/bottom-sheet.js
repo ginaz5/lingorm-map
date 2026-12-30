@@ -7,7 +7,7 @@
 // CSS custom properties so the locate button and snackbar can follow it.
 //
 // Gestures:
-// - the grip, result header and place header always drag the sheet (pointer
+// - the grip, results header and place header always drag the sheet (pointer
 //   events, `touch-action: none` in CSS);
 // - the content drags the sheet while it is below full (touch events, so the
 //   first move can still be cancelled). At full height the list scrolls
@@ -32,7 +32,7 @@ const FLING_PX_PER_MS = 0.3;
 const FLING_WINDOW_MS = 100;
 /** Share of the way to the next snap a slow drag must cover to go there. */
 const COMMIT_RATIO = 0.2;
-const DRAG_ZONE_SELECTOR = '#sheet-grip, #result-meta, #place-detail-bar';
+const DRAG_ZONE_SELECTOR = '#sheet-grip, #panel-head, #result-meta, #place-detail-bar';
 
 /**
  * Visible sheet height for each snap point.
@@ -397,6 +397,17 @@ export function initBottomSheet({ documentRoot = document, initialSnap = 'half',
     if (suppressHandleClick || !active) return;
     setSnap(snap === 'peek' ? 'half' : snap === 'half' ? 'full' : 'half', 'handle');
   });
+
+  // At peek the results header is all that shows, so a tap anywhere on it opens
+  // the list. Its "View list" button gives the same tap a visible, focusable name.
+  for (const id of ['panel-head', 'result-meta']) {
+    documentRoot.getElementById(id)?.addEventListener('click', () => {
+      if (suppressHandleClick || !active || snap !== 'peek') return;
+      setSnap('half', 'handle');
+      // The button is hidden above peek; do not drop its focus on the body.
+      activeScroller()?.focus({ preventScroll: true });
+    });
+  }
 
   // Only keyboard navigation reveals clipped controls. Programmatic focus on
   // a place heading (tabindex=-1) must preserve its half-height map view.

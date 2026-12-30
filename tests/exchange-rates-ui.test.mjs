@@ -510,7 +510,8 @@ for (const provider of ['google', 'here']) {
     const previousMapState = Object.fromEntries(mapKeys.map(key => [key, state[key]]));
     t.after(() => Object.assign(state, previousMapState));
     const elements = {
-      search: { value: '' }, 'cat-filter': { value: '' }, 'label-filter': { value: '' },
+      // A search lists exchange branches next to other places.
+      search: { value: 'bangkok' }, 'cat-filter': { value: '' }, 'label-filter': { value: '' },
       'loc-list': { innerHTML: '' }, 'result-info': { textContent: '' },
       'exchange-sort': { value: 'USD_100', options: ['default', 'USD_100', 'USD_50', 'TWD'].map(value => ({ value })), addEventListener() {} },
       'exchange-sort-label': { hidden: false },

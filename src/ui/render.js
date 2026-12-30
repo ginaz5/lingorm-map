@@ -8,6 +8,7 @@ import {
   isExchangeSortAvailable,
   isExchangeLocation,
   isSupportedLocation,
+  EXCHANGE_TYPE,
   syncExchangeControls,
 } from '../features/exchange-rates.js';
 import { DENOMS } from '../data/exchange-rates.js';
@@ -32,19 +33,18 @@ import { locationSearchRank, searchWords } from '../data/location-search.js';
 // Guarded so non-Vite contexts (Node tests) don't throw a ReferenceError.
 const DATA_UPDATED_ISO = typeof __DATA_UPDATED__ !== 'undefined' ? __DATA_UPDATED__ : '';
 
-// Render the data-updated date in UTC, e.g. "2026/07/22 (UTC)".
+// The data-updated date, e.g. "2026/07/22". In UTC, so everyone sees the same day.
 /** @param {string} iso @returns {string} */
 export function formatUpdated(iso) {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  const ymd = new Intl.DateTimeFormat('en-CA', {
+  return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'UTC',
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
   }).format(d).replace(/-/g, '/');
-  return `${ymd} (UTC)`;
 }
 
 /** @typedef {import('../data/csv-parser.js').LocationRow} LocationRow */
@@ -726,6 +726,21 @@ export function matchesLocationFilters(row, query, category, type) {
   return queryHit && categoryHit && typeHit && destinationHit;
 }
 
+/**
+ * Exchange branches are a side service: about a third of all places, and the
+ * only coloured markers, so by default they would hide what the map is about.
+ * They appear once the visitor asks for them, by any route that can name one.
+ * A rate sort is not listed here because main.js always pairs it with the
+ * exchange label; the sort resets by itself when quotes expire, and that must
+ * not take the branches away from someone reading them.
+ * @param {string} query
+ * @param {string} type
+ */
+function wantsExchangeLocations(query, type) {
+  return type === EXCHANGE_TYPE || query.trim() !== '' ||
+    state.favFilterOn || state.sharedFavorites !== null;
+}
+
 export function applyFilters() {
   const query = requiredInput('search').value;
   const category = requiredSelect('cat-filter').value;
@@ -734,6 +749,11 @@ export function applyFilters() {
   state.data.forEach((row, i) => {
     if (matchesLocationFilters(row, query, category, type)) state.visIdx.push(i);
   });
+  if (!wantsExchangeLocations(query, type)) {
+    const places = state.visIdx.filter(i => !isExchangeLocation(state.data[i]));
+    // Some destinations only have exchange branches; list those, not nothing.
+    if (places.length) state.visIdx = places;
+  }
   // A search for a place's name should not list it after places that only
   // match by category or city, or mention the word in their notes. Each group
   // keeps the snapshot order, and an explicit exchange-rate sort below still
@@ -748,9 +768,8 @@ export function applyFilters() {
   }
   syncExchangeControls();
   renderList();
-  const publicTotal = state.data.filter(isPublicLocation).length;
   const unavailable = state.isLoading || (state.locationLoadFailed && !state.locationsLoaded);
-  requiredElement('result-info').textContent = unavailable ? '' : t('count', state.visIdx.length, publicTotal);
+  requiredElement('result-info').textContent = unavailable ? '' : t('count', state.visIdx.length);
   const updatedEl = document.getElementById('last-updated');
   if (updatedEl) {
     const updated = formatUpdated(DATA_UPDATED_ISO);

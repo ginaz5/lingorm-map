@@ -58,7 +58,12 @@ test('a short flick on the handle lowers the sheet', async ({ page }) => {
 test('pulling a scrolled list past its top lowers the sheet in the same pull', async ({ page }) => {
   const list = page.locator('#loc-list');
   // The small snapshot barely fills the sheet; make the list worth scrolling.
-  await list.evaluate(node => { node.style.paddingBottom = '1500px'; node.scrollTop = 900; });
+  await list.evaluate(node => {
+    const spacer = document.createElement('div');
+    spacer.style.flex = '0 0 1500px';
+    node.append(spacer);
+    node.scrollTop = 900;
+  });
   await drag(page, steps(300, 500, 40));
   expect(await list.evaluate(node => node.scrollTop)).toBeGreaterThan(500);
   await expect(page.locator('#panel')).toHaveAttribute('data-sheet', 'full');

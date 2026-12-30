@@ -1,5 +1,6 @@
 import { expect, test as base } from '@playwright/test';
 import { fixtureCache } from '../../scripts/exchange-rates-local.mjs';
+import { CURRENT_CHANGELOG_RELEASE_ID } from '../../src/features/changelog-data.js';
 import { FAKE_GOOGLE_MAPS, FAKE_HERE_MAPS } from './fake-maps.mjs';
 
 const COLUMNS = ['Location Name', 'Location Name ZH', 'Thai / Alt Name', 'Google Maps URL', 'Category',
@@ -34,11 +35,19 @@ export const test = base.extend({
 
     const app = {
       requests,
-      /** @param {{ path?: string, storage?: Record<string, string>, google?: 'ready'|'hangs' }} [options] */
-      async open({ path = '/', storage = {}, google = 'ready' } = {}) {
+      /**
+       * Opens as someone who has seen the guide and the latest update, so no
+       * dialog covers the page. `returning: false` starts from empty storage.
+       * @param {{ path?: string, storage?: Record<string, string>, google?: 'ready'|'hangs', returning?: boolean }} [options]
+       */
+      async open({ path = '/', storage = {}, google = 'ready', returning = true } = {}) {
+        const seen = returning ? {
+          last_visit_time: '1', last_seen_changelog_release: CURRENT_CHANGELOG_RELEASE_ID, guide_seen: '1',
+        } : {};
         await context.addInitScript(entries => {
+          if (window.origin === 'null') return; // about:blank has no storage
           for (const [key, value] of entries) if (localStorage.getItem(key) === null) localStorage.setItem(key, value);
-        }, Object.entries(storage));
+        }, Object.entries({ ...seen, ...storage }));
         const rates = fixtureCache();
         const api = {
           '/api/config': () => ({ googleMapsKey: 'fake', googleMapId: 'fake', hereApiKey: 'fake' }),

@@ -82,6 +82,20 @@ test('the handle toggles between half and full and labels its next action', () =
   assert.deepEqual(changes, [['full', 'handle'], ['half', 'handle'], ['peek', 'program']]);
 });
 
+test('a tap on the results header opens the list from peek only', () => {
+  for (const id of ['panel-head', 'result-meta']) {
+    const { elements, documentRoot, changes } = initSheet();
+    setSheetSnap('peek');
+    changes.length = 0;
+    elements[id].dispatchEvent(new Event('click'));
+    assert.deepEqual(changes, [['half', 'handle']], id);
+    // The View list button is gone above peek, so focus moves on to the list.
+    assert.equal(documentRoot.activeElement, elements['loc-list']);
+    elements[id].dispatchEvent(new Event('click'));
+    assert.equal(getSheetSnap(), 'half', 'a header tap must not resize an open list');
+  }
+});
+
 test('dragging the header follows the finger and snaps on release', () => {
   const { elements, changes } = initSheet();
   const panel = elements.panel;

@@ -5,7 +5,8 @@ import {
   localizeChangelogItem,
 } from './changelog-data.js';
 
-const LS_KEY = 'last_visit_time';
+/** Set on every visitor's first load; missing means a new visitor. */
+export const LAST_VISIT_KEY = 'last_visit_time';
 const RELEASE_LS_KEY = 'last_seen_changelog_release';
 const SS_KEY = 'whats_new_shown';
 export const WHATS_NEW_PREVIEW_LIMIT = 3;
@@ -19,7 +20,7 @@ function whatsNewDialog() {
 // CLOSE — also runs on the dialog's own close event (Escape, backdrop)
 // ═══════════════════════════════════════════════════
 export function closeWhatsNew() {
-  localStorage.setItem(LS_KEY, String(Date.now()));
+  localStorage.setItem(LAST_VISIT_KEY, String(Date.now()));
   localStorage.setItem(RELEASE_LS_KEY, CURRENT_CHANGELOG_RELEASE_ID);
   sessionStorage.setItem(SS_KEY, '1');
   const dialog = whatsNewDialog();
@@ -30,11 +31,11 @@ export function closeWhatsNew() {
 // CHECK & SHOW
 // ═══════════════════════════════════════════════════
 export function checkWhatsNew() {
-  const lastVisit = localStorage.getItem(LS_KEY);
+  const lastVisit = localStorage.getItem(LAST_VISIT_KEY);
 
   // First visit: silently record time, don't show anything
   if (!lastVisit) {
-    localStorage.setItem(LS_KEY, String(Date.now()));
+    localStorage.setItem(LAST_VISIT_KEY, String(Date.now()));
     localStorage.setItem(RELEASE_LS_KEY, CURRENT_CHANGELOG_RELEASE_ID);
     return;
   }
