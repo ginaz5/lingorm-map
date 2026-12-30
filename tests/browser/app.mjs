@@ -36,12 +36,14 @@ export const test = base.extend({
     const app = {
       requests,
       /**
-       * Opens as someone who has used the map and seen the latest update, so no
+       * Opens as someone who has seen the guide and the latest update, so no
        * dialog covers the page. `returning: false` starts from empty storage.
        * @param {{ path?: string, storage?: Record<string, string>, google?: 'ready'|'hangs', returning?: boolean }} [options]
        */
       async open({ path = '/', storage = {}, google = 'ready', returning = true } = {}) {
-        const seen = returning ? { last_visit_time: '1', last_seen_changelog_release: CURRENT_CHANGELOG_RELEASE_ID } : {};
+        const seen = returning ? {
+          last_visit_time: '1', last_seen_changelog_release: CURRENT_CHANGELOG_RELEASE_ID, guide_seen: '1',
+        } : {};
         await context.addInitScript(entries => {
           if (window.origin === 'null') return; // about:blank has no storage
           for (const [key, value] of entries) if (localStorage.getItem(key) === null) localStorage.setItem(key, value);

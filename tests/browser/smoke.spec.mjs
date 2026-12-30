@@ -163,7 +163,7 @@ test('the issue dialog works from the keyboard and keeps an unsent draft', async
 });
 
 test("What's New closes with Escape and counts as seen", async ({ page, app }) => {
-  await app.open({ returning: false, storage: { last_visit_time: '1' } });
+  await app.open({ returning: false, storage: { last_visit_time: '1', guide_seen: '1' } });
   const dialog = page.locator('#whats-new-modal');
   await expect(dialog).toBeFocused();
   await page.keyboard.press('Escape');

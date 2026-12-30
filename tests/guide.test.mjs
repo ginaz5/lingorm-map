@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { afterEach, test } from 'node:test';
 import { T } from '../src/core/i18n.js';
 import { LOCATION_TYPES } from '../src/data/location-types.js';
-import { GUIDE_PENDING_KEY, initGuide } from '../src/features/guide.js';
+import { GUIDE_SEEN_KEY, initGuide } from '../src/features/guide.js';
 import { element } from './helpers/map-first-dom.mjs';
 
 const storageDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
@@ -39,37 +39,36 @@ function setup(stored = {}) {
   return { storage, documentRoot, dialog, elements, picks, guide, focusable };
 }
 
-test('a new visitor sees the guide until it is closed once', () => {
-  const { storage, dialog, documentRoot, elements, guide } = setup();
-  assert.equal(guide.openForNewVisitor(''), true);
-  assert.equal(dialog.open, true);
-  assert.equal(documentRoot.activeElement, dialog, 'focus starts on the card, not its close button');
+test('everyone sees the guide until it is closed once, whether or not the map is new to them', () => {
+  for (const stored of [{}, { last_visit_time: '1' }]) {
+    const { dialog, documentRoot, elements, guide } = setup(stored);
+    assert.equal(guide.openOnce(), true);
+    assert.equal(dialog.open, true);
+    assert.equal(documentRoot.activeElement, dialog, 'focus starts on the card, not its close button');
 
-  // Reloading before closing it: What's New has recorded the visit by then.
-  storage.set('last_visit_time', '1');
-  dialog.open = false;
-  assert.equal(guide.openForNewVisitor(''), true);
+    dialog.open = false; // Reloading before closing it.
+    assert.equal(guide.openOnce(), true);
 
-  elements['guide-start-btn'].dispatchEvent(new Event('click'));
-  assert.equal(dialog.open, false);
-  assert.equal(guide.openForNewVisitor(''), false);
+    elements['guide-start-btn'].dispatchEvent(new Event('click'));
+    assert.equal(dialog.open, false);
+    assert.equal(guide.openOnce(), false);
+  }
 });
 
-test('people who already used the map are not interrupted', () => {
-  const { dialog, guide } = setup({ last_visit_time: '1' });
-  assert.equal(guide.openForNewVisitor(''), false);
-  assert.equal(dialog.open, false);
+test('Escape and the backdrop count as seen', () => {
+  const { storage, dialog, guide } = setup();
+  guide.openOnce();
+  dialog.close(); // Native dismissal only fires the close event.
+  assert.equal(storage.get(GUIDE_SEEN_KEY), '1');
+  assert.equal(guide.openOnce(), false);
 });
 
 test('a shared link shows its content first and the guide on the next plain visit', () => {
-  for (const search of ['?place=siam-paragon', '?favs=siam-paragon']) {
-    const { storage, dialog, guide } = setup();
-    assert.equal(guide.openForNewVisitor(search), false);
-    assert.equal(dialog.open, false);
-    assert.equal(storage.get(GUIDE_PENDING_KEY), '1');
-    storage.set('last_visit_time', '1');
-    assert.equal(guide.openForNewVisitor(''), true);
-  }
+  const { storage, dialog, guide } = setup();
+  assert.equal(guide.openOnce({ sharedLink: true }), false);
+  assert.equal(dialog.open, false);
+  assert.equal(storage.has(GUIDE_SEEN_KEY), false);
+  assert.equal(guide.openOnce(), true);
 });
 
 test('a starting point reports its filter; other ways out return focus', () => {

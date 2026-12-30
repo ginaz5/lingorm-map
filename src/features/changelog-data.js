@@ -32,8 +32,8 @@ export const CHANGELOG = [
       en: 'New: how to use the map',
     },
     description: {
-      zh: '介紹這張地圖收錄什麼、圖示和標籤代表什麼，也可以直接選想看的地點。第一次來的朋友會自動看到，之後從選單的「使用說明」就能重看。粉絲資源也新增了飯圈用語整理。',
-      en: 'It explains what is on the map and what the icons and labels mean, and lets you pick where to start. New visitors see it automatically; find it later under “How to use” in the menu. Fan Resources also links to a guide to fan terms.',
+      zh: '介紹這張地圖收錄什麼、圖示和標籤代表什麼，也可以直接選想看的地點。打開網站時會自動顯示一次，之後從選單的「使用說明」就能重看。粉絲資源也新增了飯圈用語整理。',
+      en: 'It explains what is on the map and what the icons and labels mean, and lets you pick where to start. It opens by itself once; find it later under “How to use” in the menu. Fan Resources also links to a guide to fan terms.',
     },
     badge: { zh: '功能', en: 'Feature' },
     publishTime: Date.parse('2026-12-30T00:00:00Z'),

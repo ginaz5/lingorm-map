@@ -79,6 +79,25 @@ test('a shared place opens without the guide, which waits for the next plain vis
   await expect(page.locator('#guide-modal')).toBeVisible();
 });
 
+test('someone who used the map before gets the guide once, then What\'s New', async ({ page, app }) => {
+  // Their address also carries their own favorites, which is not a shared link.
+  await app.open({ path: '/?favs=noodle-shop', returning: false, storage: { last_visit_time: '1', favorites: '["noodle-shop"]' } });
+  await expect(page.locator('#guide-modal')).toBeVisible();
+  await expect(page.locator('.loc-card')).toHaveCount(PLACES.length);
+  await page.locator('#guide-start-btn').click();
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+
+  await page.reload();
+  await expect(page.locator('#whats-new-modal')).toBeVisible();
+  await expect(page.locator('#guide-modal')).toBeHidden();
+});
+
+test('a shared favorites link opens without the guide', async ({ page, app }) => {
+  await app.open({ path: '/?favs=siam-paragon', returning: false, storage: { last_visit_time: '1', last_seen_changelog_release: 'old' } });
+  await expect(page.locator('.loc-card')).toHaveCount(1);
+  await expect(page.locator('#guide-modal')).toBeHidden();
+});
+
 test('exchange branches appear in the list and on the map only when asked for', async ({ page, app }) => {
   await app.open();
   await expect.poll(app.names).toEqual(PLACES);

@@ -2,29 +2,20 @@
 // GUIDE — "How to use" card
 // ═══════════════════════════════════════════════════
 // Says what this map is, what its symbols mean, and offers a few places to
-// start. It opens by itself for a new visitor and from the side menu later.
-//
-// Shared links (`?place=`, `?favs=`) already answer "what am I looking at", so
-// the card does not cover them. It stays pending and shows on the next plain
-// visit. People who used the map before this card existed never see it pop up.
+// start. It opens by itself once in every browser, including for people who used
+// the map before this card existed, and from the side menu after that.
 
-import { LAST_VISIT_KEY } from './whats-new.js';
 import { closeOnBackdrop } from '../ui/modal-dialog.js';
 
-export const GUIDE_PENDING_KEY = 'guide_pending';
+/** Set once the card has been closed in this browser. */
+export const GUIDE_SEEN_KEY = 'guide_seen';
 
 /** @typedef {'type'|'category'} GuideFilter */
 /**
  * @typedef {Object} Guide
  * @property {(returnFocus?: HTMLElement|null) => void} open
- * @property {(search: string) => boolean} openForNewVisitor
+ * @property {(options?: { sharedLink?: boolean }) => boolean} openOnce
  */
-
-/** @param {string} search `location.search` */
-function isSharedLink(search) {
-  const params = new URLSearchParams(search);
-  return params.has('place') || params.has('favs');
-}
 
 /**
  * @param {{
@@ -53,20 +44,19 @@ export function initGuide({ documentRoot = document, onPick }) {
   }
 
   /**
-   * Call before What's New records the visit: a missing last visit is what
-   * makes this a new visitor.
-   * @param {string} search `location.search`
+   * Open the card unless it has been closed here before. A shared link already
+   * answers "what am I looking at", so the card waits for the next plain visit.
+   * @param {{ sharedLink?: boolean }} [options]
    * @returns {boolean} whether the guide opened
    */
-  function openForNewVisitor(search) {
-    if (!localStorage.getItem(LAST_VISIT_KEY)) localStorage.setItem(GUIDE_PENDING_KEY, '1');
-    if (localStorage.getItem(GUIDE_PENDING_KEY) === null || isSharedLink(search)) return false;
+  function openOnce({ sharedLink = false } = {}) {
+    if (sharedLink || localStorage.getItem(GUIDE_SEEN_KEY) !== null) return false;
     open();
     return true;
   }
 
   function markSeen() {
-    localStorage.removeItem(GUIDE_PENDING_KEY);
+    localStorage.setItem(GUIDE_SEEN_KEY, '1');
   }
 
   // The native close event comes a moment later; a reload in between would
@@ -101,5 +91,5 @@ export function initGuide({ documentRoot = document, onPick }) {
     else returnFocusTo?.focus();
   });
 
-  return { open, openForNewVisitor };
+  return { open, openOnce };
 }

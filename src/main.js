@@ -38,7 +38,7 @@ import {
 } from './features/shared-favorites.js';
 import { loadChineseVariantsFor } from './data/location-search.js';
 import { heartSVG } from './ui/render.js';
-import { checkWhatsNew, closeWhatsNew } from './features/whats-new.js';
+import { checkWhatsNew, closeWhatsNew, LAST_VISIT_KEY } from './features/whats-new.js';
 import { initGuide } from './features/guide.js';
 import {
   trackFavoriteToggle,
@@ -575,7 +575,11 @@ buildTypeFilter();
 applyFilters();       // render initial (loading) state
 loadLocations(rebuild);  // loads the location snapshot; rebuild() triggers buildMarkers + renderList
 loadMapScript(); // tries Google Maps first, falls back to HERE if unavailable
-// New visitors get the guide; everything is new to them, so What's New counts as
-// seen. Others see What's New if there are updates since their last visit.
-if (guide?.openForNewVisitor(window.location.search)) closeWhatsNew();
-else checkWhatsNew();
+// Everyone gets the guide once. To a new visitor everything is new, so What's New
+// counts as seen; for others it waits for the next visit instead of opening a
+// second dialog. `?favs=` alone does not mean a shared link, because the address
+// also carries the visitor's own favorites.
+const isNewVisitor = localStorage.getItem(LAST_VISIT_KEY) === null;
+const sharedLink = state.sharedFavorites !== null || new URLSearchParams(window.location.search).has('place');
+if (!guide?.openOnce({ sharedLink })) checkWhatsNew();
+else if (isNewVisitor) closeWhatsNew();

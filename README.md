@@ -9,7 +9,7 @@ Lingorm 曼谷踩點地圖 — An interactive map of Bangkok locations spotted i
 ## Features
 
 - Map-first layout in the style of a maps app: full-screen map, floating search bar with one-tap category / exchange / collection chips, a draggable bottom sheet on phones (peek / half / full) and a collapsible side panel on desktop
-- First-visit guide: what the map collects, what its symbols and labels mean, and four places to start; it can be reopened from the side menu
+- Guide card that opens once for everyone: what the map collects, what its symbols and labels mean, and four places to start; it can be reopened from the side menu
 - Interactive map with consistent brand-color emoji category markers
 - Card list with search, category, label (stored as `Type`), destination, and favorites filters; the full filter set lives in one Filters sheet
 - Country-grouped destination multi-select with persisted choices and automatic map fitting
@@ -176,7 +176,6 @@ graph LR
     SUBMIT --> I18N
     FAV --> STATE & RENDER & COORD
     WHATS --> I18N
-    GUIDE --> WHATS
 ```
 
 ### Module responsibilities
@@ -205,7 +204,7 @@ graph LR
 | `features/forms.js` | Issue report modal, validation, and location-data loading |
 | `features/changelog-data.js` | Shared bilingual changelog release data |
 | `features/whats-new.js` | Three-item changelog modal preview state and rendering |
-| `features/guide.js` | "How to use" dialog: opens once for new visitors, reopens from the side menu, and applies the starting filter they pick |
+| `features/guide.js` | "How to use" dialog: opens once in every browser, reopens from the side menu, and applies the starting filter they pick |
 | `changelog-page.js` | Full changelog page rendering, language, and theme controls |
 | `ui/render.js` | Card list HTML, place detail content, place selection, and map-independent filter rendering |
 | `ui/ui.js` | Theme primitives, snackbar, locate-me, navigation, and place sharing |
@@ -285,7 +284,7 @@ lingorm-map/
 │   │   ├── exchange-rates.js, exchange-rates-1965-branch.js # Rate panels, polling and sorting
 │   │   ├── fx-route-compare.js # "Bring USD or TWD?" dialog and saved settings
 │   │   ├── changelog-data.js # Shared bilingual release data
-│   │   ├── guide.js        # First-visit "How to use" dialog
+│   │   ├── guide.js        # "How to use" dialog, shown once
 │   │   └── whats-new.js    # Changelog modal
 │   └── ui/
 │       ├── render.js       # Card list, place detail content, filter helpers
@@ -619,7 +618,7 @@ exchange rates, the USD/TWD comparison, location verification and the changelog.
 | `ui-events.test.mjs` | No inline handlers in the search bar / side menu; side menu order and dialog hand-off |
 | `bottom-sheet.test.mjs` | Sheet snap heights, fling/nearest snapping, handle toggle, header drag, desktop no-op |
 | `place-focus.test.mjs` | Marker / card selection opens the place detail and centres it inside the uncovered map area |
-| `guide.test.mjs` | Guide for new visitors, shared links, seen state, starting filters, bilingual copy |
+| `guide.test.mjs` | Guide opening once, shared links, seen state, starting filters, bilingual copy |
 | `exchange-default-visibility.test.mjs` | When exchange branches are listed, and when they are left out |
 | `filter-chips.test.mjs` | Chip ordering, de-duplicated labels, select mirroring through `change` events |
 | `side-menu.test.mjs` | Drawer focus and backdrop dismissal; install entry; manifest contract |
