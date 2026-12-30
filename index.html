@@ -128,6 +128,14 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
       </button>
     </div>
     <div class="panel-view panel-results" id="panel-results">
+      <div class="panel-head" id="panel-head">
+        <span class="panel-title" data-i18n="panel_title"></span>
+        <!-- Only shown while the mobile sheet is at peek (src/ui/bottom-sheet.js) -->
+        <button type="button" class="sheet-open-btn" id="sheet-open-btn">
+          <span data-i18n="sheet_open_list"></span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>
+        </button>
+      </div>
       <div class="result-meta" id="result-meta">
         <span class="result-info" id="result-info"></span>
         <span class="last-updated" id="last-updated"></span>
@@ -208,6 +216,10 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
         </div>
       </div>
       <div class="side-menu-divider" role="separator"></div>
+      <button type="button" class="side-menu-item" id="guide-btn" aria-haspopup="dialog" aria-controls="guide-modal">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-2.9 2.4-2.9 4M12 17.5h.01"/></svg>
+        <span class="side-menu-label" data-i18n="guide_menu"></span>
+      </button>
       <button type="button" class="side-menu-item" id="fan-resources-btn"
         aria-haspopup="dialog" aria-controls="fan-resources-modal" aria-expanded="false">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z"/></svg>
@@ -535,6 +547,64 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   <div class="modal-footer">
     <button type="button" class="btn-ghost" id="issue-cancel-btn" data-i18n="cancel"></button>
     <button type="button" class="btn-primary" id="issue-submit-btn" data-i18n="issue_submit"></button>
+  </div>
+</dialog>
+
+<!-- DIALOG: GUIDE — opens for new visitors and from the side menu (src/features/guide.js) -->
+<dialog class="modal guide" id="guide-modal" tabindex="-1" aria-labelledby="guide-title" aria-describedby="guide-intro">
+  <div class="modal-header">
+    <h2 class="modal-title" id="guide-title" data-i18n="panel_title"></h2>
+    <button type="button" class="modal-close" id="guide-close-btn" data-i18n-aria="modal_close">✕</button>
+  </div>
+  <div class="modal-body">
+    <p class="guide-intro" id="guide-intro" data-i18n="guide_intro"></p>
+    <h3 class="guide-heading" data-i18n="guide_map_title"></h3>
+    <!-- Same classes as the real markers, so the key always matches the map. -->
+    <ul class="guide-legend">
+      <li>
+        <span class="guide-symbol" aria-hidden="true"><span class="marker-cluster">12</span></span>
+        <span data-i18n="guide_cluster"></span>
+      </li>
+      <li>
+        <span class="guide-symbol" aria-hidden="true"><span class="marker-dot">☕</span></span>
+        <span data-i18n="guide_marker"></span>
+      </li>
+      <li>
+        <span class="guide-symbol" aria-hidden="true"><span class="marker-dot is-exchange">💱</span><span class="marker-dot is-exchange is-exchange-orange">💱</span></span>
+        <span data-i18n="guide_exchange"></span>
+      </li>
+    </ul>
+    <h3 class="guide-heading" id="guide-picks-title" data-i18n="guide_pick_title"></h3>
+    <div class="guide-picks" id="guide-picks" role="group" aria-labelledby="guide-picks-title">
+      <button type="button" class="guide-pick" data-guide-filter="type" data-guide-value="LingOrm" data-i18n="guide_pick_lingorm"></button>
+      <button type="button" class="guide-pick" data-guide-filter="category" data-guide-value="Restaurant" data-i18n="guide_pick_restaurant"></button>
+      <button type="button" class="guide-pick" data-guide-filter="category" data-guide-value="Cafe" data-i18n="guide_pick_cafe"></button>
+      <button type="button" class="guide-pick" data-guide-filter="type" data-guide-value="Currency Exchange" data-i18n="guide_pick_exchange"></button>
+    </div>
+    <details class="guide-labels">
+      <summary data-i18n="guide_labels_title"></summary>
+      <dl class="label-info-list">
+        <div class="label-info-item">
+          <dt><span class="badge b-label">LingOrm</span></dt>
+          <dd data-i18n="collection_info_lingorm"></dd>
+        </div>
+        <div class="label-info-item">
+          <dt><span class="badge b-label" data-i18n="collection_label_jkr_picks"></span></dt>
+          <dd data-i18n="collection_info_jkr_picks"></dd>
+        </div>
+        <div class="label-info-item">
+          <dt><span class="badge b-label" data-i18n="collection_label_jkr_projects"></span></dt>
+          <dd data-i18n="collection_info_jkr_projects"></dd>
+        </div>
+        <div class="label-info-item">
+          <dt><span class="badge b-label" data-i18n="collection_label_admin"></span></dt>
+          <dd data-i18n="collection_info_admin"></dd>
+        </div>
+      </dl>
+    </details>
+  </div>
+  <div class="modal-footer">
+    <button type="button" class="btn-primary guide-start" id="guide-start-btn" data-i18n="guide_start"></button>
   </div>
 </dialog>
 

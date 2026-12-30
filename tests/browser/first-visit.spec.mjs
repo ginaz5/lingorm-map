@@ -1,0 +1,104 @@
+import { expect, test } from './app.mjs';
+
+const PLACES = ['壁花咖啡', '暹羅百麗宮', '牛肉麵店', '東京麵包'];
+const BRANCH = '綠標測試分店';
+const exchangeChip = page => page.locator('#filter-chips [data-value="Currency Exchange"]');
+
+test('a new visitor gets the guide once and can reopen it from the menu', async ({ page, app }) => {
+  await app.open({ returning: false });
+  const guide = page.getByRole('dialog', { name: 'LingOrm 踩點地圖' });
+  await expect(guide).toBeVisible();
+  await expect(guide).toBeFocused();
+  // The way out and every starting point fit without scrolling.
+  for (const name of ['LingOrm 的地點', '餐廳', '咖啡廳', '換匯', '直接看地圖']) {
+    await expect(guide.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
+  }
+  await guide.getByRole('button', { name: '直接看地圖' }).click();
+  await expect(guide).toBeHidden();
+
+  await page.reload();
+  await expect(page.locator('.loc-card')).toHaveCount(PLACES.length);
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+
+  await page.locator('#menu-btn').click();
+  await page.getByRole('button', { name: '使用說明' }).click();
+  await expect(guide).toBeVisible();
+  await guide.getByText('標籤是什麼意思？').click();
+  await expect(guide.getByText('粉絲分享的地點，必須得存個！')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#menu-btn')).toBeFocused();
+});
+
+test('a starting point opens the matching list, even when chosen before places load', async ({ page, app, context }) => {
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await app.open({ path: 'about:blank', returning: false });
+  await context.route('**/api/locations', async route => { await gate; await route.fallback(); });
+  await page.goto('/');
+  await page.locator('#guide-picks').getByRole('button', { name: '咖啡廳' }).click();
+  await expect(page.locator('#guide-modal')).toBeHidden();
+  release();
+  await expect.poll(app.names).toEqual(['壁花咖啡']);
+  await expect(page.locator('#active-filters')).toContainText('咖啡廳');
+  await expect(page.locator('#loc-list')).toBeFocused();
+  await expect(page.locator('.loc-card').first()).toBeInViewport({ ratio: 0.5 });
+});
+
+test('a starting point replaces the current search and filters', async ({ page, app }) => {
+  await app.open();
+  await expect(page.locator('.loc-card')).toHaveCount(PLACES.length);
+  await page.locator('#search').fill('paragon');
+  await expect.poll(app.names).toEqual(['暹羅百麗宮']);
+  await page.locator('#menu-btn').click();
+  await page.getByRole('button', { name: '使用說明' }).click();
+  await page.locator('#guide-picks').getByRole('button', { name: '換匯' }).click();
+  await expect.poll(app.names).toEqual([BRANCH]);
+  await expect(page.locator('#search')).toHaveValue('');
+});
+
+test('a shared place opens without the guide, which waits for the next plain visit', async ({ page, app }) => {
+  await app.open({ path: '/?place=noodle-shop', returning: false });
+  await expect(page.locator('#place-detail-title')).toHaveText('牛肉麵店');
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await page.goto('/');
+  await expect(page.locator('#guide-modal')).toBeVisible();
+});
+
+test('exchange branches appear in the list and on the map only when asked for', async ({ page, app }) => {
+  await app.open();
+  await expect.poll(app.names).toEqual(PLACES);
+  await expect(page.locator('#result-info')).toHaveText('4 個地點');
+  await exchangeChip(page).click();
+  await expect.poll(app.names).toEqual([BRANCH]);
+  await expect.poll(() => page.evaluate(() => window.__markers())).toHaveLength(1);
+  await exchangeChip(page).click();
+  await expect.poll(app.names).toEqual(PLACES);
+  await page.locator('#search').fill('superrich');
+  await expect.poll(app.names).toEqual([BRANCH]);
+});
+
+test('a rate sort comes with the exchange filter, and leaving the filter drops the sort', async ({ page, app }) => {
+  await app.open();
+  await expect(page.locator('.loc-card')).toHaveCount(PLACES.length);
+  await page.locator('#filter-open-btn').click();
+  await expect(page.locator('#exchange-sort')).toBeEnabled();
+  await page.locator('#exchange-sort').selectOption('TWD');
+  await expect(page.locator('#label-filter')).toHaveValue('Currency Exchange');
+  await page.locator('#filter-sheet-done').click();
+  expect(await app.names()).toEqual([BRANCH]);
+  await expect(page.locator('#active-filters')).toContainText('排序');
+  await page.locator('#active-filters [data-filter="type"]').click();
+  await expect.poll(app.names).toEqual(PLACES);
+  await expect(page.locator('#active-filters')).toBeHidden();
+});
+
+test('phones show what the map is and a named way into the list', async ({ page, app }, testInfo) => {
+  test.skip(testInfo.project.name !== 'mobile', 'the bottom sheet is mobile only');
+  await app.open();
+  await expect(page.getByText('LingOrm 踩點地圖').first()).toBeInViewport();
+  const open = page.getByRole('button', { name: '查看清單' });
+  await expect(open).toBeInViewport({ ratio: 1 });
+  await open.click();
+  await expect(page.locator('#panel')).toHaveAttribute('data-sheet', 'half');
+  await expect(open).toBeHidden();
+});

@@ -93,18 +93,19 @@ test('checkWhatsNew previews the current release with general update copy', () =
     );
     assert.equal(env.dom.dialog.open, true);
     assert.equal(WHATS_NEW_PREVIEW_LIMIT, 3);
-    assert.equal(currentReleaseItems.length, 4);
+    assert.equal(currentReleaseItems.length, 3);
     assert.equal(env.dom.elements['wn-title'].textContent, '✨ 最近更新');
     assert.equal(env.dom.elements['wn-desc'].textContent, '來看看上次造訪後的更新。');
     assert.equal(
       env.dom.elements['wn-list'].innerHTML.match(/class="wn-feat"/g)?.length,
       3,
     );
-    assert.match(env.dom.elements['wn-list'].innerHTML, /打開朋友的收藏連結，不會再蓋掉你的收藏/);
-    assert.match(env.dom.elements['wn-list'].innerHTML, /由你決定要加入或略過/);
-    assert.match(env.dom.elements['wn-list'].innerHTML, /搜尋更容易找到地點/);
-    assert.match(env.dom.elements['wn-list'].innerHTML, /手機上更容易拖曳清單/);
-    // The fourth item is only in the full changelog.
+    assert.match(env.dom.elements['wn-list'].innerHTML, /新增使用說明/);
+    assert.match(env.dom.elements['wn-list'].innerHTML, /從選單的「使用說明」就能重看/);
+    assert.match(env.dom.elements['wn-list'].innerHTML, /換匯店改為選了才顯示/);
+    assert.match(env.dom.elements['wn-list'].innerHTML, /更容易找到清單和篩選/);
+    // Earlier releases are only in the full changelog.
+    assert.doesNotMatch(env.dom.elements['wn-list'].innerHTML, /手機上更容易拖曳清單/);
     assert.doesNotMatch(env.dom.elements['wn-list'].innerHTML, /地圖不再一直停在載入中/);
     assert.doesNotMatch(env.dom.elements['wn-list'].innerHTML, /帶美金還是台幣？/);
     assert.doesNotMatch(env.dom.elements['wn-list'].innerHTML, /設定一次，每家分店都能比/);
@@ -142,10 +143,11 @@ test('checkWhatsNew shows earlier visitors only the current release and refreshe
     updateWhatsNewLangUI();
     const html = env.dom.elements['wn-list'].innerHTML;
     assert.equal(html.match(/class="wn-feat"/g)?.length, 3);
-    assert.match(html, /A shared favorites link no longer replaces yours/);
-    assert.match(html, /you choose to add or skip them/);
-    assert.match(html, /Search finds more places/);
-    assert.match(html, /The list is easier to drag on phones/);
+    assert.match(html, /New: how to use the map/);
+    assert.match(html, /find it later under “How to use” in the menu/);
+    assert.match(html, /Exchange branches show when you choose them/);
+    assert.match(html, /The list and filters are easier to find/);
+    assert.doesNotMatch(html, /The list is easier to drag on phones/);
     assert.doesNotMatch(html, /Bring USD or TWD\?/);
     assert.doesNotMatch(html, /Set it once for every branch/);
     assert.doesNotMatch(html, /Browse like a maps app/);

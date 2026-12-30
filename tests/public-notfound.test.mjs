@@ -54,7 +54,7 @@ test('public filters and list show only Published locations', async () => {
     applyFilters();
 
     assert.deepEqual(state.visIdx, [0]);
-    assert.equal(elements['result-info'].textContent, '顯示 1 / 1 個地點');
+    assert.equal(elements['result-info'].textContent, '1 個地點');
     for (const hiddenName of [
       'Hidden verified',
       'Hidden review',

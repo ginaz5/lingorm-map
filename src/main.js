@@ -39,6 +39,7 @@ import {
 import { loadChineseVariantsFor } from './data/location-search.js';
 import { heartSVG } from './ui/render.js';
 import { checkWhatsNew, closeWhatsNew } from './features/whats-new.js';
+import { initGuide } from './features/guide.js';
 import {
   trackFavoriteToggle,
   trackFilterApply,
@@ -58,7 +59,12 @@ import { initFilterSheet } from './features/filter-sheet.js';
 import { initHomeReset } from './features/home-reset.js';
 import { initCollectionInfo } from './features/collection-info.js';
 import { initFanResources } from './features/fan-resources.js';
-import { initExchangeRates, syncExchangeControls } from './features/exchange-rates.js';
+import {
+  EXCHANGE_TYPE,
+  initExchangeRates,
+  isExchangeLocation,
+  syncExchangeControls,
+} from './features/exchange-rates.js';
 import { initBranchQueries } from './features/exchange-rates-1965-branch.js';
 import {
   initRouteExplanation, initUsdCostDialog, openRouteExplanation, openUsdCostDialog, refreshRouteExplanation,
@@ -121,6 +127,7 @@ function rebuild() {
   if (state.map) void buildMarkers();
   if (state.selectedDestinations.size > 0 || sharedFavoritesOffered) fitMapToVisibleLocations();
   initPlaceNavigation();
+  if (pendingGuidePick && state.locationsLoaded) startFromGuide(pendingGuidePick.filter, pendingGuidePick.value);
 }
 
 // ═══════════════════════════════════════════════════
@@ -140,7 +147,10 @@ function initPlaceNavigation() {
       if (index < 0) return;
       activateCard(index, { source: 'shared_link', track: source === 'initial' });
       // A shared favorites list explains itself with its own banner.
-      if (!state.visIdx.includes(index) && !state.sharedFavorites) showSnackbar(t('shared_place_outside_filters'), 6000);
+      if (!state.visIdx.includes(index) && !state.sharedFavorites) {
+        showSnackbar(t(isExchangeLocation(state.data[index])
+          ? 'shared_exchange_outside_list' : 'shared_place_outside_filters'), 6000);
+      }
     },
     onResults: () => clearActiveLocation(),
     onInvalidPlace: () => showSnackbar(t('place_not_found'), 5000),
@@ -224,8 +234,22 @@ function syncSearchClear() {
   if (clearBtn) clearBtn.hidden = input.value.length === 0;
 }
 
+// A rate sort only ranks exchange branches, so it always comes with their
+// label: choosing a sort selects the label, and leaving the label drops the sort.
+function selectExchangeLabel() {
+  clearSelectFilter('category', { silent: true });
+  /** @type {HTMLSelectElement} */ (document.getElementById('label-filter')).value = EXCHANGE_TYPE;
+}
+
+function resetExchangeSort() {
+  if (state.exchangeSort === 'default') return;
+  state.exchangeSort = 'default';
+  syncExchangeControls();
+}
+
 /** @param {'category'|'type'} filterType @param {HTMLSelectElement} select */
 function handleSelectFilter(filterType, select) {
+  if (filterType === 'type' && select.value !== EXCHANGE_TYPE) resetExchangeSort();
   applyFiltersAndSyncMap({ userInitiated: true });
   const value = select.value || 'all';
   trackFilterApply(
@@ -280,6 +304,7 @@ function clearSelectFilter(filterType, { silent = false } = {}) {
   if (!select || !select.value) return;
   select.value = '';
   if (!silent) handleSelectFilter(filterType, select);
+  else if (filterType === 'type') resetExchangeSort();
 }
 
 /**
@@ -343,6 +368,32 @@ function setFavoritesFilter(on, { silent = false } = {}) {
   );
 }
 
+/** @type {{ filter: 'category'|'type', value: string }|null} */
+let pendingGuidePick = null;
+
+/**
+ * "Where would you like to start?" in the guide: one filter on an otherwise
+ * clean view. A quick visitor can choose before the places arrive; rebuild()
+ * then applies the choice.
+ * @param {'category'|'type'} filterType
+ * @param {string} value
+ */
+function startFromGuide(filterType, value) {
+  if (!state.locationsLoaded) {
+    pendingGuidePick = { filter: filterType, value };
+    return;
+  }
+  pendingGuidePick = null;
+  clearSearch();
+  clearAllFiltersSilently();
+  const select = /** @type {HTMLSelectElement} */ (
+    document.getElementById(filterType === 'category' ? 'cat-filter' : 'label-filter')
+  );
+  select.value = value;
+  handleSelectFilter(filterType, select);
+  showListFromTop({ focusResults: true });
+}
+
 initDestinationFilter(handleDestinationChange);
 const filterSheet = initFilterSheet({
   beforeOpen: closeDestinationFilter,
@@ -392,12 +443,14 @@ initHomeReset({
 initSharedFavorites();
 initCollectionInfo();
 const fanResources = initFanResources();
+const guide = initGuide({ onPick: startFromGuide });
 initInstallApp({
   showHint: message => showSnackbar(message, 9000),
   beforeOpen: () => sideMenu?.close(),
 });
 /** @param {{sortChanged?: boolean}} change */
 const handleExchangeChange = change => {
+  if (change.sortChanged && state.exchangeSort !== 'default') selectExchangeLabel();
   applyFiltersAndSyncMap({ exchangeSortChanged: change.sortChanged });
   refreshPlaceDetail();
   // An open "How is it calculated?" must follow quote updates and expiry.
@@ -468,6 +521,11 @@ document.getElementById('loc-list')?.addEventListener('click', event => {
 // Side menu items. Language and theme apply in place (the menu stays open to
 // show the change); the others hand focus to a dialog or reset the view.
 initMenuSettings({ onLanguageChange: setAppLanguage, onThemeChange: setAppTheme });
+document.getElementById('guide-btn')?.addEventListener('click', () => {
+  const open = () => guide?.open(document.getElementById('menu-btn'));
+  if (sideMenu) sideMenu.closeThen(open);
+  else open();
+});
 document.getElementById('issue-btn').addEventListener('click', () => {
   if (sideMenu) sideMenu.closeThen(openIssueModal);
   else openIssueModal();
@@ -517,4 +575,7 @@ buildTypeFilter();
 applyFilters();       // render initial (loading) state
 loadLocations(rebuild);  // loads the location snapshot; rebuild() triggers buildMarkers + renderList
 loadMapScript(); // tries Google Maps first, falls back to HERE if unavailable
-checkWhatsNew(); // show What's New modal if there are updates since last visit
+// New visitors get the guide; everything is new to them, so What's New counts as
+// seen. Others see What's New if there are updates since their last visit.
+if (guide?.openForNewVisitor(window.location.search)) closeWhatsNew();
+else checkWhatsNew();

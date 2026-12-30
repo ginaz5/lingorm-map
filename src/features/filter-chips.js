@@ -12,6 +12,7 @@ import { state } from '../core/state.js';
 import { LOCATION_TYPES, locationTypeLabel } from '../data/location-types.js';
 import { isPublicLocation } from '../ui/render.js';
 import { locationCategoryLabel } from '../data/location-categories.js';
+import { EXCHANGE_TYPE } from './exchange-rates.js';
 
 /** @typedef {import('../data/csv-parser.js').LocationRow} LocationRow */
 /** @typedef {'type'|'category'} ChipFilter */
@@ -23,15 +24,21 @@ import { locationCategoryLabel } from '../data/location-categories.js';
  * @property {string} icon
  * @property {number} count
  * @property {boolean} selected
+ * @property {'everyday'|'collection'|'more'} group a divider separates groups
  */
+
+/** Categories shown before the collections; phones only fit about two. */
+const EVERYDAY_CATEGORIES = 2;
 
 const SELECT_IDS = Object.freeze({ type: 'label-filter', category: 'cat-filter' });
 
 /**
- * Build the chip list: collections first (curated LingOrm groupings, in their
- * canonical order), then categories by size. A collection whose label repeats
- * a category label (e.g. currency exchange) is left to the category chip so
- * the row never shows two identical chips.
+ * Build the chip list. Chips a new visitor understands come first: the two
+ * largest categories and currency exchange. The collections follow in their
+ * canonical order (their names are fan terms), then the other categories by
+ * size. A collection whose label repeats a category label (e.g. currency
+ * exchange) is left to the category chip so the row never shows two identical
+ * chips.
  * @param {readonly LocationRow[]} rows public rows only
  * @param {'zh'|'en'} language
  * @param {{ category: string, type: string }} selected current select values
@@ -53,7 +60,7 @@ export function listFilterChips(rows, language, selected) {
     if (row.type) types.set(row.type, (types.get(row.type) ?? 0) + 1);
   }
 
-  /** @type {FilterChip[]} */
+  /** @type {Omit<FilterChip, 'group'>[]} */
   const categoryChips = [...categories.entries()]
     .sort(([leftLabel, left], [rightLabel, right]) =>
       right.count - left.count || locationCategoryLabel(leftLabel, language).localeCompare(locationCategoryLabel(rightLabel, language)))
@@ -67,20 +74,28 @@ export function listFilterChips(rows, language, selected) {
     }));
   const categoryLabels = new Set(categoryChips.map(chip => chip.label.toLowerCase()));
 
-  /** @type {FilterChip[]} */
+  /** @type {Omit<FilterChip, 'group'>[]} */
   const typeChips = LOCATION_TYPES
     .filter(type => types.has(type))
     .map(type => ({
       filter: /** @type {const} */ ('type'),
       value: type,
       label: locationTypeLabel(type, language),
-      icon: '',
+      icon: type === EXCHANGE_TYPE ? '💱' : '',
       count: types.get(type) ?? 0,
       selected: selected.type === type,
     }))
     .filter(chip => !categoryLabels.has(chip.label.toLowerCase()));
 
-  return [...typeChips, ...categoryChips];
+  /** @param {{ value: string }} chip */
+  const isExchange = chip => chip.value === EXCHANGE_TYPE;
+  const places = categoryChips.filter(chip => !isExchange(chip));
+  const everyday = [...places.slice(0, EVERYDAY_CATEGORIES), ...[...typeChips, ...categoryChips].filter(isExchange)];
+  return [
+    ...everyday.map(chip => ({ ...chip, group: /** @type {const} */ ('everyday') })),
+    ...typeChips.filter(chip => !isExchange(chip)).map(chip => ({ ...chip, group: /** @type {const} */ ('collection') })),
+    ...places.slice(EVERYDAY_CATEGORIES).map(chip => ({ ...chip, group: /** @type {const} */ ('more') })),
+  ];
 }
 
 /** @param {Document} documentRoot @param {string} id @returns {HTMLSelectElement|null} */
@@ -164,15 +179,13 @@ export function renderFilterChips(documentRoot = document) {
     ? `${focused.dataset.filter}|${focused.dataset.value}` : null;
 
   const buttons = chips.map(chip => createChipButton(documentRoot, chip));
-  const firstCategory = chips.findIndex(chip => chip.filter === 'category');
-  /** @type {HTMLElement[]} */
-  const nodes = [...buttons];
-  if (firstCategory > 0) {
+  const nodes = buttons.flatMap((button, index) => {
+    if (index === 0 || chips[index].group === chips[index - 1].group) return [button];
     const divider = documentRoot.createElement('span');
     divider.className = 'chip-divider';
     divider.setAttribute('aria-hidden', 'true');
-    nodes.splice(firstCategory, 0, divider);
-  }
+    return [divider, button];
+  });
   container.replaceChildren(...nodes);
   syncChipOverflow(documentRoot);
 

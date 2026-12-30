@@ -1,6 +1,7 @@
 import { expect, test } from './app.mjs';
 
-const ALL = ['壁花咖啡', '暹羅百麗宮', '牛肉麵店', '東京麵包', '綠標測試分店'];
+// Exchange branches are hidden until asked for.
+const ALL = ['壁花咖啡', '暹羅百麗宮', '牛肉麵店', '東京麵包'];
 
 test('loads public places in the list and on the map', async ({ page, app }) => {
   await app.open();
@@ -33,7 +34,7 @@ test('a shared favorites link is offered, survives a reload, and adds without re
   expect(app.favsInUrl()).toBe('noodle-shop,siam-paragon,tokyo-bakery');
   await expect(page.locator('#loc-list')).toBeFocused();
   // The saved destination filter applies again.
-  expect(await app.names()).toEqual(['壁花咖啡', '暹羅百麗宮', '牛肉麵店', '綠標測試分店']);
+  expect(await app.names()).toEqual(['壁花咖啡', '暹羅百麗宮', '牛肉麵店']);
 
   await page.reload();
   await expect(page.locator('.loc-card').first()).toBeVisible();
@@ -134,6 +135,7 @@ test('filtering leaves no stray markers when places arrive during clusterer load
 test('an exchange-rate refresh without changes keeps the list as it is', async ({ page, app }) => {
   await page.clock.install();
   await app.open();
+  await page.locator('#filter-chips [data-value="Currency Exchange"]').click();
   await expect(page.locator('.loc-card .fx-panel, .loc-card [data-fx-available]').first()).toBeAttached();
   await page.locator('.loc-card').first().evaluate(card => { card.dataset.sameNode = 'yes'; });
   const polls = () => app.requests.filter(path => path === '/api/exchange-rates').length;
@@ -161,7 +163,7 @@ test('the issue dialog works from the keyboard and keeps an unsent draft', async
 });
 
 test("What's New closes with Escape and counts as seen", async ({ page, app }) => {
-  await app.open({ storage: { last_visit_time: '1' } });
+  await app.open({ returning: false, storage: { last_visit_time: '1' } });
   const dialog = page.locator('#whats-new-modal');
   await expect(dialog).toBeFocused();
   await page.keyboard.press('Escape');

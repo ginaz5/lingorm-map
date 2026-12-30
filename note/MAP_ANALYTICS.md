@@ -66,6 +66,10 @@
   fallback_ready、fallback_failed 從切換 HERE 開始另計。Google 初始化成功後仍可能轉入備援。
   install_action 的 instructions、prompt 代表意圖，installed 限瀏覽器回報，standalone_launch 代表獨立開啟。
   目前網站只有問題回報，沒有獨立新增地點表單。
+- 2026-12-30 起，換匯店要選「換匯」、搜尋或看收藏才會列出，因此 fx_rate_view 與 fx_rate_unavailable
+  的清單曝光會下降，filter_apply (filter_value=Currency Exchange) 會上升。這是顯示規則改變，
+  不代表使用者對匯率的興趣改變；比較前後期時以這天的上線時間分段。
+- 從使用說明選擇起點時送出一般的 filter_apply；選匯率排序時自動帶入的「換匯」標籤不另外送出 filter_apply。
 
 ## GA4 探索與解讀
 

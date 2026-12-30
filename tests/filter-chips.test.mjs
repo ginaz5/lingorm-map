@@ -20,19 +20,31 @@ const ROWS = [
 const previousState = { ...state };
 afterEach(() => Object.assign(state, previousState));
 
-test('collections come first in canonical order, then categories by size', () => {
-  const chips = listFilterChips(ROWS, 'zh', { category: 'Restaurant', type: '' });
-  assert.deepEqual(chips.map(chip => [chip.filter, chip.value, chip.label, chip.count]), [
-    ['type', 'LingOrm', 'LingOrm', 3],
-    ['type', 'JKR Picks', 'JKR 推薦', 1],
+test('familiar chips come first, then collections in canonical order, then the other categories', () => {
+  const rows = [...ROWS, row('Restaurant', '餐廳', 'LingOrm', '🍜'), row('Hotel', '飯店', 'LingOrm', '🏨')];
+  const chips = listFilterChips(rows, 'zh', { category: 'Restaurant', type: '' });
+  assert.deepEqual(chips.map(chip => [chip.group, chip.filter, chip.value, chip.label, chip.count]), [
+    ['everyday', 'category', 'Cafe', '咖啡廳', 3],
+    ['everyday', 'category', 'Restaurant', '餐廳', 2],
     // The "Currency Exchange" collection repeats the 換匯 category label, so
     // only the category chip is shown.
-    ['category', 'Cafe', '咖啡廳', 3],
-    ['category', 'Currency Exchange', '換匯', 1],
-    ['category', 'Restaurant', '餐廳', 1],
+    ['everyday', 'category', 'Currency Exchange', '換匯', 1],
+    ['collection', 'type', 'LingOrm', 'LingOrm', 5],
+    ['collection', 'type', 'JKR Picks', 'JKR 推薦', 1],
+    ['more', 'category', 'Hotel', '飯店', 1],
   ]);
   assert.equal(chips.find(chip => chip.value === 'Cafe')?.icon, '☕', 'most common icon');
   assert.deepEqual(chips.filter(chip => chip.selected).map(chip => chip.value), ['Restaurant']);
+});
+
+test('currency exchange stays with the familiar chips when it is only a label, as in the real data', () => {
+  const rows = [row('Cafe', '咖啡廳', 'LingOrm', '☕'), row('', '', 'Currency Exchange', '💱')];
+  const chips = listFilterChips(rows, 'zh', { category: '', type: 'Currency Exchange' });
+  assert.deepEqual(chips.map(chip => [chip.group, chip.filter, chip.value, chip.icon, chip.selected]), [
+    ['everyday', 'category', 'Cafe', '☕', false],
+    ['everyday', 'type', 'Currency Exchange', '💱', true],
+    ['collection', 'type', 'LingOrm', '', false],
+  ]);
 });
 
 test('category chip values stay stable while their labels follow the UI language', () => {

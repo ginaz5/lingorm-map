@@ -12,10 +12,10 @@ async function navigation() {
   const opens = [], notices = [];
   let callbacks;
   const start = Function('state', 'initPlaceHistory', 'isPublicLocation', 'activateCard', 'showSnackbar', 't',
-    'clearActiveLocation', 'favoritesForUrl', `let placeNavigationInitialized = false; ${body}; return initPlaceNavigation;`)(
+    'clearActiveLocation', 'favoritesForUrl', 'isExchangeLocation', `let placeNavigationInitialized = false; ${body}; return initPlaceNavigation;`)(
     state, options => { callbacks = options; }, row => row.status === 'Published',
     (index, options) => opens.push({ index, options }), message => notices.push(message), key => key, () => {},
-    () => state.sharedFavorites ?? state.favorites,
+    () => state.sharedFavorites ?? state.favorites, row => row.type === 'Currency Exchange',
   );
   start();
   return { state, callbacks, opens, notices };
@@ -29,6 +29,14 @@ test('initial and history links outside current filters explain why the selected
   assert.equal(opens[0].options.track, true);
   assert.equal(opens[1].options.track, false, 'history must not emit another open event');
   assert.deepEqual(notices, ['shared_place_outside_filters', 'shared_place_outside_filters']);
+});
+
+test('a linked exchange branch says how to list the others, since they are hidden by default', async () => {
+  const { state, callbacks, opens, notices } = await navigation();
+  state.data[0].type = 'Currency Exchange';
+  callbacks.onPlace('a', 'initial');
+  assert.equal(opens.length, 1);
+  assert.deepEqual(notices, ['shared_exchange_outside_list']);
 });
 
 test('a pending shared favorites list explains itself without the outside-filters notice', async () => {
