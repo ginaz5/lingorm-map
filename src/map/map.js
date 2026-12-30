@@ -444,6 +444,20 @@ function clusterRenderer({ count, position, markers }) {
 }
 
 /**
+ * Zoom into a tapped Google cluster and split it as the zoom starts. On its
+ * own the clusterer waits for `idle`, after the animation: until then the old
+ * circles drift off screen, and the map looks empty and stuck.
+ * @param {any} _event @param {any} cluster @param {any} map
+ */
+function zoomIntoCluster(_event, cluster, map) {
+  const clusterer = state.markerClusterer;
+  // render() does nothing until the rounded zoom level changes.
+  const zoomListener = map.addListener('zoom_changed', () => clusterer?.render());
+  google.maps.event.addListenerOnce(map, 'idle', () => zoomListener.remove());
+  map.fitBounds(cluster.bounds);
+}
+
+/**
  * Brand shared by every leaf data point of a HERE cluster, or null when it is
  * mixed, empty, or holds a non-exchange place. Takes the cluster's
  * `forEachDataPoint` iterator so it can be tested without the HERE runtime.
@@ -577,6 +591,7 @@ export async function buildMarkers(options = {}) {
       map: state.map,
       markers: clusterMarkers,
       renderer: { render: clusterRenderer },
+      onClusterClick: zoomIntoCluster,
     });
 
   } else {

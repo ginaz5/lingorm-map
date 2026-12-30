@@ -60,8 +60,8 @@ export const CHANGELOG = [
       en: 'Exchange and the list are easier to find',
     },
     description: {
-      zh: '換匯移到目的地旁邊，後面是地點標籤和類別，左右滑動就能看到全部。手機畫面下方多了「查看清單」，點一下就能打開。',
-      en: 'Currency Exchange now sits next to Destinations, followed by the labels and categories. Swipe sideways to see them all. On phones, tap View list at the bottom to open the list.',
+      zh: '換匯移到目的地旁邊，後面是地點標籤和類別，左右滑動就能看到全部。手機畫面下方多了「查看清單」，點一下就能打開。點地圖上的數字圓點，放大時會馬上散開成各個地點。',
+      en: 'Currency Exchange now sits next to Destinations, followed by the labels and categories. Swipe sideways to see them all. On phones, tap View list at the bottom to open the list. Tapping a numbered circle on the map now splits it as the map zooms in.',
     },
     badge: { zh: '改善', en: 'Improvement' },
     publishTime: Date.parse('2026-12-30T00:00:00Z'),

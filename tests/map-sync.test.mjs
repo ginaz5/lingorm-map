@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { applyFiltersAndSyncMap } from '../src/app/app-coordinator.js';
-import { syncVisibleMarkers } from '../src/map/map.js';
+import { buildMarkers, syncVisibleMarkers } from '../src/map/map.js';
 import { refreshPlaceDetail } from '../src/ui/place-detail.js';
 import { state } from '../src/core/state.js';
 
@@ -51,6 +51,43 @@ test('syncVisibleMarkers is a no-op before map initialization', () => {
 
   assert.doesNotThrow(() => syncVisibleMarkers());
   resetMapState();
+});
+
+test('a tapped cluster splits as the zoom starts instead of after the map settles', async t => {
+  const previous = { document: globalThis.document, google: globalThis.google };
+  t.after(() => { Object.assign(globalThis, previous); resetMapState(); });
+  resetMapState();
+  const listeners = { zoom_changed: new Set(), idle: new Set() };
+  const listen = (_map, name, run) => {
+    listeners[name].add(run);
+    return { remove: () => listeners[name].delete(run) };
+  };
+  const fire = name => [...listeners[name]].forEach(run => run());
+  const fits = [];
+  const map = { addListener: (name, run) => listen(map, name, run), fitBounds: bounds => fits.push(bounds) };
+  globalThis.document = { createElement: () => ({ style: {}, classList: { add() {} } }) };
+  globalThis.google = { maps: {
+    marker: { AdvancedMarkerElement: class { addListener() {} } },
+    event: { addListenerOnce: (target, name, run) => {
+      const listener = listen(target, name, () => { listener.remove(); run(); });
+      return listener;
+    } },
+  } };
+  let renders = 0;
+  let options;
+  class Clusterer { constructor(given) { options = given; } render() { renders += 1; } }
+  Object.assign(state, { map, provider: 'google', data: [makeLocation()], visIdx: [0] });
+  await buildMarkers({ markerClustererCtor: Clusterer });
+
+  options.onClusterClick({}, { bounds: 'cluster bounds' }, map);
+  assert.deepEqual(fits, ['cluster bounds']);
+  assert.equal(renders, 0);
+  fire('zoom_changed');
+  assert.equal(renders, 1, 'split while the map is still moving');
+
+  fire('idle');
+  fire('zoom_changed');
+  assert.equal(renders, 1, 'later zooms are left to the clusterer');
 });
 
 /** @param {boolean} open */
