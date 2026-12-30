@@ -33,19 +33,18 @@ import { locationSearchRank, searchWords } from '../data/location-search.js';
 // Guarded so non-Vite contexts (Node tests) don't throw a ReferenceError.
 const DATA_UPDATED_ISO = typeof __DATA_UPDATED__ !== 'undefined' ? __DATA_UPDATED__ : '';
 
-// Render the data-updated date in UTC, e.g. "2026/07/22 (UTC)".
+// The data-updated date, e.g. "2026/07/22". In UTC, so everyone sees the same day.
 /** @param {string} iso @returns {string} */
 export function formatUpdated(iso) {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  const ymd = new Intl.DateTimeFormat('en-CA', {
+  return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'UTC',
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
   }).format(d).replace(/-/g, '/');
-  return `${ymd} (UTC)`;
 }
 
 /** @typedef {import('../data/csv-parser.js').LocationRow} LocationRow */

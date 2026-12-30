@@ -127,8 +127,13 @@ test('a rate sort comes with the exchange filter, and leaving the filter drops t
 });
 
 test('phones show what the map is and a named way into the list', async ({ page, app }, testInfo) => {
-  test.skip(testInfo.project.name !== 'mobile', 'the bottom sheet is mobile only');
   await app.open();
+  if (testInfo.project.name !== 'mobile') {
+    // The desktop panel starts with the count, right under the search bar.
+    await expect(page.locator('#panel-head')).toBeHidden();
+    await expect(page.locator('#result-info')).toBeInViewport({ ratio: 1 });
+    return;
+  }
   await expect(page.getByText('LingOrm 踩點地圖').first()).toBeInViewport();
   const open = page.getByRole('button', { name: '查看清單' });
   await expect(open).toBeInViewport({ ratio: 1 });

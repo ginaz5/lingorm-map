@@ -272,6 +272,7 @@ header {
   #map-wrap{left:var(--panel-w)}
   [data-panel="collapsed"] #map-wrap{left:0}
   [data-panel="collapsed"] .panel{transform:translateX(-100%);box-shadow:none}
+  .panel-head{display:none}
   .panel-toggle{display:flex;align-items:center;justify-content:center;position:absolute;top:50%;right:-25px;
     width:24px;height:48px;margin-top:-24px;padding:0;border:1px solid var(--hairline);border-left:0;
     border-radius:0 8px 8px 0;background:var(--canvas);color:var(--muted);cursor:pointer;
@@ -420,7 +421,7 @@ header {
 .dest-country-option{font-weight:600}
 .dest-country-children{padding-left:25px}
 .dest-flag{font-size:16px;line-height:1}
-/* What this map is, always above the results; also the peek sheet's headline. */
+/* Phones only: what this map is, as the sheet's headline. */
 .panel-head{position:relative;flex-shrink:0;padding:0 16px}
 .panel-title{display:block;font-size:15px;font-weight:600;line-height:22px;letter-spacing:-.01em;color:var(--primary)}
 .sheet-open-btn{display:none}

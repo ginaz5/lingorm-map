@@ -6,7 +6,7 @@ import { lang, setLang, T } from '../src/core/i18n.js';
 import { loadLocations } from '../src/features/forms.js';
 import { syncExchangeControls, expireExchangeRates, applyExchangeRatesPayload } from '../src/features/exchange-rates.js';
 import { expireBranchQueries, getBranchQueryState } from '../src/features/exchange-rates-1965-branch.js';
-import { formatExchangeCheckedAt, renderExchangeRates, renderList } from '../src/ui/render.js';
+import { formatExchangeCheckedAt, formatUpdated, renderExchangeRates, renderList } from '../src/ui/render.js';
 import { element } from './helpers/map-first-dom.mjs';
 import GREEN from '../data/superrich-branches.json' with { type: 'json' };
 import ORANGE from '../data/superrich1965-branches.json' with { type: 'json' };
@@ -161,6 +161,11 @@ test('favorite controls expose translated add/remove labels, and page zoom stays
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
   assert.match(html, /id="fav-filter-btn"[^>]*data-i18n-aria="favorites_filter"/);
   assert.doesNotMatch(html.match(/<meta name="viewport"[^>]*>/)[0], /maximum-scale|user-scalable/);
+});
+
+test('the data date is the same day for everyone and carries no time zone', () => {
+  assert.equal(formatUpdated('2026-12-17T01:30:00+08:00'), '2026/12/16');
+  assert.equal(formatUpdated('not a date'), '');
 });
 
 test('new recovery, availability and accessibility messages are translated in both languages', () => {
