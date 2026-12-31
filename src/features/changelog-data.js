@@ -43,12 +43,12 @@ export const CHANGELOG = [
   {
     id: 'feat-031',
     title: {
-      zh: '從使用說明認識 LingOrm',
-      en: 'Get to know LingOrm from the guide',
+      zh: '粉絲資源更好找、更好讀',
+      en: 'Fan Resources are easier to find and read',
     },
     description: {
-      zh: '使用說明新增「想更認識 LingOrm？」，點一下就能看粉絲整理的人物介紹、行程、照片和音樂。平常也可以從選單的「粉絲資源」打開。',
-      en: 'The guide now has “Want to know LingOrm better?”, which opens fan-made profiles, events, photos, and music. You can also find them any time under Fan Resources in the menu.',
+      zh: '使用說明新增「想更認識 LingOrm？」，點一下就打開粉絲資源，平常也可以從選單進入。內容改成依用途分類的清單，點一下就到網站。',
+      en: 'The guide now has “Want to know LingOrm better?”, which opens Fan Resources; it is also in the menu. The sites are grouped by topic, and one tap takes you there.',
     },
     badge: { zh: '功能', en: 'Feature' },
     publishTime: Date.parse('2026-12-31T00:00:00Z'),

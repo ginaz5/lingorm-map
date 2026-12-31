@@ -50,6 +50,24 @@ test('the guide opens Fan Resources on top and gets the visitor back afterwards'
   await expect.poll(app.names).toEqual(['壁花咖啡']);
 });
 
+test('a whole Fan Resources row leads to the site, except the author link', async ({ page, app }) => {
+  await app.open();
+  await page.locator('#menu-btn').click();
+  await page.locator('#fan-resources-btn').click();
+  const row = page.locator('.fan-resource[data-resource-id="loism"]');
+  const linkUnder = async selector => {
+    const target = row.locator(selector);
+    await target.scrollIntoViewIfNeeded();
+    return target.evaluate(element => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return document.elementFromPoint(x + width / 2, y + height / 2)?.closest('a')?.href;
+    });
+  };
+  await expect(row.locator('.fan-resource-description')).toContainText('從人物介紹、影劇作品到訪談');
+  expect(await linkUnder('.fan-resource-description')).toBe('https://loism1127.com/');
+  expect(await linkUnder('.fan-resource-source')).toBe('https://www.threads.com/share/P9Qe99Kfr/');
+});
+
 test('opening the label explanations brings all of them into view', async ({ page, app }) => {
   // English is the longer copy: it does not fit under the rest of the card.
   await app.open();

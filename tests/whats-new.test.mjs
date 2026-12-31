@@ -101,7 +101,7 @@ test('checkWhatsNew previews the current release with general update copy', () =
       2,
     );
     assert.match(env.dom.elements['wn-list'].innerHTML, /找你附近的地點/);
-    assert.match(env.dom.elements['wn-list'].innerHTML, /從使用說明認識 LingOrm/);
+    assert.match(env.dom.elements['wn-list'].innerHTML, /粉絲資源更好找、更好讀/);
     assert.match(env.dom.elements['wn-list'].innerHTML, /藍點是你的位置/);
     // Earlier releases are only in the full changelog.
     assert.doesNotMatch(env.dom.elements['wn-list'].innerHTML, /新增使用說明/);
@@ -146,7 +146,7 @@ test('checkWhatsNew shows earlier visitors only the current release and refreshe
     const html = env.dom.elements['wn-list'].innerHTML;
     assert.equal(html.match(/class="wn-feat"/g)?.length, 2);
     assert.match(html, /Find places near you/);
-    assert.match(html, /Get to know LingOrm from the guide/);
+    assert.match(html, /Fan Resources are easier to find and read/);
     assert.match(html, /The blue dot is you/);
     assert.doesNotMatch(html, /New: how to use the map/);
     assert.doesNotMatch(html, /Exchange branches show when you choose them/);

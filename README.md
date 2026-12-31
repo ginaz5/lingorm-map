@@ -16,7 +16,7 @@ Lingorm 曼谷踩點地圖 — An interactive map of Bangkok locations spotted i
 - Place detail view (replaces the map InfoWindow / InfoBubble popups) with Navigate, Save, Open in Google Maps and Share; `?place=<slug>` links preserve the selected place on reload, with browser Back / Forward navigation
 - zh / en bilingual UI with one-click toggle
 - Light / dark theme
-- Bilingual Fan Resources dialog with Abu Chicken Kwong (epoh)’s Google Maps list and source attribution, LingOrm Fanpage, its schedule shortcut, LOism, LingOrmNews, LingOrm Pics, LingOrm Music Archive, LingOrm · Feed Your Mind, and a guide to fan terms
+- Bilingual Fan Resources dialog, grouped by topic, with Abu Chicken Kwong (epoh)’s Google Maps list and source attribution, LingOrm Fanpage, its schedule shortcut, LOism, LingOrmNews, LingOrm Pics, LingOrm Music Archive, LingOrm · Feed Your Mind, and a guide to fan terms
 - Low-friction issue reporting via Netlify Forms
 - Side menu for home reset, language, theme, the guide, Fan Resources, changelog, issue reporting and Add to Home Screen
 - Installable to the home screen through a web app manifest (no service worker, so it stays a normal web app on the same URL and never serves cached location data)
