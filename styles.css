@@ -90,6 +90,8 @@
 }
 
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+/* Focus outlines are for keyboards. Set in src/main.js. */
+:root[data-input="pointer"] :focus-visible{outline:none}
 html,body{height:100%;overflow:hidden}
 body{
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans TC', sans-serif;

@@ -500,6 +500,11 @@ document.getElementById('label-filter').addEventListener('change', event => {
   handleSelectFilter('type', /** @type {HTMLSelectElement} */ (event.currentTarget));
 });
 document.getElementById('locate-btn').addEventListener('click', locateMe);
+// Focus moves by script, for example to the name of an opened place. Safari
+// outlines it even after a tap, so styles.css needs to know the last input.
+document.addEventListener('pointerdown', () => { document.documentElement.dataset.input = 'pointer'; },
+  { capture: true, passive: true });
+document.addEventListener('keydown', () => { delete document.documentElement.dataset.input; }, { capture: true });
 document.getElementById('loc-list')?.addEventListener('click', event => {
   const target = /** @type {Element|null} */ (event.target);
   const action = target?.closest('[data-empty-action]')?.getAttribute('data-empty-action');
