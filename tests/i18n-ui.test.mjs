@@ -236,7 +236,9 @@ test('every resources label and accessible link name is translated by updateLang
   const bindings = [...html.matchAll(/data-i18n(-aria)?="(fan_resources_[^"]+)"/g)];
   const keys = bindings.map(match => match[2]);
   assert.ok(keys.includes('fan_resources_fanpage_desc'));
+  assert.ok(keys.includes('fan_resources_schedule_subtitle'));
   assert.ok(keys.includes('fan_resources_schedule_aria'));
+  assert.equal(keys.filter(key => key.startsWith('fan_resources_group_')).length, 4);
   assert.ok(keys.includes('fan_resources_map_desc'));
   assert.ok(keys.includes('fan_resources_map_source'));
   assert.ok(keys.includes('fan_resources_map_source_aria'));
@@ -279,8 +281,12 @@ test('every resources label and accessible link name is translated by updateLang
 
 test('the map resource credits its author and describes the Maps list and custom features in both languages', () => {
   for (const language of ['zh', 'en']) {
-    assert.match(T[language].fan_resources_map_subtitle, /\bepoh$/);
     assert.match(T[language].fan_resources_map_source, /@___epoh___/);
+    assert.match(T[language].fan_resources_map_subtitle, /\bepoh$/);
+    // What the link shows is part of its accessible name, so it can be spoken to.
+    for (const [label, name] of [['map_open', 'map_aria'], ['terms_open', 'terms_aria']]) {
+      assert.ok(T[language][`fan_resources_${name}`].startsWith(T[language][`fan_resources_${label}`]));
+    }
   }
   assert.match(T.zh.fan_resources_map_desc, /地圖始祖/);
   assert.match(T.zh.fan_resources_map_desc, /google 清單/);

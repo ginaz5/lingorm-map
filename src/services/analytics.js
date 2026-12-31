@@ -157,7 +157,7 @@ export function trackSheetView(sheetState, source) {
   });
 }
 
-/** @param {'side_menu'|'unknown'} source */
+/** @param {'side_menu'|'guide'|'unknown'} source */
 export function trackFanResourcesOpen(source) {
   return trackEvent('fan_resources_open', {
     ui_language: lang,
@@ -168,7 +168,7 @@ export function trackFanResourcesOpen(source) {
 /**
  * @param {string} resourceId
  * @param {'website'|'source'|'schedule'} linkType
- * @param {'side_menu'|'unknown'} source
+ * @param {'side_menu'|'guide'|'unknown'} source
  */
 export function trackFanResourceClick(resourceId, linkType, source) {
   return trackEvent('fan_resource_click', {

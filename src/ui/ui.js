@@ -1,6 +1,6 @@
 import { lang, t } from '../core/i18n.js';
 import { state } from '../core/state.js';
-import { centerMapOn } from '../map/viewport.js';
+import { NEARBY_KM, showNearby } from '../map/viewport.js';
 import {
   trackLocateResult,
   trackLocationAction,
@@ -110,6 +110,10 @@ export function openInGoogleMaps(i, source = 'unknown') {
 // ═══════════════════════════════════════════════════
 // USER LOCATION
 // ═══════════════════════════════════════════════════
+// Above clusters (1000 + count) and the selected pin (2000), which hid the dot.
+const USER_LOCATION_Z_INDEX = 3000;
+
+/** Show where the user is and the places around them. */
 export function locateMe() {
   if (!state.map) {
     trackLocateResult('map_unavailable');
@@ -133,17 +137,21 @@ export function locateMe() {
       el.className = 'user-location-dot';
       if (state.provider === 'google') {
         state.userLocationMarker = new google.maps.marker.AdvancedMarkerElement({
-          map: state.map, position: { lat, lng }, content: el, zIndex: 999,
+          map: state.map, position: { lat, lng }, content: el, zIndex: USER_LOCATION_Z_INDEX,
         });
       } else {
         const domIcon = new H.map.DomIcon(el);
-        state.userLocationMarker = new H.map.DomMarker({ lat, lng }, { icon: domIcon, zIndex: 999 });
+        state.userLocationMarker = new H.map.DomMarker({ lat, lng }, { icon: domIcon, zIndex: USER_LOCATION_Z_INDEX });
         state.map.addObject(state.userLocationMarker);
       }
-      // Centre in the uncovered map area, above the bottom sheet.
-      centerMapOn({ lat, lng });
+      // Only the places the current search and filters list, so choosing
+      // Currency Exchange first finds the nearest branches.
+      const listed = state.visIdx
+        .map(index => ({ lat: parseFloat(state.data[index].lat), lng: parseFloat(state.data[index].lng) }))
+        .filter(point => point.lat && point.lng);
+      const found = showNearby({ lat, lng }, listed);
       trackLocateResult('success');
-      showSnackbar(t('locate_snack'));
+      showSnackbar(found ? t('locate_snack') : t('locate_none', NEARBY_KM));
     },
     err => {
       if (err.code === 1) {

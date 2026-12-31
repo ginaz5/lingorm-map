@@ -90,6 +90,8 @@
 }
 
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+/* Focus outlines are for keyboards. Set in src/main.js. */
+:root[data-input="pointer"] :focus-visible{outline:none}
 html,body{height:100%;overflow:hidden}
 body{
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans TC', sans-serif;
@@ -255,6 +257,8 @@ header {
 .map-fab{width:48px;height:48px;display:grid;place-items:center;padding:0;border:1px solid var(--float-border);
   border-radius:50%;background:var(--canvas);color:var(--primary);box-shadow:var(--float-shadow);cursor:pointer;
   -webkit-tap-highlight-color:transparent;transition:background .15s}
+.map-fab.locate-btn{width:auto;display:flex;align-items:center;gap:6px;padding:0 16px 0 12px;border-radius:24px;
+  font:inherit;font-size:14px;font-weight:500;white-space:nowrap}
 .map-fab:hover{background:var(--surface)}
 .map-fab:focus-visible{outline:2px solid var(--brand-accent);outline-offset:2px}
 
@@ -283,7 +287,7 @@ header {
     stroke-linejoin:round;transition:transform .2s}
   [data-panel="collapsed"] .panel-toggle svg{transform:rotate(180deg)}
   .map-fabs{right:10px;bottom:118px}
-  .map-fab{width:40px;height:40px}
+  .map-fab{height:40px}
 }
 
 /* Mobile: draggable bottom sheet (src/ui/bottom-sheet.js sets --sheet-h,
@@ -730,6 +734,13 @@ header {
 .guide-pick{min-height:44px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;background:var(--canvas);
   color:var(--primary);font:inherit;font-size:14px;font-weight:500;cursor:pointer;transition:background .15s,border-color .15s}
 .guide-pick:hover{background:var(--surface);border-color:var(--primary)}
+.guide-resources{display:flex;align-items:center;gap:12px;width:100%;min-height:44px;margin-top:16px;padding:9px 12px;
+  border:1px solid var(--border);border-radius:10px;background:var(--canvas);color:var(--primary);font:inherit;text-align:left;cursor:pointer}
+.guide-resources:hover{background:var(--surface);border-color:var(--primary)}
+.guide-resources svg{flex:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.guide-resources span{flex:1;min-width:0}
+.guide-resources strong{display:block;font-size:14px;font-weight:600;line-height:1.4}
+.guide-resources small{display:block;font-size:12px;line-height:1.5;color:var(--muted)}
 .guide-labels{margin-top:12px;font-size:14px}
 .guide-labels summary{padding:12px 0;font-weight:500;cursor:pointer}
 .guide-labels summary:focus-visible{outline:2px solid var(--brand-accent);outline-offset:2px;border-radius:4px}
@@ -759,41 +770,44 @@ header {
 .fan-resources-close svg{width:16px;height:16px}
 .fan-resources-close:hover{color:var(--primary);background:var(--surface-hover)}
 .fan-resources-intro{color:var(--muted);font-size:14px;line-height:1.65;margin-top:12px;white-space:pre-line}
-.fan-resources-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:25px}
-.fan-resource{min-width:0;display:flex;flex-direction:column;padding:20px;border:1px solid var(--hairline);
-  border-radius:12px;background:var(--canvas)}
-.fan-resource h3{font-size:18px;font-weight:600;line-height:1.35;letter-spacing:-.4px}
-.fan-resource-subtitle{font-size:12px;color:var(--muted);margin-top:4px}
-/* margin-bottom:auto (not flex:1) keeps footers bottom-aligned without stretching the left rule. */
-.fan-resource-description{font-size:13px;line-height:1.7;margin-top:13px;margin-bottom:auto;color:var(--muted);padding:0 0 0 10px;border-left:3px solid var(--border);white-space:pre-line}
-.fan-resource-shortcut{display:inline-flex;align-items:center;align-self:flex-start;gap:6px;margin-top:13px;
-  font-size:12px;color:var(--brand-accent-hover);text-decoration:none}
-.fan-resource-shortcut svg{width:14px;height:14px;flex-shrink:0}
-.fan-resource-shortcut:hover{text-decoration:underline;text-underline-offset:3px}
-.fan-resource-source{display:inline-flex;align-items:center;align-self:flex-start;margin-top:13px;
+.fan-resources-groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 14px;align-items:start;margin-top:22px}
+.fan-resources-group h3{margin:0 4px 7px;font-size:13px;font-weight:600;line-height:1.4;color:var(--muted)}
+.fan-resources-list{overflow:hidden;border:1px solid var(--hairline);border-radius:12px;background:var(--canvas)}
+.fan-resource + .fan-resource{border-top:1px solid var(--hairline)}
+/* Name, one-line subtitle, and an icon: ⌄ opens the introduction, ↗ leaves the site. */
+.fan-resource-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:12px;
+  padding:10px 14px;color:var(--primary);text-decoration:none;list-style:none;cursor:pointer}
+.fan-resource-row::-webkit-details-marker{display:none}
+.fan-resource-row h4{font-size:15px;font-weight:600;line-height:1.4;letter-spacing:-.2px}
+.fan-resource-subtitle{grid-row:2;font-size:12px;line-height:1.5;color:var(--muted)}
+.fan-resource-row svg{grid-area:1/2/span 2;width:18px;height:18px;color:var(--muted);transition:transform .15s}
+a.fan-resource-row svg{width:15px;height:15px;margin-right:1px;color:var(--brand-accent-hover)}
+[open] > .fan-resource-row svg{transform:rotate(180deg)}
+@media(hover:hover){.fan-resource-row:hover{background:var(--surface-hover)}}
+.fan-resource-description{margin:2px 14px 0;font-size:13px;line-height:1.6;color:var(--muted);padding:0 0 0 10px;border-left:3px solid var(--border);white-space:pre-line}
+.fan-resource-links{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;padding:10px 14px 12px}
+.fan-resource-source{display:inline-flex;align-items:center;min-height:24px;
   font-size:11px;font-weight:500;color:var(--brand-accent);text-decoration:none;
-  padding:3px 9px;border-radius:9999px;border:1px solid var(--hairline);background:var(--surface-card)}
+  padding:0 9px;border-radius:9999px;border:1px solid var(--hairline);background:var(--surface-card)}
 .fan-resource-source:hover{color:var(--brand-accent-hover)}
-.fan-resource-visit{border-top:1px solid var(--hairline);display:flex;align-items:center;justify-content:space-between;
-  gap:12px;color:var(--primary);font-size:12px;font-weight:500;text-decoration:none;padding-top:14px;margin-top:20px}
+.fan-resource-visit{display:inline-flex;align-items:center;gap:6px;min-height:24px;margin-left:auto;
+  color:var(--primary);font-size:13px;font-weight:600;text-decoration:none}
 .fan-resource-visit svg{width:15px;height:15px;color:var(--brand-accent-hover);flex-shrink:0}
 .fan-resource-visit:hover{color:var(--brand-accent-hover)}
 .fan-resources-dialog :focus-visible{outline:2px solid var(--brand-accent);outline-offset:3px}
+.fan-resources-dialog .fan-resource-row:focus-visible{outline-offset:-3px;border-radius:12px}
 @media(max-width:700px){
   .fan-resources-dialog{inset:auto 0 0;width:100%;margin:0;max-height:calc(100vh - 16px);
     max-height:calc(100dvh - 16px);border-radius:22px 22px 0 0;border-bottom:0}
   .fan-resources-content{padding:14px 20px calc(23px + env(safe-area-inset-bottom,0px))}
   .fan-resources-handle{display:block}
   .fan-resources-heading h2{font-size:24px}
-  .fan-resources-grid{grid-template-columns:minmax(0,1fr);gap:12px;margin-top:20px}
-  .fan-resource{padding:17px}
-  .fan-resource-description{margin-top:10px}
-  .fan-resource-visit{padding-top:12px;margin-top:14px}
+  .fan-resources-groups{grid-template-columns:minmax(0,1fr);gap:16px;margin-top:16px}
 }
 @media(pointer:coarse){
   .fan-resources-close{width:44px;height:44px}
-  .fan-resource-visit,.fan-resource-shortcut{min-height:44px}
   .fan-resource-source{min-height:32px}
+  .fan-resource-visit{min-height:44px}
 }
 
 /* What's New feature list */
@@ -873,7 +887,8 @@ header {
   max-width:calc(100vw - 32px);white-space:normal;text-align:center;line-height:1.45;
   opacity:0;pointer-events:none;transition:opacity .25s,transform .25s}
 .snackbar.show{opacity:1;transform:translateX(-50%) translateY(0)}
-@media(max-width:700px){.snackbar{bottom:calc(var(--sheet-visible,var(--sheet-peek)) + 26px)}}
+/* Above the map button (26px + 48px), but on screen when the sheet is full. */
+@media(max-width:700px){.snackbar{bottom:min(calc(var(--sheet-visible,var(--sheet-peek)) + 86px),calc(100dvh - 130px))}}
 
 /* Place actions: navigate and Google Maps buttons */
 .popup-actions{display:flex;flex-direction:row;align-items:center;gap:6px;justify-content:flex-end}
@@ -928,7 +943,7 @@ header {
 
 /* User location blue dot */
 .user-location-dot{width:18px;height:18px;border-radius:50%;background:#3b82f6;
-  border:2.5px solid #fff;box-shadow:0 2px 4px rgba(0,0,0,0.2);position:relative}
+  border:2.5px solid #fff;box-shadow:0 2px 4px rgba(0,0,0,0.2);position:relative;pointer-events:none}
 .user-location-dot::after{content:'';position:absolute;inset:-7px;border-radius:50%;
   background:rgba(59,130,246,.22);animation:pulse-ring 2s ease-out infinite}
 @keyframes pulse-ring{0%{transform:scale(.55);opacity:.9}100%{transform:scale(1.8);opacity:0}}

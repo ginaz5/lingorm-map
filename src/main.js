@@ -500,6 +500,11 @@ document.getElementById('label-filter').addEventListener('change', event => {
   handleSelectFilter('type', /** @type {HTMLSelectElement} */ (event.currentTarget));
 });
 document.getElementById('locate-btn').addEventListener('click', locateMe);
+// Focus moves by script, for example to the name of an opened place. Safari
+// outlines it even after a tap, so styles.css needs to know the last input.
+document.addEventListener('pointerdown', () => { document.documentElement.dataset.input = 'pointer'; },
+  { capture: true, passive: true });
+document.addEventListener('keydown', () => { delete document.documentElement.dataset.input; }, { capture: true });
 document.getElementById('loc-list')?.addEventListener('click', event => {
   const target = /** @type {Element|null} */ (event.target);
   const action = target?.closest('[data-empty-action]')?.getAttribute('data-empty-action');
@@ -534,6 +539,10 @@ document.getElementById('fan-resources-btn')?.addEventListener('click', () => {
   const open = () => fanResources?.open(document.getElementById('menu-btn'));
   if (sideMenu) sideMenu.closeThen(open);
   else open();
+});
+// Opens on top of the guide, so closing it returns to the guide.
+document.getElementById('guide-resources-btn')?.addEventListener('click', event => {
+  fanResources?.open(/** @type {HTMLElement} */ (event.currentTarget), 'guide');
 });
 document.getElementById('home-btn')?.addEventListener('click', () => sideMenu?.close());
 

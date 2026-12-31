@@ -12,7 +12,8 @@
  */
 /** @typedef {{ dateKey: string, publishTime: number, items: ChangelogItem[] }} ChangelogDateGroup */
 
-export const CURRENT_CHANGELOG_RELEASE_ID = '2026-12-30-first-visit-guide';
+export const CURRENT_CHANGELOG_RELEASE_ID = '2026-12-31-nearby-places';
+const FIRST_VISIT_GUIDE_RELEASE_ID = '2026-12-30-first-visit-guide';
 const LIST_DRAG_RELEASE_ID = '2026-12-27-list-drag-favorites-and-search';
 const USD_TWD_RELEASE_ID = '2026-12-15-usd-twd-compare';
 const MAP_FIRST_RELEASE_ID = '2026-11-28-map-first-layout';
@@ -26,6 +27,34 @@ const ORANGE_RATES_RELEASE_ID = '2026-10-31-orange-rates-home-and-resources';
  */
 export const CHANGELOG = [
   {
+    id: 'fix-014',
+    title: {
+      zh: '找你附近的地點',
+      en: 'Find places near you',
+    },
+    description: {
+      zh: '點地圖右下角的「附近地點」，地圖會放大到你周圍，藍點是你的位置。先選「換匯」或其他篩選再點，就只看附近符合的地點。',
+      en: 'Tap Near me at the bottom right of the map to zoom in around you. The blue dot is you. Choose Currency Exchange or another filter first to see only the matching places nearby.',
+    },
+    badge: { zh: '改善', en: 'Improvement' },
+    publishTime: Date.parse('2026-12-31T00:00:00Z'),
+    releaseId: CURRENT_CHANGELOG_RELEASE_ID,
+  },
+  {
+    id: 'feat-031',
+    title: {
+      zh: '粉絲資源更好找、更好讀',
+      en: 'Fan Resources are easier to find and read',
+    },
+    description: {
+      zh: '使用說明新增「想更認識 LingOrm？」，點一下就打開粉絲資源，平常也可以從選單進入。內容改成依用途分類的清單，點開就能看介紹和網站連結。',
+      en: 'The guide now has “Want to know LingOrm better?”, which opens Fan Resources; it is also in the menu. The sites are grouped by topic; open one to read about it and visit it.',
+    },
+    badge: { zh: '功能', en: 'Feature' },
+    publishTime: Date.parse('2026-12-31T00:00:00Z'),
+    releaseId: CURRENT_CHANGELOG_RELEASE_ID,
+  },
+  {
     id: 'feat-029',
     title: {
       zh: '新增使用說明',
@@ -37,7 +66,7 @@ export const CHANGELOG = [
     },
     badge: { zh: '功能', en: 'Feature' },
     publishTime: Date.parse('2026-12-30T00:00:00Z'),
-    releaseId: CURRENT_CHANGELOG_RELEASE_ID,
+    releaseId: FIRST_VISIT_GUIDE_RELEASE_ID,
   },
   {
     id: 'feat-030',
@@ -51,7 +80,7 @@ export const CHANGELOG = [
     },
     badge: { zh: '改善', en: 'Improvement' },
     publishTime: Date.parse('2026-12-30T00:00:00Z'),
-    releaseId: CURRENT_CHANGELOG_RELEASE_ID,
+    releaseId: FIRST_VISIT_GUIDE_RELEASE_ID,
   },
   {
     id: 'fix-013',
@@ -65,7 +94,7 @@ export const CHANGELOG = [
     },
     badge: { zh: '改善', en: 'Improvement' },
     publishTime: Date.parse('2026-12-30T00:00:00Z'),
-    releaseId: CURRENT_CHANGELOG_RELEASE_ID,
+    releaseId: FIRST_VISIT_GUIDE_RELEASE_ID,
   },
   {
     id: 'fix-011',

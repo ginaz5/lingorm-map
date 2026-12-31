@@ -153,9 +153,6 @@ test('place detail, list card, and fan resource descriptions share the left-rule
   for (const cls of ['place-notes', 'card-notes']) {
     assert.match(css, new RegExp(`\\.${cls}:empty\\{display:none\\}`));
   }
-  // flex:1 would stretch the fan resource rule into the empty space above the footer.
-  assert.match(css, /\.fan-resource-description\{[^}]*margin-bottom:auto/);
-  assert.doesNotMatch(css, /\.fan-resource-description\{[^}]*flex:1/);
   assert.match(css, /\.card-notes\{[^}]*-webkit-line-clamp:2/);
 });
 

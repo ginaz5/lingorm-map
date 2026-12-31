@@ -31,6 +31,45 @@ test('a new visitor gets the guide once and can reopen it from the menu', async 
   await expect(page.locator('#menu-btn')).toBeFocused();
 });
 
+test('the guide opens Fan Resources on top and gets the visitor back afterwards', async ({ page, app }) => {
+  await app.open({ returning: false });
+  const guide = page.locator('#guide-modal');
+  const resources = page.getByRole('dialog', { name: '粉絲資源' });
+  const entry = guide.getByRole('button', { name: '想更認識 LingOrm？' });
+  await entry.click();
+  await expect(resources).toBeVisible();
+  await expect(resources.getByRole('heading', { name: 'LingOrm Fanpage' })).toBeVisible();
+  expect(await page.evaluate(() => window.dataLayer.filter(entry => entry.event === 'fan_resources_open')
+    .map(entry => entry.interaction_source))).toEqual(['guide']);
+
+  await page.keyboard.press('Escape');
+  await expect(resources).toBeHidden();
+  await expect(guide).toBeVisible();
+  await expect(entry).toBeFocused();
+  await guide.getByRole('button', { name: '咖啡廳' }).click();
+  await expect.poll(app.names).toEqual(['壁花咖啡']);
+});
+
+test('a Fan Resources row opens its introduction and links, and stays in view', async ({ page, app }) => {
+  await app.open();
+  await page.locator('#menu-btn').click();
+  await page.locator('#fan-resources-btn').click();
+  const row = page.locator('.fan-resource[data-resource-id="lingorm_feed_your_mind"]');
+  const introduction = row.getByText('收錄 LingOrm 原創與翻譯同人文');
+  const website = row.getByRole('link', { name: '前往 LingOrm · Feed Your Mind' });
+  await expect(row.getByText('LingOrm 同人文圖書館')).toBeVisible();
+  await expect(introduction).toBeHidden();
+
+  // The last row: what it opens would start below the edge of a phone.
+  await row.locator('summary').click();
+  await expect(introduction).toBeInViewport({ ratio: 0.95 });
+  await expect(website).toBeInViewport({ ratio: 0.95 });
+  await expect(website).toHaveAttribute('href', 'https://lingormfeedyourmind.com/');
+  await expect(row.getByRole('link', { name: '@zzing_logs' })).toBeVisible();
+  await row.locator('summary').click();
+  await expect(introduction).toBeHidden();
+});
+
 test('opening the label explanations brings all of them into view', async ({ page, app }) => {
   // English is the longer copy: it does not fit under the rest of the card.
   await app.open();

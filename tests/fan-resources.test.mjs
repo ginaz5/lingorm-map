@@ -184,24 +184,28 @@ test('each resource link queues its card and link type without preventing naviga
   }
 });
 
-test('all eight cards have stable analytics IDs and all seventeen links have a defined type', async () => {
+test('every row is grouped, keeps its introduction, and has stable analytics IDs and link types', async () => {
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
-  const cards = [...html.matchAll(/<article class="fan-resource" data-resource-id="([^"]+)">([\s\S]*?)<\/article>/g)];
-  assert.deepEqual(cards.map(card => card[1]), [
-    'lingorm_google_maps', 'lingorm_fanpage', 'loism', 'lingorm_news', 'lingorm_pics', 'lingorm_music',
-    'lingorm_feed_your_mind', 'fan_terms',
+  const rows = markup => [...markup.matchAll(/<article class="fan-resource" data-resource-id="([^"]+)">([\s\S]*?)<\/article>/g)];
+  const groups = [...html.matchAll(/<section class="fan-resources-group">\s*<h3 data-i18n="([^"]+)"><\/h3>([\s\S]*?)<\/section>/g)];
+  assert.deepEqual(groups.map(group => [group[1], rows(group[2]).map(row => row[1])]), [
+    ['fan_resources_group_know', ['lingorm_fanpage', 'loism', 'fan_terms']],
+    ['fan_resources_group_news', ['lingorm_fanpage', 'lingorm_news']],
+    ['fan_resources_group_media', ['lingorm_pics', 'lingorm_music']],
+    ['fan_resources_group_more', ['lingorm_google_maps', 'lingorm_feed_your_mind']],
   ]);
-  for (const card of cards) {
-    for (const link of card[2].matchAll(/<a\b[^>]*>/g)) {
-      const kind = link[0].match(/data-resource-link="([^"]+)"/)?.[1];
-      assert.ok(['source', 'website', 'schedule'].includes(kind));
-      assert.equal(kind, link[0].includes('fan-resource-visit') ? 'website'
-        : link[0].includes('fan-resource-shortcut') ? 'schedule' : 'source');
-    }
+  for (const [, id, markup] of rows(html)) {
+    const links = [...markup.matchAll(/<a class="([^"]+)" data-resource-link="([^"]+)"/g)].map(link => `${link[1]}:${link[2]}`);
+    assert.match(markup, /class="fan-resource-subtitle" data-i18n="fan_resources_\w+_subtitle"/, id);
+    // Fanpage's own row already introduces and credits the site, so its schedule is a plain link.
+    if (links.join() === 'fan-resource-row:schedule') continue;
+    assert.deepEqual(links, ['fan-resource-source:source', 'fan-resource-visit:website'], id);
+    assert.match(markup, /<details>\s*<summary class="fan-resource-row">[\s\S]*<\/summary>\s*<p class="fan-resource-description" data-i18n="fan_resources_\w+_desc"><\/p>[\s\S]*<\/details>/, id);
   }
+  assert.equal(rows(html).filter(row => row[2].includes('fan-resource-row" data-resource-link="schedule"')).length, 1);
 });
 
-test('resource links distinguish the Fanpage homepage from its schedule shortcut', async () => {
+test('resource links distinguish the Fanpage homepage from its schedule', async () => {
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
   const dialog = html.match(/<dialog class="fan-resources-dialog"[\s\S]*?<\/dialog>/)?.[0];
   assert.ok(dialog);
@@ -212,7 +216,7 @@ test('resource links distinguish the Fanpage homepage from its schedule shortcut
     ['https://www.threads.com/@___epoh___/post/DPv0bDVieSE', 'fan-resource-source'],
     ['https://www.lingorm.site/', 'fan-resource-visit'],
     ['https://x.com/phicha__', 'fan-resource-source'],
-    ['https://www.lingorm.site/upcoming-schedule', 'fan-resource-shortcut'],
+    ['https://www.lingorm.site/upcoming-schedule', 'fan-resource-row'],
     ['https://loism1127.com/', 'fan-resource-visit'],
     ['https://www.threads.com/share/P9Qe99Kfr/', 'fan-resource-source'],
     ['https://lingormnews.wordpress.com/', 'fan-resource-visit'],
@@ -239,7 +243,7 @@ test('the music archive card keeps its original Threads source beside the websit
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
   const card = html.match(/<article class="fan-resource" data-resource-id="lingorm_music">[\s\S]*?<\/article>/)?.[0];
   assert.ok(card);
-  assert.match(card, /<h3>LingOrm Music Archive<\/h3>/);
+  assert.match(card, /<h4>LingOrm Music Archive<\/h4>/);
   assert.match(card, /data-i18n="fan_resources_music_subtitle"/);
   assert.match(card, /data-i18n="fan_resources_music_desc"/);
   assert.match(card, /data-i18n="fan_resources_music_source"/);
@@ -251,7 +255,7 @@ test('the fiction index card keeps its original Threads source beside the websit
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
   const card = html.match(/<article class="fan-resource" data-resource-id="lingorm_feed_your_mind">[\s\S]*?<\/article>/)?.[0];
   assert.ok(card);
-  assert.match(card, /<h3>LingOrm · Feed Your Mind<\/h3>/);
+  assert.match(card, /<h4>LingOrm · Feed Your Mind<\/h4>/);
   assert.match(card, /data-i18n="fan_resources_fym_subtitle"/);
   assert.match(card, /data-i18n="fan_resources_fym_desc"/);
   assert.match(card, /data-i18n="fan_resources_fym_source"/);
@@ -265,10 +269,10 @@ test('the original map card keeps its author source beside the complete Google M
     .map(match => match[0])
     .find(markup => markup.includes('https://maps.app.goo.gl/eSnPtMYzPsqS3PjU7?g_st=i'));
   assert.ok(card);
-  assert.match(card, /data-i18n="fan_resources_map_subtitle"/);
   assert.match(card, /data-i18n="fan_resources_map_desc"/);
   assert.match(card, /href="https:\/\/www\.threads\.com\/@___epoh___\/post\/DPv0bDVieSE"/);
   assert.match(card, /data-i18n="fan_resources_map_source"/);
+  assert.match(card, /data-i18n="fan_resources_map_subtitle"/);
   assert.match(card, /data-i18n="fan_resources_map_open"/);
 });
 

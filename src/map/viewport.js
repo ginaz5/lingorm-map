@@ -131,6 +131,52 @@ export function centerMapOn(point, { zoom } = {}) {
   return false;
 }
 
+/** Places farther away than this are not nearby. */
+export const NEARBY_KM = 30;
+/** How many of the nearest places should be in view around the user. */
+const NEARBY_PLACES = 5;
+/** Close enough for places on the same street to be apart, not clustered. */
+const NEARBY_MAX_ZOOM = 17;
+
+/**
+ * Zoom that shows the nearest places around `center`, or null when none of
+ * them is within {@link NEARBY_KM}.
+ * @param {LatLng} center
+ * @param {readonly LatLng[]} points
+ * @param {number} radiusPx uncovered map from the centre to its nearest edge
+ * @returns {number|null}
+ */
+export function nearbyZoom(center, points, radiusPx) {
+  const shrink = Math.cos(center.lat * Math.PI / 180);
+  const nearest = points
+    .map(({ lat, lng }) => Math.hypot((lat - center.lat) * 111.2, (lng - center.lng) * 111.2 * shrink))
+    .filter(km => km <= NEARBY_KM)
+    .sort((a, b) => a - b)
+    .slice(0, NEARBY_PLACES);
+  const farthestKm = nearest.at(-1);
+  if (farthestKm === undefined) return null;
+  // Web Mercator: 156,543 m per pixel at zoom 0 on the equator.
+  const zoom = Math.log2(156_543 * shrink * radiusPx / Math.max(1, farthestKm * 1000));
+  return Math.min(NEARBY_MAX_ZOOM, Math.floor(zoom));
+}
+
+/**
+ * Centre on the user, close enough to see the nearest of `points`.
+ * @param {LatLng} user
+ * @param {readonly LatLng[]} points
+ * @returns {boolean} whether any place is nearby
+ */
+export function showNearby(user, points) {
+  const insets = getMapInsets();
+  const mapElement = document.getElementById('map');
+  const width = (mapElement?.clientWidth ?? 0) - insets.left - insets.right;
+  const height = (mapElement?.clientHeight ?? 0) - insets.top - insets.bottom;
+  // 24px keeps the outermost pin, which is 28px wide, inside the edge.
+  const zoom = nearbyZoom(user, points, Math.max(80, Math.min(width, height) / 2 - 24));
+  centerMapOn(user, zoom === null ? {} : { zoom });
+  return zoom !== null;
+}
+
 /**
  * Shift the map centre by a horizontal screen offset without animation.
  * Used to keep the map still while the desktop side panel resizes the map

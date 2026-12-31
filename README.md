@@ -9,14 +9,14 @@ Lingorm 曼谷踩點地圖 — An interactive map of Bangkok locations spotted i
 ## Features
 
 - Map-first layout in the style of a maps app: full-screen map, floating search bar with one-tap exchange / collection / category chips, a draggable bottom sheet on phones (peek / half / full) and a collapsible side panel on desktop
-- Guide card that opens once for everyone: what the map collects, what its symbols and labels mean, and four places to start; it can be reopened from the side menu
+- Guide card that opens once for everyone: what the map collects, what its symbols and labels mean, four places to start, and a way to Fan Resources; it can be reopened from the side menu
 - Interactive map with consistent brand-color emoji category markers
 - Card list with search, category, label (stored as `Type`), destination, and favorites filters; the full filter set lives in one Filters sheet
 - Country-grouped destination multi-select with persisted choices and automatic map fitting
 - Place detail view (replaces the map InfoWindow / InfoBubble popups) with Navigate, Save, Open in Google Maps and Share; `?place=<slug>` links preserve the selected place on reload, with browser Back / Forward navigation
 - zh / en bilingual UI with one-click toggle
 - Light / dark theme
-- Bilingual Fan Resources dialog with Abu Chicken Kwong (epoh)’s Google Maps list and source attribution, LingOrm Fanpage, its schedule shortcut, LOism, LingOrmNews, LingOrm Pics, LingOrm Music Archive, LingOrm · Feed Your Mind, and a guide to fan terms
+- Bilingual Fan Resources dialog, grouped by topic, with Abu Chicken Kwong (epoh)’s Google Maps list and source attribution, LingOrm Fanpage, its schedule shortcut, LOism, LingOrmNews, LingOrm Pics, LingOrm Music Archive, LingOrm · Feed Your Mind, and a guide to fan terms
 - Low-friction issue reporting via Netlify Forms
 - Side menu for home reset, language, theme, the guide, Fan Resources, changelog, issue reporting and Add to Home Screen
 - Installable to the home screen through a web app manifest (no service worker, so it stays a normal web app on the same URL and never serves cached location data)
@@ -207,7 +207,7 @@ graph LR
 | `features/guide.js` | "How to use" dialog: opens once in every browser, reopens from the side menu, and applies the starting filter they pick |
 | `changelog-page.js` | Full changelog page rendering, language, and theme controls |
 | `ui/render.js` | Card list HTML, place detail content, place selection, and map-independent filter rendering |
-| `ui/ui.js` | Theme primitives, snackbar, locate-me, navigation, and place sharing |
+| `ui/ui.js` | Theme primitives, snackbar, nearby places around the user, navigation, and place sharing |
 | `ui/layout.js` | Shared 700px mobile breakpoint |
 | `ui/bottom-sheet.js` | Mobile results sheet: snap points, drag gestures, tapping the header to open the list, CSS geometry variables |
 | `ui/side-panel.js` | Desktop side panel collapse |
@@ -288,7 +288,7 @@ lingorm-map/
 │   │   └── whats-new.js    # Changelog modal
 │   └── ui/
 │       ├── render.js       # Card list, place detail content, filter helpers
-│       ├── ui.js           # Theme, snackbar, locate me, navigation, share
+│       ├── ui.js           # Theme, snackbar, nearby places, navigation, share
 │       ├── layout.js       # Mobile breakpoint
 │       ├── bottom-sheet.js # Mobile draggable results sheet
 │       ├── side-panel.js   # Desktop panel collapse
@@ -324,7 +324,7 @@ lingorm-map/
 ├── tools/location-verification-ui/ # Local review UI for location verification
 ├── tests/                  # node:test suite plus one offline Python test
 ├── docs/                   # Current exchange-rate contracts and runbooks (index: docs/README.md); archive/ is history
-├── note/                   # TECH_DECISIONS, LOCAL_TESTING, analytics notes
+├── note/                   # TECH_DECISIONS, LOCAL_TESTING, analytics notes, share image source
 ├── jsconfig.json           # Strict incremental TypeScript checkJs configuration
 ├── vite.config.js          # Vite build config
 ├── build.sh                # Netlify pre-build: validates env vars, snapshot and branch mappings

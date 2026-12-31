@@ -10,14 +10,14 @@ export function initFanResources(documentRoot = document) {
   const dialog = dialogElement;
   const closeButton = closeElement;
 
-  // The entry lives in the side menu, which closes before this dialog opens;
-  // focus then returns to the menu button that opened the menu.
+  // The side menu closes before this dialog opens, so focus returns to the menu
+  // button. The guide stays open underneath and gets focus back on its own button.
   const menuTrigger = documentRoot.getElementById('fan-resources-btn');
   const menuButton = documentRoot.getElementById('menu-btn');
   /** @type {HTMLElement|null} */
   let returnFocus = null;
   let startedOnBackdrop = false;
-  /** @type {'side_menu'|'unknown'} */
+  /** @type {'side_menu'|'guide'|'unknown'} */
   let interactionSource = 'unknown';
 
   /** @param {boolean} expanded */
@@ -27,7 +27,7 @@ export function initFanResources(documentRoot = document) {
 
   /**
    * @param {HTMLElement|null} [returnTo] element focused again on close
-   * @param {'side_menu'|'unknown'} [source]
+   * @param {'side_menu'|'guide'|'unknown'} [source]
    */
   function open(returnTo = menuButton, source = 'side_menu') {
     if (dialog.open) return;
@@ -68,6 +68,12 @@ export function initFanResources(documentRoot = document) {
     link.addEventListener('click', trackLink);
     link.addEventListener('auxclick', trackLink);
   }
+  // An introduction opened at the bottom edge would otherwise stay out of sight.
+  // `toggle` does not bubble, so listen on the way down.
+  dialog.addEventListener('toggle', event => {
+    const details = /** @type {HTMLDetailsElement} */ (event.target);
+    if (details !== event.currentTarget && details.open) details.scrollIntoView({ block: 'nearest' });
+  }, true);
   closeButton.addEventListener('click', close);
   dialog.addEventListener('pointerdown', event => { startedOnBackdrop = isBackdrop(event); });
   dialog.addEventListener('click', event => {

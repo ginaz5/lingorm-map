@@ -1,6 +1,6 @@
 // Minimal map SDK stand-ins, served in place of the real scripts. They run in
 // the page, so they are plain source text. `window.__markers()` returns the
-// markers currently drawn on the Google map.
+// markers currently drawn on the Google map, `window.__zoom` the last zoom set.
 
 export const FAKE_GOOGLE_MAPS = `(() => {
   const all = new Set();
@@ -9,7 +9,7 @@ export const FAKE_GOOGLE_MAPS = `(() => {
     getProjection() { return {}; }
     getCenter() { return { lat: () => 13.8, lng: () => 100.5 }; }
     getZoom() { return 11; }
-    setCenter() {} setZoom() {} panBy() {} fitBounds() {} getBounds() { return null; }
+    setCenter() {} setZoom(zoom) { window.__zoom = zoom; } panBy() {} fitBounds() {} getBounds() { return null; }
   }
   // The real SDK calls onAdd once the overlay is attached to a map.
   function OverlayView() {}

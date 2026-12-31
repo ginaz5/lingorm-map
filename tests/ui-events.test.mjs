@@ -22,7 +22,8 @@ test('static HTML controls are wired without inline event attributes', async () 
   assert.match(menu, /class="theme-icon-moon"/);
   assert.match(app, /id="menu-btn"[^>]*aria-controls="side-menu"/);
   assert.match(app, /id="locate-btn"[\s\S]*?class="locate-icon"[\s\S]*?M12 8c-2\.21 0-4 1\.79-4 4/);
-  assert.match(app, /id="locate-btn"[^>]*data-i18n-aria="locate_btn_label"/);
+  assert.match(app, /id="locate-btn"[^>]*data-i18n-aria="locate_btn_label"[\s\S]*?<span data-i18n="locate_btn_label"><\/span>\s*<\/button>/,
+    'the button says what it does, not only an icon');
   for (const markup of [menu, app]) {
     assert.doesNotMatch(markup, /☀️|🌙/);
     assert.equal(/\son(?:click|keydown|input|change)=/i.test(markup), false);
