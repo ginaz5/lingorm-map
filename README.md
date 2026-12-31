@@ -9,7 +9,7 @@ Lingorm 曼谷踩點地圖 — An interactive map of Bangkok locations spotted i
 ## Features
 
 - Map-first layout in the style of a maps app: full-screen map, floating search bar with one-tap exchange / collection / category chips, a draggable bottom sheet on phones (peek / half / full) and a collapsible side panel on desktop
-- Guide card that opens once for everyone: what the map collects, what its symbols and labels mean, and four places to start; it can be reopened from the side menu
+- Guide card that opens once for everyone: what the map collects, what its symbols and labels mean, four places to start, and a way to Fan Resources; it can be reopened from the side menu
 - Interactive map with consistent brand-color emoji category markers
 - Card list with search, category, label (stored as `Type`), destination, and favorites filters; the full filter set lives in one Filters sheet
 - Country-grouped destination multi-select with persisted choices and automatic map fitting

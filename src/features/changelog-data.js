@@ -41,6 +41,20 @@ export const CHANGELOG = [
     releaseId: CURRENT_CHANGELOG_RELEASE_ID,
   },
   {
+    id: 'feat-031',
+    title: {
+      zh: '從使用說明認識 LingOrm',
+      en: 'Get to know LingOrm from the guide',
+    },
+    description: {
+      zh: '使用說明新增「想更認識 LingOrm？」，點一下就能看粉絲整理的人物介紹、行程、照片和音樂。平常也可以從選單的「粉絲資源」打開。',
+      en: 'The guide now has “Want to know LingOrm better?”, which opens fan-made profiles, events, photos, and music. You can also find them any time under Fan Resources in the menu.',
+    },
+    badge: { zh: '功能', en: 'Feature' },
+    publishTime: Date.parse('2026-12-31T00:00:00Z'),
+    releaseId: CURRENT_CHANGELOG_RELEASE_ID,
+  },
+  {
     id: 'feat-029',
     title: {
       zh: '新增使用說明',

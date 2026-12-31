@@ -31,6 +31,25 @@ test('a new visitor gets the guide once and can reopen it from the menu', async 
   await expect(page.locator('#menu-btn')).toBeFocused();
 });
 
+test('the guide opens Fan Resources on top and gets the visitor back afterwards', async ({ page, app }) => {
+  await app.open({ returning: false });
+  const guide = page.locator('#guide-modal');
+  const resources = page.getByRole('dialog', { name: '粉絲資源' });
+  const entry = guide.getByRole('button', { name: '想更認識 LingOrm？' });
+  await entry.click();
+  await expect(resources).toBeVisible();
+  await expect(resources.getByRole('heading', { name: 'LingOrm Fanpage' })).toBeVisible();
+  expect(await page.evaluate(() => window.dataLayer.filter(entry => entry.event === 'fan_resources_open')
+    .map(entry => entry.interaction_source))).toEqual(['guide']);
+
+  await page.keyboard.press('Escape');
+  await expect(resources).toBeHidden();
+  await expect(guide).toBeVisible();
+  await expect(entry).toBeFocused();
+  await guide.getByRole('button', { name: '咖啡廳' }).click();
+  await expect.poll(app.names).toEqual(['壁花咖啡']);
+});
+
 test('opening the label explanations brings all of them into view', async ({ page, app }) => {
   // English is the longer copy: it does not fit under the rest of the card.
   await app.open();

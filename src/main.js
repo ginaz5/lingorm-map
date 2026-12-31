@@ -540,6 +540,10 @@ document.getElementById('fan-resources-btn')?.addEventListener('click', () => {
   if (sideMenu) sideMenu.closeThen(open);
   else open();
 });
+// Opens on top of the guide, so closing it returns to the guide.
+document.getElementById('guide-resources-btn')?.addEventListener('click', event => {
+  fanResources?.open(/** @type {HTMLElement} */ (event.currentTarget), 'guide');
+});
 document.getElementById('home-btn')?.addEventListener('click', () => sideMenu?.close());
 
 // Escape closes an open place when no dialog or modal is in front of it.

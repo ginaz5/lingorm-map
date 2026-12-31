@@ -3,11 +3,11 @@
 ## 定義 / Definition
 
 `fan_resources_open` 在粉絲資源 dialog 成功 `showModal()` 後送出。
-桌機入口與手機「更多操作」入口共用同一事件。視窗已開啟時再次呼叫
+選單的「粉絲資源」與使用說明的「想更認識 LingOrm？」共用同一事件，以 `interaction_source` 區分。視窗已開啟時再次呼叫
 `open()` 不會重複送出；關閉後重新開啟會再計一次。
 
-`fan_resources_open` is queued after the dialog successfully opens. Desktop
-and mobile entry points use the same event. Calling `open()` while the dialog
+`fan_resources_open` is queued after the dialog successfully opens. The side
+menu and the guide use the same event and differ in `interaction_source`. Calling `open()` while the dialog
 is already open does not emit another event; closing and reopening does.
 
 `fan_resource_click` 在使用者啟動卡片連結時送出，包含一般點擊、鍵盤與滑鼠
@@ -26,7 +26,7 @@ Target container: `GTM-NVNXGP44`. GA4 measurement ID: `G-31MF79LHFM`.
 
 | Event | Event-only parameters | Shared parameters | Exact trigger | GA4 tag | Test action |
 | --- | --- | --- | --- | --- | --- |
-| `fan_resources_open` | `interaction_source` | `ui_language` | `CE - fan_resources_open` | `GA4 - fan_resources_open` | Open Fan resources on desktop; open through More on mobile; close and reopen |
+| `fan_resources_open` | `interaction_source` | `ui_language` | `CE - fan_resources_open` | `GA4 - fan_resources_open` | Open Fan resources from the side menu and from the guide; close and reopen |
 | `fan_resource_click` | `resource_id`, `link_type`, `interaction_source` | `ui_language` | `CE - fan_resource_click` | `GA4 - fan_resource_click` | Activate each card's website/source links and Fanpage schedule; verify nested text/icons and mobile |
 
 | Parameter key | DLV display name | Data Layer Variable Name | Version | Used by this event |
@@ -64,8 +64,9 @@ trigger must match its event name exactly with regex disabled. Each GA4 tag
 must include only its parameter allowlist, excluding persisted location,
 filter, map, or other event data from earlier data-layer events.
 
-`interaction_source`: `desktop_header`, `mobile_menu`, or `unknown` for an
-unrecognized/programmatic opener. `ui_language`: `zh` or `en` at open time.
+`interaction_source`: `side_menu`, `guide` ("想更認識 LingOrm？" in the guide, since
+2026-12-31), or `unknown` for an unrecognized/programmatic opener. Data from before
+2026-11-30 uses `desktop_header` and `mobile_menu`. `ui_language`: `zh` or `en` at open time.
 
 ## 報表 / Reporting
 

@@ -93,14 +93,15 @@ test('checkWhatsNew previews the current release with general update copy', () =
     );
     assert.equal(env.dom.dialog.open, true);
     assert.equal(WHATS_NEW_PREVIEW_LIMIT, 3);
-    assert.equal(currentReleaseItems.length, 1);
+    assert.equal(currentReleaseItems.length, 2);
     assert.equal(env.dom.elements['wn-title'].textContent, '✨ 最近更新');
     assert.equal(env.dom.elements['wn-desc'].textContent, '來看看上次造訪後的更新。');
     assert.equal(
       env.dom.elements['wn-list'].innerHTML.match(/class="wn-feat"/g)?.length,
-      1,
+      2,
     );
     assert.match(env.dom.elements['wn-list'].innerHTML, /找你附近的地點/);
+    assert.match(env.dom.elements['wn-list'].innerHTML, /從使用說明認識 LingOrm/);
     assert.match(env.dom.elements['wn-list'].innerHTML, /藍點是你的位置/);
     // Earlier releases are only in the full changelog.
     assert.doesNotMatch(env.dom.elements['wn-list'].innerHTML, /新增使用說明/);
@@ -143,8 +144,9 @@ test('checkWhatsNew shows earlier visitors only the current release and refreshe
     setLang('en');
     updateWhatsNewLangUI();
     const html = env.dom.elements['wn-list'].innerHTML;
-    assert.equal(html.match(/class="wn-feat"/g)?.length, 1);
+    assert.equal(html.match(/class="wn-feat"/g)?.length, 2);
     assert.match(html, /Find places near you/);
+    assert.match(html, /Get to know LingOrm from the guide/);
     assert.match(html, /The blue dot is you/);
     assert.doesNotMatch(html, /New: how to use the map/);
     assert.doesNotMatch(html, /Exchange branches show when you choose them/);

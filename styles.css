@@ -734,6 +734,13 @@ header {
 .guide-pick{min-height:44px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;background:var(--canvas);
   color:var(--primary);font:inherit;font-size:14px;font-weight:500;cursor:pointer;transition:background .15s,border-color .15s}
 .guide-pick:hover{background:var(--surface);border-color:var(--primary)}
+.guide-resources{display:flex;align-items:center;gap:12px;width:100%;min-height:44px;margin-top:16px;padding:9px 12px;
+  border:1px solid var(--border);border-radius:10px;background:var(--canvas);color:var(--primary);font:inherit;text-align:left;cursor:pointer}
+.guide-resources:hover{background:var(--surface);border-color:var(--primary)}
+.guide-resources svg{flex:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.guide-resources span{flex:1;min-width:0}
+.guide-resources strong{display:block;font-size:14px;font-weight:600;line-height:1.4}
+.guide-resources small{display:block;font-size:12px;line-height:1.5;color:var(--muted)}
 .guide-labels{margin-top:12px;font-size:14px}
 .guide-labels summary{padding:12px 0;font-weight:500;cursor:pointer}
 .guide-labels summary:focus-visible{outline:2px solid var(--brand-accent);outline-offset:2px;border-radius:4px}
