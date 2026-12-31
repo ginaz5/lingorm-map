@@ -68,6 +68,12 @@ export function initFanResources(documentRoot = document) {
     link.addEventListener('click', trackLink);
     link.addEventListener('auxclick', trackLink);
   }
+  // An introduction opened at the bottom edge would otherwise stay out of sight.
+  // `toggle` does not bubble, so listen on the way down.
+  dialog.addEventListener('toggle', event => {
+    const details = /** @type {HTMLDetailsElement} */ (event.target);
+    if (details !== event.currentTarget && details.open) details.scrollIntoView({ block: 'nearest' });
+  }, true);
   closeButton.addEventListener('click', close);
   dialog.addEventListener('pointerdown', event => { startedOnBackdrop = isBackdrop(event); });
   dialog.addEventListener('click', event => {

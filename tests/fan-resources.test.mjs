@@ -194,12 +194,15 @@ test('every row is grouped, keeps its introduction, and has stable analytics IDs
     ['fan_resources_group_media', ['lingorm_pics', 'lingorm_music']],
     ['fan_resources_group_more', ['lingorm_google_maps', 'lingorm_feed_your_mind']],
   ]);
-  const kinds = rows(html).map(row => {
-    assert.match(row[2], /<p class="fan-resource-description" data-i18n="fan_resources_\w+_desc"><\/p>/);
-    return [...row[2].matchAll(/<a class="fan-resource-(visit|source)" data-resource-link="([^"]+)"/g)].map(link => `${link[1]}:${link[2]}`).join();
-  });
-  // The schedule belongs to Fanpage, whose own row already credits the author.
-  assert.deepEqual(kinds, kinds.map((_, index) => (index === 3 ? 'visit:schedule' : 'visit:website,source:source')));
+  for (const [, id, markup] of rows(html)) {
+    const links = [...markup.matchAll(/<a class="([^"]+)" data-resource-link="([^"]+)"/g)].map(link => `${link[1]}:${link[2]}`);
+    assert.match(markup, /class="fan-resource-subtitle" data-i18n="fan_resources_\w+_subtitle"/, id);
+    // Fanpage's own row already introduces and credits the site, so its schedule is a plain link.
+    if (links.join() === 'fan-resource-row:schedule') continue;
+    assert.deepEqual(links, ['fan-resource-source:source', 'fan-resource-visit:website'], id);
+    assert.match(markup, /<details>\s*<summary class="fan-resource-row">[\s\S]*<\/summary>\s*<p class="fan-resource-description" data-i18n="fan_resources_\w+_desc"><\/p>[\s\S]*<\/details>/, id);
+  }
+  assert.equal(rows(html).filter(row => row[2].includes('fan-resource-row" data-resource-link="schedule"')).length, 1);
 });
 
 test('resource links distinguish the Fanpage homepage from its schedule', async () => {
@@ -213,7 +216,7 @@ test('resource links distinguish the Fanpage homepage from its schedule', async 
     ['https://www.threads.com/@___epoh___/post/DPv0bDVieSE', 'fan-resource-source'],
     ['https://www.lingorm.site/', 'fan-resource-visit'],
     ['https://x.com/phicha__', 'fan-resource-source'],
-    ['https://www.lingorm.site/upcoming-schedule', 'fan-resource-visit'],
+    ['https://www.lingorm.site/upcoming-schedule', 'fan-resource-row'],
     ['https://loism1127.com/', 'fan-resource-visit'],
     ['https://www.threads.com/share/P9Qe99Kfr/', 'fan-resource-source'],
     ['https://lingormnews.wordpress.com/', 'fan-resource-visit'],
@@ -240,7 +243,8 @@ test('the music archive card keeps its original Threads source beside the websit
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
   const card = html.match(/<article class="fan-resource" data-resource-id="lingorm_music">[\s\S]*?<\/article>/)?.[0];
   assert.ok(card);
-  assert.match(card, /<h4>.*<span>LingOrm Music Archive<\/span>.*<\/h4>/);
+  assert.match(card, /<h4>LingOrm Music Archive<\/h4>/);
+  assert.match(card, /data-i18n="fan_resources_music_subtitle"/);
   assert.match(card, /data-i18n="fan_resources_music_desc"/);
   assert.match(card, /data-i18n="fan_resources_music_source"/);
   assert.match(card, /href="https:\/\/www\.threads\.com\/share\/FL9IREfmh\/"/);
@@ -251,7 +255,8 @@ test('the fiction index card keeps its original Threads source beside the websit
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
   const card = html.match(/<article class="fan-resource" data-resource-id="lingorm_feed_your_mind">[\s\S]*?<\/article>/)?.[0];
   assert.ok(card);
-  assert.match(card, /<h4>.*<span>LingOrm · Feed Your Mind<\/span>.*<\/h4>/);
+  assert.match(card, /<h4>LingOrm · Feed Your Mind<\/h4>/);
+  assert.match(card, /data-i18n="fan_resources_fym_subtitle"/);
   assert.match(card, /data-i18n="fan_resources_fym_desc"/);
   assert.match(card, /data-i18n="fan_resources_fym_source"/);
   assert.match(card, /href="https:\/\/www\.threads\.com\/share\/DZSk9W9bZ\/"/);
@@ -267,7 +272,8 @@ test('the original map card keeps its author source beside the complete Google M
   assert.match(card, /data-i18n="fan_resources_map_desc"/);
   assert.match(card, /href="https:\/\/www\.threads\.com\/@___epoh___\/post\/DPv0bDVieSE"/);
   assert.match(card, /data-i18n="fan_resources_map_source"/);
-  assert.match(card, /data-i18n-aria="fan_resources_map_aria"/);
+  assert.match(card, /data-i18n="fan_resources_map_subtitle"/);
+  assert.match(card, /data-i18n="fan_resources_map_open"/);
 });
 
 test('the guide and Fan Resources link to the same fan terms post', async () => {

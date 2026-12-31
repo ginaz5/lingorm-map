@@ -50,22 +50,24 @@ test('the guide opens Fan Resources on top and gets the visitor back afterwards'
   await expect.poll(app.names).toEqual(['壁花咖啡']);
 });
 
-test('a whole Fan Resources row leads to the site, except the author link', async ({ page, app }) => {
+test('a Fan Resources row opens its introduction and links, and stays in view', async ({ page, app }) => {
   await app.open();
   await page.locator('#menu-btn').click();
   await page.locator('#fan-resources-btn').click();
-  const row = page.locator('.fan-resource[data-resource-id="loism"]');
-  const linkUnder = async selector => {
-    const target = row.locator(selector);
-    await target.scrollIntoViewIfNeeded();
-    return target.evaluate(element => {
-      const { x, y, width, height } = element.getBoundingClientRect();
-      return document.elementFromPoint(x + width / 2, y + height / 2)?.closest('a')?.href;
-    });
-  };
-  await expect(row.locator('.fan-resource-description')).toContainText('從人物介紹、影劇作品到訪談');
-  expect(await linkUnder('.fan-resource-description')).toBe('https://loism1127.com/');
-  expect(await linkUnder('.fan-resource-source')).toBe('https://www.threads.com/share/P9Qe99Kfr/');
+  const row = page.locator('.fan-resource[data-resource-id="lingorm_feed_your_mind"]');
+  const introduction = row.getByText('收錄 LingOrm 原創與翻譯同人文');
+  const website = row.getByRole('link', { name: '前往 LingOrm · Feed Your Mind' });
+  await expect(row.getByText('LingOrm 同人文圖書館')).toBeVisible();
+  await expect(introduction).toBeHidden();
+
+  // The last row: what it opens would start below the edge of a phone.
+  await row.locator('summary').click();
+  await expect(introduction).toBeInViewport({ ratio: 0.95 });
+  await expect(website).toBeInViewport({ ratio: 0.95 });
+  await expect(website).toHaveAttribute('href', 'https://lingormfeedyourmind.com/');
+  await expect(row.getByRole('link', { name: '@zzing_logs' })).toBeVisible();
+  await row.locator('summary').click();
+  await expect(introduction).toBeHidden();
 });
 
 test('opening the label explanations brings all of them into view', async ({ page, app }) => {

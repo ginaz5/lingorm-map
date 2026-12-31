@@ -47,8 +47,8 @@ export const CHANGELOG = [
       en: 'Fan Resources are easier to find and read',
     },
     description: {
-      zh: '使用說明新增「想更認識 LingOrm？」，點一下就打開粉絲資源，平常也可以從選單進入。內容改成依用途分類的清單，點一下就到網站。',
-      en: 'The guide now has “Want to know LingOrm better?”, which opens Fan Resources; it is also in the menu. The sites are grouped by topic, and one tap takes you there.',
+      zh: '使用說明新增「想更認識 LingOrm？」，點一下就打開粉絲資源，平常也可以從選單進入。內容改成依用途分類的清單，點開就能看介紹和網站連結。',
+      en: 'The guide now has “Want to know LingOrm better?”, which opens Fan Resources; it is also in the menu. The sites are grouped by topic; open one to read about it and visit it.',
     },
     badge: { zh: '功能', en: 'Feature' },
     publishTime: Date.parse('2026-12-31T00:00:00Z'),

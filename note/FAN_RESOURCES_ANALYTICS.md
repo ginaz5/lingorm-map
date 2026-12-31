@@ -11,15 +11,16 @@ menu and the guide use the same event and differ in `interaction_source`. Callin
 is already open does not emit another event; closing and reopening does.
 
 `fan_resource_click` 在使用者啟動連結時送出，包含一般點擊、鍵盤與滑鼠
-中鍵開啟。2026-12-31 起整列（作者連結除外）都是網站連結，點介紹文字也會計入；
-關閉與右鍵不計入。這代表點擊外部連結，無法確認
+中鍵開啟。點開或收起介紹、關閉與右鍵不計入。2026-12-31 起網站和作者連結要先
+點開介紹才看得到，和之前的點擊數比較時請留意。這代表點擊外部連結，無法確認
 外部網站是否載入成功。既有 GA4 自動外連 `click` 事件可能也會送出，報表
 必須篩選此自訂事件，避免混算。
 
 `fan_resource_click` records a link activation (primary/keyboard or middle
-click), not a confirmed load on the external website. Since 2026-12-31 a whole row
-except the author link leads to the site, so its text counts; dismissal and right
-clicks do not. Filter reports to this custom event; GA4 enhanced
+click), not a confirmed load on the external website. Opening or closing an
+introduction, dismissal, and right clicks do not count. Since 2026-12-31 the website
+and author links appear only after opening an introduction, so take care when
+comparing with earlier dates. Filter reports to this custom event; GA4 enhanced
 measurement may separately record an automatic outbound `click` event.
 
 ## GTM event matrix
@@ -29,7 +30,7 @@ Target container: `GTM-NVNXGP44`. GA4 measurement ID: `G-31MF79LHFM`.
 | Event | Event-only parameters | Shared parameters | Exact trigger | GA4 tag | Test action |
 | --- | --- | --- | --- | --- | --- |
 | `fan_resources_open` | `interaction_source` | `ui_language` | `CE - fan_resources_open` | `GA4 - fan_resources_open` | Open Fan resources from the side menu and from the guide; close and reopen |
-| `fan_resource_click` | `resource_id`, `link_type`, `interaction_source` | `ui_language` | `CE - fan_resource_click` | `GA4 - fan_resource_click` | Activate each row's website/source links and Fanpage schedule; verify the introduction text, icons and mobile |
+| `fan_resource_click` | `resource_id`, `link_type`, `interaction_source` | `ui_language` | `CE - fan_resource_click` | `GA4 - fan_resource_click` | Open each introduction and activate its website/source links, and the Fanpage schedule; verify nested text/icons and mobile |
 
 | Parameter key | DLV display name | Data Layer Variable Name | Version | Used by this event |
 | --- | --- | --- | --- | --- |
